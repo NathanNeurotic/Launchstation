@@ -733,3 +733,5 @@ lang(730, Dashboard_Card_backup_recovery, "Restauration de sauvegardes de carte"
 lang(731, Dashboard_Update_same_features, "Rechercher une version plus recente avec les memes fonctions.")
 lang(732, Dashboard_Choose_card_backup_folder, "Choisissez le dossier qui contient WLE-MMCE-Backups.")
 lang(733, Dashboard_Card_backup_recovery_help, "Restaurez des images de carte depuis une sauvegarde existante.")
+lang(734, Dashboard_Disable_RiptOPL_support, "Desactiver RiptOPL")
+lang(735, Dashboard_RiptOPL_for_discs, "RiptOPL pour les disques")
