@@ -17,3 +17,11 @@ try:
     print("mc_image host test OK")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+
+# The EE menu code is only built by CI; these guard the lines the reviews found wrong.
+ui = (root / "src/dash_card_image.c").read_text(encoding="utf-8")
+assert "((table.AttrFile & sceMcFileAttrDupProhibit) != 0) != (want != 0)" in ui      # verify fails only when the flag differs
+restore = ui[ui.index("void dashCardRestoreReal"):]
+assert restore.index("mmceCardMaybeServed(image)") < restore.index("ciPickSlot(")     # an MMCE-served image is refused before any erase
+assert "ciHasPs2Card(unit)" in ui                                                      # an unformatted PS2 card is still offered
+print("mc_image menu guards OK")

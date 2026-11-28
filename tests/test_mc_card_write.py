@@ -225,6 +225,11 @@ xlp = tmp / "xl.mcd"
 xlp.write_bytes(bytes(img))
 assert op("delete", xlp, "AAA")["r"] == "-5"
 assert xlp.read_bytes() == bytes(img)
+# ...and so does patching a file whose clusters another save also uses (nothing is written)
+(tmp / "xl-new.bin").write_bytes(b"3" * 3000)
+assert op("patch", xlp, "AAA", "f", tmp / "xl-new.bin") == {"r": "-5", "writes": "0"}
+assert op("patch", xlp, "BBB", "f", tmp / "xl-new.bin") == {"r": "-5", "writes": "0"}
+assert xlp.read_bytes() == bytes(img)
 
 
 # 7. crash at every write: copy and delete

@@ -96,6 +96,17 @@ static void ciCardLabel(int unit, char *out, int size)
 		snprintf(out, size, "mc%d:  %s", unit, present < 0 ? "not checked yet" : "no card");
 }
 
+/* 1 when the card in that slot says it is a PS2 card, formatted or not. The
+ * browser's presence cache only counts formatted cards, and a card left
+ * unformatted by a stopped restore has to be offered again. */
+static int ciHasPs2Card(int unit)
+{
+	const McImgCardOps *ops = mcImgRealCards();
+	McImgCard card;
+
+	return ops != NULL && ops->spec(ops->ctx, unit, &card) == MCI_OK && card.type == MCI_TYPE_PS2;
+}
+
 /* Pick the slot: only slots that exist are listed. Returns the unit, or -1. */
 static int ciPickSlot(const char *title, int want_type)
 {
@@ -110,8 +121,12 @@ static int ciPickSlot(const char *title, int want_type)
 			continue;
 		present = filerRootMcPresent(unit, &type, NULL);
 		ciCardLabel(unit, labels[n], sizeof(labels[n]));
-		if (present > 0 && (want_type == 0 || type == want_type))
+		if (present > 0 && (want_type == 0 || type == want_type)) {
 			any = 1;
+		} else if (want_type == 2 && present <= 0 && ciHasPs2Card(unit)) {
+			any = 1;
+			snprintf(labels[n], sizeof(labels[n]), "mc%d:  PS2 card, not formatted", unit);
+		}
 		rows[n] = labels[n];
 		unit_of[n++] = unit;
 	}
@@ -338,6 +353,14 @@ void dashCardRestoreReal(const char *image)
 
 	if (!ciServersIdle())
 		return;
+	/* An image the MMCE device serves may be the very card in the chosen slot:
+	 * the erase would destroy the file it is read from. */
+	if (mmceCardMaybeServed(image) != MMCE_SERVED_NO) {
+		dashModalMessage(DI_WARNING, "This card image is in use",
+		                 "An MMCE device is serving this image, or Launchstation cannot rule that out. Copy it to another folder first, then write the copy.",
+		                 image);
+		return;
+	}
 	unit = ciPickSlot("Write the image to which card?", 2);
 	if (unit < 0)
 		return;
@@ -494,7 +517,7 @@ void dashCardProtectSave(const char *path)
 		ret = -1;
 		if (mcGetDir(port, slot, name, 0, 1, &table) == 0)
 			mcSync(0, NULL, &ret);
-		if (ret != 1 || !((table.AttrFile & sceMcFileAttrDupProhibit) != 0) == !want)
+		if (ret != 1 || ((table.AttrFile & sceMcFileAttrDupProhibit) != 0) != (want != 0))
 			ret = -1;
 		else
 			ret = 0;

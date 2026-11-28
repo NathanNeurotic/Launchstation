@@ -735,12 +735,55 @@ static int othersCb(McView *v, uint32_t i, const uint8_t *raw, void *ctx)
 	return markDirCb(v, i, raw, o->m);
 }
 
+/* The clusters of the save found in f, in mine (caller frees mine->bits when
+ * MCV_OK). MCV_ERR_CORRUPT when any of them is used twice inside the save or
+ * also belongs to another save or the root directory: changing or freeing
+ * them would damage that other data. */
+static int saveClusters(McView *v, const RootFind *f, Marks *mine)
+{
+	Marks others;
+	OthersCtx o;
+	uint32_t c;
+	int r;
+
+	memset(mine, 0, sizeof(*mine));
+	memset(&others, 0, sizeof(others));
+	mine->n = others.n = v->alloc_usable;
+	mine->bits = (uint8_t *)calloc((v->alloc_usable + 7u) / 8u, 1);
+	others.bits = (uint8_t *)calloc((v->alloc_usable + 7u) / 8u, 1);
+	if (!mine->bits || !others.bits) {
+		free(mine->bits);
+		free(others.bits);
+		mine->bits = NULL;
+		return MCW_ERR_NOMEM;
+	}
+	r = markDir(v, mine, rd32(f->entry + 0x10), rd32(f->entry + 4));
+	if (r == MCV_OK && mine->dup)
+		r = MCV_ERR_CORRUPT;
+	if (r == MCV_OK)
+		r = markChain(v, &others, 0); /* the root directory itself */
+	if (r == MCV_OK) {
+		o.m = &others;
+		o.skip = f->found;
+		others.depth = 1;
+		r = mcViewWalkDir(v, 0, f->length, othersCb, &o);
+	}
+	for (c = 0; r == MCV_OK && c < v->alloc_usable; c++)
+		if ((mine->bits[c / 8u] & others.bits[c / 8u]) & (1u << (c % 8u)))
+			r = MCV_ERR_CORRUPT;
+	free(others.bits);
+	if (r != MCV_OK) {
+		free(mine->bits);
+		mine->bits = NULL;
+	}
+	return r;
+}
+
 int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name)
 {
 	RootFind f;
 	Writer w;
-	Marks mine, others;
-	OthersCtx o;
+	Marks mine;
 	uint8_t ent[ENT];
 	uint32_t c;
 	int r;
@@ -755,36 +798,9 @@ int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name)
 	if (f.found < 0 || !(rd16(f.entry) & M_DIR))
 		return MCW_ERR_NOT_FOUND;
 
-	/* Which clusters are this save's, and are any of them also used elsewhere? */
-	memset(&mine, 0, sizeof(mine));
-	memset(&others, 0, sizeof(others));
-	mine.n = others.n = v->alloc_usable;
-	mine.bits = (uint8_t *)calloc((v->alloc_usable + 7u) / 8u, 1);
-	others.bits = (uint8_t *)calloc((v->alloc_usable + 7u) / 8u, 1);
-	if (!mine.bits || !others.bits) {
-		free(mine.bits);
-		free(others.bits);
-		return MCW_ERR_NOMEM;
-	}
-	r = markDir(v, &mine, rd32(f.entry + 0x10), rd32(f.entry + 4));
-	if (r == MCV_OK && mine.dup)
-		r = MCV_ERR_CORRUPT;
-	if (r == MCV_OK)
-		r = markChain(v, &others, 0); /* the root directory itself */
-	if (r == MCV_OK) {
-		o.m = &others;
-		o.skip = f.found;
-		others.depth = 1;
-		r = mcViewWalkDir(v, 0, f.length, othersCb, &o);
-	}
-	for (c = 0; r == MCV_OK && c < v->alloc_usable; c++)
-		if ((mine.bits[c / 8u] & others.bits[c / 8u]) & (1u << (c % 8u)))
-			r = MCV_ERR_CORRUPT; /* cross-linked: freeing would damage another save */
-	free(others.bits);
-	if (r != MCV_OK) {
-		free(mine.bits);
+	r = saveClusters(v, &f, &mine);
+	if (r != MCV_OK)
 		return r;
-	}
 
 	memset(&w, 0, sizeof(w));
 	w.v = v;
@@ -899,6 +915,7 @@ int mcCardPatchFile(McView *v, McWriteFn write, void *wctx, const char *save, co
 	RootFind f;
 	FileFind ff;
 	Writer w;
+	Marks isolated;
 	uint8_t cl[CL], *back;
 	uint32_t first, count, start, off, k, c, n;
 	int r;
@@ -927,6 +944,10 @@ int mcCardPatchFile(McView *v, McWriteFn write, void *wctx, const char *save, co
 	start = rd32(ff.entry + 0x10);
 	if (len == 0 || rd32(ff.entry + 4) != len || start >= v->alloc_usable)
 		return MCW_ERR_INVALID;
+	r = saveClusters(v, &f, &isolated); /* no cluster shared with another file or save */
+	if (r != MCV_OK)
+		return r;
+	free(isolated.bits);
 
 	memset(&w, 0, sizeof(w));
 	w.v = v;
