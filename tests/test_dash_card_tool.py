@@ -214,6 +214,7 @@ assert kind(lines, "TOAST|1|No changes") and host(P).read_bytes() == orig, lines
 lines = run(P, "m3", "m5", "m0", "x0:79", "c0")                       # said no: nothing written
 assert host(P).read_bytes() == orig and kind(lines, "CONFIRM|Write the changes into the card?|"), lines
 assert not host("mass:/WLE-Safety/hex-edit.tmp").exists()
+safeties = {q.name for q in host("mass:/WLE-Safety").iterdir() if q.name.startswith("P-")}
 lines = run(P, "m3", "m5", "m0", "x0:79", "c1")
 assert kind(lines, "HEXEDIT|") and kind(lines, "TOAST|1|File changed and verified"), lines
 after = saves(P)
@@ -221,7 +222,9 @@ assert set(after) == set(before)
 diff = [(a, f) for a in before for f in range(len(before[a])) if before[a][f] != after[a][f]]
 assert len(diff) == 1 and diff[0][0] == "BESLES-12345GAME", diff
 assert not host("mass:/WLE-Safety/hex-edit.tmp").exists()
-assert host("mass:/WLE-Safety/P-0002.mcd").exists()                    # the safety copy of the card as it was
+fresh = {q.name for q in host("mass:/WLE-Safety").iterdir() if q.name.startswith("P-")} - safeties
+assert len(fresh) == 1, fresh                                          # this edit made one new safety copy...
+assert (host("mass:/WLE-Safety") / fresh.pop()).read_bytes() == orig    # ...of the card as it was
 # no sub-folders, no layout damage: the viewer lists it and the writer harness reads it back
 assert kind(run(P), "MENU|P.mcd|")[0].split("|")[2].startswith("4 saves, ")
 assert len(host(P).read_bytes()) == len(orig)

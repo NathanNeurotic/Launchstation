@@ -90,6 +90,8 @@ static int kromLoad(void)
 
 	if (krom_state)
 		return krom_state > 0;
+	if (dashWorkerIoBusy())
+		return 0; /* not now: the IOP serves the worker's job; this frame uses the fallback and a later one tries */
 	krom_state = -1;
 	fd = genOpen(KROM_PATH, FIO_O_RDONLY);
 	if (fd < 0)

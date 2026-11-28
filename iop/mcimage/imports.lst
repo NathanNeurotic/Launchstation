@@ -23,5 +23,5 @@ I_McWritePage
 I_McDataChecksum
 I_McEraseBlock2
 I_McReadPS1PDACard
-I_McUnformat
+I_McInvalidateCache
 xmcman_IMPORTS_end

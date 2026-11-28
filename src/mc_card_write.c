@@ -840,7 +840,7 @@ int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name
 	Writer w;
 	uint8_t ent[ENT], dot[CL];
 	uint32_t first, want;
-	int r;
+	int r, dot_ok;
 
 	if (!v || !write || !name)
 		return MCW_ERR_INVALID;
@@ -859,10 +859,13 @@ int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name
 	w.write = write;
 	w.ctx = wctx;
 
-	/* 1. The save's own "." entry, when it is the usual one, so both agree. */
-	r = MCV_OK;
-	if (mcViewReadClusterRel(v, first, dot) == MCV_OK && (rd16(dot) & M_DIR) && (rd16(dot) & M_EXISTS) &&
-	    (rd16(dot) & M_NOCOPY) != want) {
+	/* 1. The save's own "." entry, when it is the usual one, so both agree. A
+	 * read error stops here, before anything is written. */
+	r = mcViewReadClusterRel(v, first, dot);
+	if (r != MCV_OK)
+		return r;
+	dot_ok = (rd16(dot) & M_DIR) && (rd16(dot) & M_EXISTS);
+	if (dot_ok && (rd16(dot) & M_NOCOPY) != want) {
 		memcpy(ent, dot, ENT);
 		wr16(ent, (rd16(ent) & ~M_NOCOPY) | want);
 		r = writeEntry(&w, first, 0, ent);
@@ -884,6 +887,8 @@ int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name
 		return MCW_ERR_VERIFY;
 	r = rootFind(v, name, &f);
 	if (r != MCV_OK || f.found < 0 || (rd16(f.entry) & M_NOCOPY) != want)
+		return MCW_ERR_VERIFY;
+	if (dot_ok && (mcViewReadClusterRel(v, first, dot) != MCV_OK || (rd16(dot) & M_NOCOPY) != want))
 		return MCW_ERR_VERIFY;
 	return MCW_OK;
 }

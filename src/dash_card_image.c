@@ -37,6 +37,7 @@
 typedef struct {
 	int fd;
 	int failed;
+	McSha256 *sha; /* when set, what is read is hashed too */
 } CiFile;
 
 static uint8_t ci_back[CI_CHUNK] __attribute__((aligned(64)));
@@ -73,6 +74,8 @@ static int ciSourceRead(void *ctx, uint8_t *buf, uint32_t len)
 		}
 		done += (uint32_t)n;
 	}
+	if (f->sha != NULL)
+		mcSha256Update(f->sha, buf, len);
 	return 0;
 }
 
@@ -215,6 +218,7 @@ static int ciDumpToFile(int unit, int ps1, int ecc, const char *path, McImgDumpR
 	if (ops == NULL)
 		return MCI_ERR_NOCARD;
 	f.failed = 0;
+	f.sha = NULL;
 	f.fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_EXCL);
 	if (f.fd < 0)
 		return MCI_ERR_FILE;
@@ -345,6 +349,8 @@ void dashCardRestoreReal(const char *image)
 {
 	McImgPlan plan;
 	McImgDumpResult res;
+	McSha256 sha;
+	uint8_t seen[32], again[32];
 	CiFile f;
 	char safety[MAX_PATH], folder[MAX_PATH], body[320], stem[24], title[48];
 	const McImgCardOps *ops;
@@ -372,6 +378,7 @@ void dashCardRestoreReal(const char *image)
 	r = size > 0 && genLseek(fd, 0, SEEK_SET) == 0 ? MCI_OK : MCI_ERR_FILE;
 	f.fd = fd;
 	f.failed = 0;
+	f.sha = NULL;
 	if (r == MCI_OK && ciSourceRead(&f, ci_page, MCI_PAGE) != 0)
 		r = MCI_ERR_BADIMAGE; /* shorter than a page */
 	ops = r == MCI_OK ? mcImgRealCards() : NULL;
@@ -381,7 +388,11 @@ void dashCardRestoreReal(const char *image)
 	/* 2. the whole file reads */
 	if (r == MCI_OK && genLseek(fd, 0, SEEK_SET) == 0) {
 		ciTitle = "Reading the image";
+		mcSha256Init(&sha);
+		f.sha = &sha;
 		r = mcImgRestoreScan(&plan, ciSourceRead, &f, ciProgress, NULL);
+		f.sha = NULL;
+		mcSha256Final(&sha, seen);
 	} else if (r == MCI_OK) {
 		r = MCI_ERR_FILE;
 	}
@@ -433,11 +444,36 @@ void dashCardRestoreReal(const char *image)
 	fd = genOpen(image, FIO_O_RDONLY);
 	f.fd = fd;
 	f.failed = 0;
+	f.sha = NULL;
+	/* Time has passed since the image was checked (the questions, the safety
+	 * copy), and a network folder can change a file meanwhile. Read it once more
+	 * through this very handle and go on only when it is the same bytes. */
+	r = fd >= 0 && genLseek(fd, 0, SEEK_SET) == 0 ? MCI_OK : MCI_ERR_FILE;
+	if (r == MCI_OK) {
+		ciTitle = "Checking the image once more";
+		mcSha256Init(&sha);
+		f.sha = &sha;
+		r = mcImgRestoreScan(&plan, ciSourceRead, &f, ciProgress, NULL);
+		f.sha = NULL;
+		mcSha256Final(&sha, again);
+		if (r == MCI_OK && memcmp(seen, again, sizeof(seen)) != 0)
+			r = MCI_ERR_BADIMAGE;
+		if (r == MCI_OK && genLseek(fd, 0, SEEK_SET) != 0)
+			r = MCI_ERR_FILE;
+	}
+	if (r != MCI_OK) {
+		if (fd >= 0)
+			genClose(fd);
+		dashLoadingEnd();
+		dashModalMessage(DI_WARNING, "Nothing was written",
+		                 r == MCI_ERR_BADIMAGE ? "The image file changed while Launchstation was waiting. The card was not touched." : mcImgError(r),
+		                 image);
+		return;
+	}
 	ciTitle = "Writing the card";
 	debugLog("card restore: %s to mc%d, %u pages", image, unit, (unsigned)plan.pages);
-	r = fd >= 0 ? mcImgRestorePs2(ops, unit, &plan, ciSourceRead, &f, ciProgress, NULL) : MCI_ERR_FILE;
-	if (fd >= 0)
-		genClose(fd);
+	r = mcImgRestorePs2(ops, unit, &plan, ciSourceRead, &f, ciProgress, NULL);
+	genClose(fd);
 	debugLog("card restore: mc%d result %d (%s)", unit, r, mcImgError(r));
 	dashLoadingEnd();
 	if (r != MCI_OK) {

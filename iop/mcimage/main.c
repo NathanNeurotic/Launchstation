@@ -112,11 +112,14 @@ static void doWriteBlock(McImgRpcPacket *p)
 /* mcman keeps directory and FAT clusters cached while it believes the same
  * card is inserted. After the card was rewritten underneath it that cache is
  * stale, and any later write through it would corrupt the restored card.
- * McUnformat drops the cache and marks the card unformatted, so the next
- * detection (any mcGetInfo) re-reads the new superblock. */
+ * McInvalidateCache (mcman_physical's own export) drops the cache, dirty
+ * entries too, and marks the card not yet read, so the next detection (any
+ * mcGetInfo) re-reads the new superblock. It does not touch the card: the
+ * erase happens block by block in doWriteBlock, once that block's data is in
+ * hand. */
 static void doInvalidate(McImgRpcPacket *p)
 {
-	p->hdr.result = McUnformat(UNIT_PORT(p->hdr.unit), UNIT_SLOT(p->hdr.unit));
+	p->hdr.result = McInvalidateCache(UNIT_PORT(p->hdr.unit), UNIT_SLOT(p->hdr.unit));
 }
 
 static void *rpcHandler(int command, void *data, int size)

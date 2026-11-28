@@ -633,8 +633,7 @@ static void ctHexEdit(const char *image, const char *name)
 		genClose(fd);
 	genRemove(ct_hex_path);
 	if (buf == NULL) {
-		if (size != (s64)sd.files[pick].size)
-			dashModalMessage(DI_WARNING, "Nothing written", "The edited file could not be read back at its old length.", NULL);
+		dashModalMessage(DI_WARNING, "Nothing written", "The edited file could not be read back, or no longer has its old length.", NULL);
 		mcCardFreeSave(&sd);
 		return;
 	}

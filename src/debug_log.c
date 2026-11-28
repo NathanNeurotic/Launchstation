@@ -33,7 +33,7 @@ void debugLog(const char *fmt, ...)
 
 	if (setting == NULL || !setting->debug_log || log_closed)
 		return;
-	if (snprintf(path, sizeof(path), "%s%s", LaunchElfDir, DEBUG_LOG_NAME) >= (int)sizeof(path)) {
+	if (snprintf(path, sizeof(path), "%s%s", LaunchElfBootDir[0] ? LaunchElfBootDir : LaunchElfDir, DEBUG_LOG_NAME) >= (int)sizeof(path)) {
 		log_closed = 1;
 		return;
 	}

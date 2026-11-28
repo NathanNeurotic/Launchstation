@@ -24,4 +24,7 @@ assert "((table.AttrFile & sceMcFileAttrDupProhibit) != 0) != (want != 0)" in ui
 restore = ui[ui.index("void dashCardRestoreReal"):]
 assert restore.index("mmceCardMaybeServed(image)") < restore.index("ciPickSlot(")     # an MMCE-served image is refused before any erase
 assert "ciHasPs2Card(unit)" in ui                                                      # an unformatted PS2 card is still offered
+assert "Checking the image once more" in restore and restore.index("Checking the image once more") < restore.index("mcImgRestorePs2(")
+drv = (root / "iop/mcimage/main.c").read_text(encoding="utf-8")
+assert "McUnformat" not in drv.replace("McInvalidateCache", "")                         # restore never unformats the card to drop the cache
 print("mc_image menu guards OK")

@@ -59,7 +59,11 @@ DECLARE_EXPORT_TABLE(mcman, 1, 1)
 	DECLARE_EXPORT(McGetFreeClusters)
 	DECLARE_EXPORT(McGetMcType)
 	DECLARE_EXPORT(McSetPS1CardFlag)
+#if defined(BUILDING_XMCMAN)
+	DECLARE_EXPORT(McInvalidateCache)
+#else
 	DECLARE_EXPORT(_dummy)
+#endif
 #if defined(BUILDING_XMCMAN)
 	DECLARE_EXPORT(McGetModuleInfo)
 	DECLARE_EXPORT(McGetCardSpec)

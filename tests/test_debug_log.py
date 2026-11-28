@@ -27,7 +27,7 @@ typedef uint64_t u64;
 #define FIO_O_TRUNC O_TRUNC
 typedef struct { int debug_log; } SETTING;
 extern SETTING *setting;
-extern char LaunchElfDir[MAX_PATH];
+extern char LaunchElfDir[MAX_PATH], LaunchElfBootDir[MAX_PATH];
 u64 Timer(void);
 int genOpen(const char *path, int mode);
 long long genLseek(int fd, long long off, int whence);
@@ -40,7 +40,7 @@ int genClose(int fd);
 #include "debug_log.h"
 static SETTING s;
 SETTING *setting = &s;
-char LaunchElfDir[MAX_PATH];
+char LaunchElfDir[MAX_PATH], LaunchElfBootDir[MAX_PATH];
 static u64 now_ms = 12345;
 u64 Timer(void) { return now_ms; }
 int genOpen(const char *p, int m) { return open(p, m, 0644); }
@@ -115,5 +115,23 @@ out3.mkdir()
 subprocess.run([str(exe3), str(out3)], check=True)
 assert (out3 / "LAUNCHSTATION.LOG").read_text() == (
     "Launchstation test-build debug log\n[12.345] first 1\n[20.007] second line\n")
+# the log goes beside the program (boot folder), not into a SYS-CONF folder the settings came from
+(tmp / "boot.c").write_text((tmp / "host.c").read_text().split("int main(")[0] + r'''int main(int argc, char **argv)
+{
+	(void)argc;
+	snprintf(LaunchElfDir, sizeof(LaunchElfDir), "%s/no/such/conf/", argv[1]);
+	snprintf(LaunchElfBootDir, sizeof(LaunchElfBootDir), "%s/", argv[1]);
+	s.debug_log = 1;
+	debugLog("beside the program");
+	return 0;
+}
+''')
+exe4 = tmp / "t4"
+subprocess.run(["gcc", "-std=gnu99", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{shim}", f"-I{root/'include'}",
+                str(tmp / "boot.c"), str(root / "src/debug_log.c"), "-o", str(exe4)], check=True)
+out4 = tmp / "run4"
+out4.mkdir()
+subprocess.run([str(exe4), str(out4)], check=True)
+assert "beside the program" in (out4 / "LAUNCHSTATION.LOG").read_text()
 print("Debug log: off writes nothing, a new file on each switch-on, lines appended with their time, "
       "long lines cut, stops at 256 KB, an unwritable folder stays quiet: OK")
