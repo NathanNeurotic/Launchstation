@@ -95,9 +95,10 @@ targets:
   - name: mcimage
     type: iop
     sources: [iop/mcimage/main.c]
-    include_dirs: [iop/mcimage]
+    include_dirs: [iop/mcimage, iop/vmcman/include]
     imports_lst: iop/mcimage/imports.lst
     cflags: [-Wall]
+    headers: [loadcore, sifcmd, sysclib, threadman]
 
   - name: hdd_format
     type: iop
