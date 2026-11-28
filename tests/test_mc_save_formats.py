@@ -303,6 +303,35 @@ bad = bytearray(mx)
 bad[0x10:0x30] = b"BAD*NAME".ljust(32, b"\0")
 (tmp / "badname.max").write_bytes(bad)
 assert conv(tmp / "badname.max")[0]["r"] == "-16"
+# the header's CRC-32 (offset 0x0C: zlib CRC-32 of the whole file with that field zeroed)
+def with_crc(data):
+    d = bytearray(data)
+    d[12:16] = b"\0\0\0\0"
+    struct.pack_into("<L", d, 12, zlib.crc32(bytes(d)) & 0xFFFFFFFF)
+    return bytes(d)
+
+
+good = with_crc(mx)
+assert good != mx
+(tmp / "crc.max").write_bytes(good)
+check(conv(tmp / "crc.max")[1], FOLDER, FILES, times=(STAMP, STAMP))          # right CRC: reads
+(tmp / "crc2.max").write_bytes(with_crc(mx2))
+check(conv(tmp / "crc2.max")[1], FOLDER, FILES)
+for i, why in ((0x20, "folder name"), (0x70, "stream"), (len(good) - 1, "last byte")):
+    bad = bytearray(good)
+    bad[i] ^= 0x01
+    (tmp / "dmg.max").write_bytes(bad)
+    assert conv(tmp / "dmg.max")[0]["r"] == "-17", why                          # changed: damaged
+(tmp / "dmg.max").write_bytes(good[:-3])
+assert conv(tmp / "dmg.max")[0]["r"] == "-17"                                  # cut short
+(tmp / "dmg.max").write_bytes(good + b"\0")
+assert conv(tmp / "dmg.max")[0]["r"] == "-17"                                  # something appended
+bad = bytearray(good)
+struct.pack_into("<L", bad, 12, struct.unpack_from("<L", good, 12)[0] ^ 0x80000000)
+(tmp / "dmg.max").write_bytes(bad)
+assert conv(tmp / "dmg.max")[0]["r"] == "-17"                                  # the CRC itself changed
+(tmp / "nocrc.max").write_bytes(mx)                                            # CRC field 0: tools that leave it unset still read
+check(conv(tmp / "nocrc.max")[1], FOLDER, FILES, times=(STAMP, STAMP))
 # the last record's padding stripped and one record too many claimed: alignment must not step past the data
 raw_np = b""
 for n, d in FILES:

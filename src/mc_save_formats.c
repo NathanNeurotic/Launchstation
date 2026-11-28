@@ -462,6 +462,24 @@ int mcLzariDecode(const uint8_t *src, uint32_t src_len, uint8_t *out, uint32_t o
 
 /* ------------------------------------------------------------ MAX Drive */
 
+/* The CRC-32 a .max carries at offset 0x0C: zip's CRC-32 (reflected 0xEDB88320,
+ * four bits at a time) of the whole file with those four bytes read as zero.
+ * Layout as on https://www.ps2savetools.com/documents/ps2-ar-max-save-format */
+static uint32_t maxCrc(const uint8_t *p, uint32_t n)
+{
+	static const uint32_t t[16] = {0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
+	                               0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
+	                               0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C};
+	uint32_t c = 0xFFFFFFFFu, i;
+
+	for (i = 0; i < n; i++) {
+		c ^= (i >= 12u && i < 16u) ? 0u : p[i];
+		c = (c >> 4) ^ t[c & 15];
+		c = (c >> 4) ^ t[c & 15];
+	}
+	return ~c;
+}
+
 int mcSaveFromMax(const uint8_t *buf, uint32_t len, const uint8_t stamp[8], McSaveData *out)
 {
 	static const char magic[] = "Ps2PowerSave"; /* 12 bytes, no NUL on disk */
@@ -475,6 +493,9 @@ int mcSaveFromMax(const uint8_t *buf, uint32_t len, const uint8_t stamp[8], McSa
 	memset(out, 0, sizeof(*out));
 	if (len < 0x5Cu || memcmp(buf, magic, 12) != 0)
 		return MCW_ERR_INVALID;
+	/* A file that carries a checksum must match it; some tools leave it 0. */
+	if (rd32(buf + 0x0C) != 0 && rd32(buf + 0x0C) != maxCrc(buf, len))
+		return MCW_ERR_DAMAGED;
 	clen = rd32(buf + 0x50);
 	dirlen = rd32(buf + 0x54);
 	length = rd32(buf + 0x58);

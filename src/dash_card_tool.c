@@ -177,6 +177,8 @@ static const char *ctError(int r)
 			return "The card did not read back as written. Restore the safety copy.";
 		case MCW_ERR_NOMEM:
 			return "Not enough memory for this save.";
+		case MCW_ERR_DAMAGED:
+			return "This file is damaged: its checksum does not match (cut short, or changed since it was made).";
 		default:
 			return "The save or file is not valid.";
 	}
@@ -2799,7 +2801,8 @@ static int ctLibToCard(const CtLib *lib, const unsigned char *pick, const char *
 			dashStrCopy(first, p->ok ? p->sv.name : ctBaseName(p->rel), sizeof(first));
 			first_r = r;
 		}
-		if (r == MCW_ERR_EXISTS || r == MCW_ERR_FULL || r == MCW_ERR_UNSUPPORTED || r == MCW_ERR_INVALID)
+		if (r == MCW_ERR_EXISTS || r == MCW_ERR_FULL || r == MCW_ERR_UNSUPPORTED || r == MCW_ERR_INVALID ||
+		    r == MCW_ERR_DAMAGED)
 			skipped++;
 		else
 			failed++;

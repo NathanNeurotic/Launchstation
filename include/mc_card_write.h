@@ -32,7 +32,8 @@ enum {
 	MCW_ERR_UNSUPPORTED = -13, /* ECC image, or a save holding sub-folders */
 	MCW_ERR_VERIFY = -14,      /* written, but the read-back differs */
 	MCW_ERR_NOMEM = -15,
-	MCW_ERR_INVALID = -16      /* bad name, duplicate file names, sizes */
+	MCW_ERR_INVALID = -16,     /* bad name, duplicate file names, sizes */
+	MCW_ERR_DAMAGED = -17      /* a .max whose checksum does not match: cut short or changed */
 };
 
 typedef int (*McWriteFn)(void *ctx, uint64_t offset, const void *buf, uint32_t len); /* 0 = ok */
