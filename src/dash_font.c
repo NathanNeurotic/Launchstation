@@ -10,6 +10,7 @@
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "dash_font_data.h"
+#include "krom_font.h"
 #include <math.h>
 
 #define FONT_CELL_W 16
@@ -67,6 +68,98 @@ static int elisaGlyphIndex(unsigned int code)
 	return n >= 0 && n < ELISA_GLYPHS ? n : -1;
 }
 
+/* The BIOS font rom0:KROM draws Japanese titles when there is no ELISA100.FNT.
+ * Only the glyphs titles actually use go into the atlas, one 16x16 cell each
+ * (the glyph is 15x15): a title's text carries the cell number, so a glyph
+ * costs 256 KB at most for all 1,024 cells and nothing until a title needs it. */
+#define KROM_CODE 0x20000u
+#define KROM_COLS 32
+#define KROM_CELL 16
+#define KROM_SLOTS 1024
+static GSTEXTURE krom_tex;
+static unsigned char *krom_data;      /* the font file, KROM_GLYPHS * KROM_GLYPH_BYTES */
+static int krom_state;                /* 0 not tried, 1 loaded, -1 not available */
+static short krom_slot[KROM_GLYPHS];  /* cell + 1 of a glyph in the atlas, 0 = not there */
+static int krom_used;
+static int krom_dirty;
+
+static int kromLoad(void)
+{
+	const int size = KROM_GLYPHS * KROM_GLYPH_BYTES;
+	int fd, total = 0, n;
+
+	if (krom_state)
+		return krom_state > 0;
+	krom_state = -1;
+	fd = genOpen(KROM_PATH, FIO_O_RDONLY);
+	if (fd < 0)
+		return 0;
+	krom_data = malloc(size);
+	if (krom_data != NULL) {
+		while (total < size && (n = genRead(fd, krom_data + total, size - total)) > 0)
+			total += n;
+	}
+	genClose(fd);
+	if (total < size) {
+		free(krom_data);
+		krom_data = NULL;
+		return 0;
+	}
+	krom_state = 1;
+	return 1;
+}
+
+/* The atlas cell holding KROM glyph number glyph, drawing it there first; -1 when
+ * there is no font or the atlas is full. */
+static int kromCell(int glyph)
+{
+	u8 *mem;
+	int row, col, cell;
+
+	if (glyph < 0 || glyph >= KROM_GLYPHS || !kromLoad())
+		return -1;
+	if (krom_slot[glyph])
+		return krom_slot[glyph] - 1;
+	if (krom_used >= KROM_SLOTS)
+		return -1;
+	if (krom_tex.Mem == NULL) {
+		mem = memalign(128, KROM_COLS * KROM_CELL * (KROM_SLOTS / KROM_COLS) * KROM_CELL);
+		if (mem == NULL)
+			return -1;
+		memset(mem, 0, KROM_COLS * KROM_CELL * (KROM_SLOTS / KROM_COLS) * KROM_CELL);
+		memset(&krom_tex, 0, sizeof(krom_tex));
+		krom_tex.Width = KROM_COLS * KROM_CELL;
+		krom_tex.Height = (KROM_SLOTS / KROM_COLS) * KROM_CELL;
+		krom_tex.PSM = GS_PSM_T8;
+		krom_tex.ClutPSM = GS_PSM_CT32;
+		krom_tex.ClutStorageMode = GS_CLUT_STORAGE_CSM1;
+		krom_tex.Clut = font_clut;
+		krom_tex.Mem = (u32 *)mem;
+		krom_tex.Filter = GS_FILTER_LINEAR;
+		krom_tex.Delayed = 1;
+		gsKit_setup_tbw(&krom_tex);
+	}
+	mem = (u8 *)krom_tex.Mem;
+	cell = krom_used++;
+	for (row = 0; row < KROM_DIM; row++)
+		for (col = 0; col < KROM_DIM; col++)
+			mem[((cell / KROM_COLS) * KROM_CELL + row) * (KROM_COLS * KROM_CELL) + (cell % KROM_COLS) * KROM_CELL + col] =
+			    kromPixel(krom_data + glyph * KROM_GLYPH_BYTES, col, row) ? 255 : 0;
+	krom_slot[glyph] = (short)(cell + 1);
+	krom_dirty = 1;
+	return cell;
+}
+
+/* After glyphs were added: make the GS see the new pixels. */
+static void kromFlush(void)
+{
+	if (!krom_dirty || krom_tex.Mem == NULL)
+		return;
+	SyncDCache(krom_tex.Mem, (u8 *)krom_tex.Mem + krom_tex.Width * krom_tex.Height);
+	dashTexInvalidate(&krom_tex);
+	krom_dirty = 0;
+}
+
 static int elisaAtlasReady(void)
 {
 	u8 *mem;
@@ -112,11 +205,20 @@ void dashSjisTitle(char *out, size_t size, const unsigned char *title)
 	while (title != NULL && *title) {
 		unsigned int c = *title++;
 		char token[6];
-		int count = 1, glyph = -1;
+		int count = 1, glyph = -1, cell = -1;
+		unsigned int code = 0;
+		unsigned char pair[3] = {0, 0, 0};
 		token[0] = c >= 0x80 ? '_' : (char)c;
 		if (((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xEF)) && *title) {
-			unsigned char pair[3] = {(unsigned char)c, *title++, 0};
-			unsigned int code = (c << 8) | pair[1];
+			pair[0] = (unsigned char)c;
+			pair[1] = *title++;
+			code = (c << 8) | pair[1];
+		} else if ((code = kromHalfwidth(c)) != 0) {
+			/* half-width katakana: drawn as its full-width letter */
+			pair[0] = (unsigned char)(code >> 8);
+			pair[1] = (unsigned char)(code & 255);
+		}
+		if (code != 0) {
 			char fallback[3];
 			if (code == 0x819B) glyph = 0;
 			else if (code == 0x817E) glyph = 1;
@@ -131,6 +233,9 @@ void dashSjisTitle(char *out, size_t size, const unsigned char *title)
 				if (glyph >= 0 && atlas > 0) {
 					token[0] = (char)0xFF; token[1] = 'J'; count = 6;
 					for (int i = 0; i < 4; i++) token[2 + i] = hex[(glyph >> (12 - 4 * i)) & 15];
+				} else if ((cell = kromCell(kromIndex(code))) >= 0) {
+					token[0] = (char)0xFF; token[1] = 'K'; count = 6;
+					for (int i = 0; i < 4; i++) token[2 + i] = hex[(cell >> (12 - 4 * i)) & 15];
 				} else {
 					transcpy_sjis(fallback, pair);
 					token[0] = fallback[0];
@@ -142,6 +247,7 @@ void dashSjisTitle(char *out, size_t size, const unsigned char *title)
 		used += count;
 	}
 	out[used] = '\0';
+	kromFlush();
 }
 
 static inline int clutSwizzle(int i)
@@ -337,7 +443,7 @@ static int nextGlyphs(const unsigned char **s, unsigned int out[2])
 		if (c2 == 0)
 			return 0;
 		(*s)++;
-		if (c2 == 'J') {
+		if (c2 == 'J' || c2 == 'K') {
 			unsigned int glyph = 0;
 			for (int i = 0; i < 4; i++) {
 				unsigned int digit = **s;
@@ -348,7 +454,10 @@ static int nextGlyphs(const unsigned char **s, unsigned int out[2])
 				(*s)++;
 				glyph = (glyph << 4) | (digit <= '9' ? digit - '0' : digit - 'A' + 10);
 			}
-			out[0] = glyph < ELISA_GLYPHS ? ELISA_CODE + glyph : '?';
+			if (c2 == 'J')
+				out[0] = glyph < ELISA_GLYPHS ? ELISA_CODE + glyph : '?';
+			else
+				out[0] = glyph < KROM_SLOTS ? KROM_CODE + glyph : '?';
 			return 1;
 		}
 		if (c2 < '0' || c2 > '=')
@@ -489,6 +598,8 @@ static void pickFace(float scale, FaceSel *sel)
  * classic pad button glyphs, taken from the bitmap atlas. */
 static float glyphAdv(const FaceSel *sel, unsigned int c)
 {
+	if (c >= KROM_CODE)
+		return sel->px * CLASSIC_CELL_EM;
 	if (c >= ELISA_CODE)
 		return sel->px * 0.62f;
 	if (c >= 0x100)
@@ -576,12 +687,31 @@ static float drawRun(float x, float y, const unsigned char *s, const unsigned ch
 		for (k = 0; k < cnt; k++) {
 			unsigned int gc = g[k];
 
-			if (elisa_active && gc < ELISA_CODE) {
+			int kind = gc >= KROM_CODE ? 2 : gc >= ELISA_CODE ? 1 : 0;
+
+			if (elisa_active && kind != elisa_active) {
 				dashSpriteBatchEnd();
 				dashSpriteBatchBegin(sel.tex, c);
 				elisa_active = 0;
 			}
-			if (gc >= ELISA_CODE) {
+			if (kind == 2) {
+				unsigned int gi = gc - KROM_CODE;
+				float u = (gi % KROM_COLS) * KROM_CELL, v = (gi / KROM_COLS) * KROM_CELL;
+				float h = sel.px * CLASSIC_CELL_EM * KROM_DIM / KROM_CELL, w = h;
+				float gy = y + 16.0f * scale - h * (CLASSIC_XMID_ROW / 16.0f);
+				if (krom_tex.Mem != NULL) {
+					if (!elisa_active) {
+						dashSpriteBatchEnd();
+						dashSpriteBatchBegin(&krom_tex, c);
+						elisa_active = 2;
+					}
+					dashSpriteBatchAdd(x, gy, u, v, x + w, gy + h, u + KROM_DIM, v + KROM_DIM);
+					if (dashTheme.bold) {
+						float dx = sel.px < 16.0f ? 0.5f : 0.7f;
+						dashSpriteBatchAdd(x + dx, gy, u, v, x + w + dx, gy + h, u + KROM_DIM, v + KROM_DIM);
+					}
+				}
+			} else if (kind == 1) {
 				unsigned int gi = gc - ELISA_CODE;
 				float u = (gi % 64) * 8, v = (gi / 64) * 8;
 				float h = sel.px * CLASSIC_CELL_EM, w = h * 0.5f;
