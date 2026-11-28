@@ -8,6 +8,7 @@
 - **[johnson-cooper](https://github.com/johnson-cooper)** — created this fork and handed its maintenance to [NathanNeurotic / Ripto](https://github.com/NathanNeurotic).
 - **[NathanNeurotic / Ripto](https://github.com/NathanNeurotic)** — current maintainer.
 - **[techwritescode](https://github.com/techwritescode)** — development collaboration and the [PS2BUILD SDK](https://ps2build.dev/) used to build releases; **[TnA](https://github.com/TnA-Plastic)** — insight and support; **[oMrRexD](https://github.com/oMrRexD)** — remote/FTP PC-side ecosystem reference and collaboration; **[zackcage6](https://github.com/zackcage6) and [Fifthfox](https://github.com/fifthfox)** — dashboard and file browser testing and UX feedback.
+- **[bucanero](https://github.com/bucanero)** — [Apollo Save Tool](https://github.com/bucanero/apollo-ps3) and [Apollo Save Tool for PS2](https://github.com/bucanero/apollo-ps2) (GPL-3.0): the save formats and the whole-card dump and restore approach that Launchstation's save tools and `mcimage` follow, as credited in the changelog and in the source comments; the code is written for Launchstation.
 - **[ps2dev community](https://github.com/ps2dev)** — toolchain, driver, graphics and filesystem foundations. Additional contributors retain credit through original source comments, Git history, and upstream notices.
 
 ## How to read the tables
@@ -88,6 +89,7 @@ These are mentioned or launched through an integration. Their binaries are **not
 | [UDPFSD](https://github.com/pcm720/udpfsd) — [pcm720](https://github.com/pcm720) | PC-side network filesystem server |
 | [OSDMenu](https://github.com/pcm720/OSDMenu) — [pcm720](https://github.com/pcm720) | KELF launcher and HDD-OSD/PSX references; the embedded loader's low-memory layout follows its approach |
 | [KELFTool](https://github.com/xfwcfw/kelftool) — xfwcfw | External PS2/PSX KELF handling tool |
+| [Apollo Save Tool for PS2](https://github.com/bucanero/apollo-ps2) — [bucanero](https://github.com/bucanero); Memory Card Annihilator — ffgriever (BSD-2-Clause, as stated in Apollo's source) | Reference for whole-card dump/restore (raw page access through the `mcman` exports, one erase block per call, ECC-less restore with read-back); `iop/mcimage`, `src/mc_image*.c`, `src/dash_card_image.c` are new code with the credit in their headers |
 | [HDD-OSD Icon Generator](https://github.com/CosmicScale/HDD-OSD-Icon-Generator) — [CosmicScale](https://github.com/CosmicScale) | External HDD partition art generator |
 | [PixelFX RetroGem](https://www.pixelfx.co/hdmi-retro-gem) | External video hardware and Game ID compatibility |
 | [rclone](https://rclone.org/) | Used by the optional PC Cloud Relay helper |

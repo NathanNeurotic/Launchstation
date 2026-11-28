@@ -17,6 +17,7 @@
 #include "filer_shared.h"
 #include "mc_card_view.h"
 #include "mc_card_write.h"
+#include "debug_log.h"
 #include "mc_save_formats.h"
 #include "mc_card_export.h"
 #include "mmce_backup.h"
@@ -177,6 +178,8 @@ static const char *ctError(int r)
 			return "The card did not read back as written. Restore the safety copy.";
 		case MCW_ERR_NOMEM:
 			return "Not enough memory for this save.";
+		case MCW_ERR_DAMAGED:
+			return "This file is damaged: its checksum does not match (cut short, or changed since it was made).";
 		default:
 			return "The save or file is not valid.";
 	}
@@ -471,6 +474,7 @@ static void ctDone(int r, const char *ok, const char *safety, const char *where)
 {
 	char detail[MAX_PATH + 32];
 
+	debugLog("card tool: %s: %d (%s)", where, r, r == MCW_OK ? ok : ctError(r));
 	if (r == MCW_OK) {
 		dashToast(DASH_TOAST_OK, ok);
 		return;
@@ -528,6 +532,127 @@ static void ctCopy(const char *image, const char *name, int move)
 	dashLoadingEnd();
 	ctDone(r, move ? "Save moved and verified" : "Save copied and verified", safety2[0] ? safety2 : safety,
 	       dest);
+}
+
+/* Copy protection on one save: a one-flag change, with the same safety copy. */
+static void ctProtect(const char *image, const char *name, int lock)
+{
+	CardIo io;
+	char safety[MAX_PATH];
+	int r, c;
+
+	safety[0] = 0;
+	if (!ctWritable(image))
+		return;
+	dashLoadingBegin(lock ? "Protecting save" : "Unprotecting save");
+	if (ctSafetyOnce(image, safety, sizeof(safety)) < 0) {
+		dashLoadingEnd();
+		ctDone(MCV_ERR_IO, "", safety, image);
+		return;
+	}
+	r = ctOpen(&io, image, 1);
+	if (r == MCV_OK) {
+		r = mcCardSetProtection(&ct_view, ctWrite, &io, name, lock);
+		c = ctClose(&io);
+		if (r == MCW_OK && c != MCV_OK)
+			r = MCW_ERR_VERIFY;
+	}
+	dashLoadingEnd();
+	ctDone(r, lock ? "Save is now copy-protected" : "Copy protection removed", safety, image);
+}
+
+/* Hex editor on one file of a save: the file is made a plain file in WLE-Safety/ beside the
+ * image, the Hex Editor works on that (it only overwrites bytes, so the length stays), and
+ * if anything changed the bytes go back into the file's own clusters after a safety copy. */
+#define CT_HEX_FILES 64
+#define CT_HEX_MAX (512 * 1024)
+static char ct_hex_path[MAX_PATH + 16];
+
+static void ctHexEdit(const char *image, const char *name)
+{
+	McSaveData sd;
+	DashMenuItem items[CT_HEX_FILES];
+	char details[CT_HEX_FILES][24], folder[MAX_PATH], safety[MAX_PATH], fname[40];
+	uint8_t *buf = NULL;
+	CardIo io;
+	int r, n, i, pick, fd;
+	s64 size;
+	u32 got;
+
+	safety[0] = 0;
+	if (!ctWritable(image))
+		return;
+	dashLoadingBegin("Reading save");
+	r = ctReadSave(image, name, &sd);
+	dashLoadingEnd();
+	if (r != MCW_OK) {
+		dashModalMessage(DI_WARNING, "Not done", ctError(r), image);
+		return;
+	}
+	n = (int)(sd.nfiles < CT_HEX_FILES ? sd.nfiles : CT_HEX_FILES);
+	for (i = 0; i < n; i++) {
+		snprintf(details[i], sizeof(details[i]), "%u bytes", (unsigned)sd.files[i].size % 100000000u);
+		items[i].icon = DI_FILE;
+		items[i].label = (const char *)sd.files[i].entry + 0x40;
+		items[i].detail = sd.files[i].size == 0 ? "empty" : sd.files[i].size > CT_HEX_MAX ? "over 512 KB" : details[i];
+		items[i].disabled = sd.files[i].size == 0 || sd.files[i].size > CT_HEX_MAX;
+	}
+	pick = n > 0 ? dashModalMenu("Hex edit which file?", name, items, n, 0) : -1;
+	if (pick < 0 || items[pick].disabled) {
+		mcCardFreeSave(&sd);
+		return;
+	}
+	dashStrCopy(fname, (const char *)sd.files[pick].entry + 0x40, sizeof(fname));
+	if (!ctSafetyFolder(image, folder, sizeof(folder))) {
+		mcCardFreeSave(&sd);
+		return;
+	}
+	folder[strlen(folder) - 1] = 0;
+	genMkdir(folder, fileMode);
+	snprintf(ct_hex_path, sizeof(ct_hex_path), "%s/hex-edit.tmp", folder);
+	if (ctWriteFileAs(ct_hex_path, sd.files[pick].data, sd.files[pick].size, 0) < 0) {
+		mcCardFreeSave(&sd);
+		dashModalMessage(DI_WARNING, "Not done", "The file could not be put beside the card image to edit.", ct_hex_path);
+		return;
+	}
+	dashHexEditor(ct_hex_path);
+
+	/* what the editor left */
+	fd = genOpen(ct_hex_path, FIO_O_RDONLY);
+	size = fd >= 0 ? genLseek(fd, 0, SEEK_END) : -1;
+	if (size == (s64)sd.files[pick].size && genLseek(fd, 0, SEEK_SET) == 0)
+		buf = (uint8_t *)malloc((size_t)size);
+	for (got = 0; buf != NULL && got < (u32)size; got += (u32)r) {
+		r = genRead(fd, buf + got, (int)((u32)size - got));
+		if (r <= 0) {
+			free(buf);
+			buf = NULL;
+		}
+	}
+	if (fd >= 0)
+		genClose(fd);
+	genRemove(ct_hex_path);
+	if (buf == NULL) {
+		dashModalMessage(DI_WARNING, "Nothing written", "The edited file could not be read back, or no longer has its old length.", NULL);
+		mcCardFreeSave(&sd);
+		return;
+	}
+	if (memcmp(buf, sd.files[pick].data, (size_t)size) == 0) {
+		dashToast(DASH_TOAST_OK, "No changes");
+	} else if (dashModalConfirm("Write the changes into the card?",
+	                            "Only this file's bytes change. A safety copy of the whole card is made first.", "Write", 0)) {
+		dashLoadingBegin("Writing the file");
+		r = ctSafetyOnce(image, safety, sizeof(safety)) < 0 ? MCV_ERR_IO : ctOpen(&io, image, 1);
+		if (r == MCV_OK) {
+			r = mcCardPatchFile(&ct_view, ctWrite, &io, name, fname, buf, (uint32_t)size);
+			if (ctClose(&io) != MCV_OK && r == MCW_OK)
+				r = MCW_ERR_VERIFY;
+		}
+		dashLoadingEnd();
+		ctDone(r, "File changed and verified", safety, image);
+	}
+	free(buf);
+	mcCardFreeSave(&sd);
 }
 
 static void ctDelete(const char *image, const char *name)
@@ -1773,7 +1898,7 @@ void dashCardNewBlank(const char *folder)
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
 	static const char *const ro = "PCSX2 .ps2 cards are read-only here";
-	DashMenuItem items[4];
+	DashMenuItem items[6];
 	char name[33];
 	int r;
 
@@ -1794,13 +1919,25 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	items[3].label = "Delete from this card...";
 	items[3].detail = writable ? "safety copy of the card first" : ro;
 	items[3].disabled = !writable;
-	r = dashModalMenu(title, name, items, 4, 0);
+	items[4].icon = DI_KEY;
+	items[4].label = sv->locked ? "Remove copy protection" : "Make copy-protected";
+	items[4].detail = writable ? (sv->locked ? "the game can copy this save again" : "the console will not copy it") : ro;
+	items[4].disabled = !writable;
+	items[5].icon = DI_EDIT;
+	items[5].label = "Hex edit a file...";
+	items[5].detail = writable ? "change bytes inside one file; safety copy first" : ro;
+	items[5].disabled = !writable;
+	r = dashModalMenu(title, name, items, 6, 0);
 	if (r < 0 || items[r].disabled)
 		return -1;
 	if (r == 0 || r == 1)
 		ctCopy(image, name, r == 1);
 	else if (r == 2)
 		ctExportPsu(image, name);
+	else if (r == 4)
+		ctProtect(image, name, !sv->locked);
+	else if (r == 5)
+		ctHexEdit(image, name);
 	else
 		ctDelete(image, name);
 	return r;
@@ -1857,9 +1994,9 @@ void dashCardTool(const char *image)
 				dashSjisTitle(ct_titles[i], sizeof(ct_titles[i]), (const unsigned char *)sv->title);
 			else
 				dashStrCopy(ct_titles[i], sv->name, sizeof(ct_titles[i]));
-			snprintf(ct_details[i], sizeof(ct_details[i]), "%s%.32s, %u file%s, %u KB", sv->is_ps1 ? "PS1 " : "",
+			snprintf(ct_details[i], sizeof(ct_details[i]), "%s%.32s, %u file%s, %u KB%s", sv->is_ps1 ? "PS1 " : "",
 			         sv->name, (unsigned)sv->files % 10000u, sv->files == 1 ? "" : "s",
-			         (unsigned)((sv->bytes + 1023u) / 1024u) % 1000000u);
+			         (unsigned)((sv->bytes + 1023u) / 1024u) % 1000000u, sv->locked ? ", copy-protected" : "");
 			ct_items[i + 3].icon = DI_MC;
 			ct_items[i + 3].label = ct_titles[i];
 			ct_items[i + 3].detail = ct_details[i];
@@ -2766,7 +2903,8 @@ static int ctLibToCard(const CtLib *lib, const unsigned char *pick, const char *
 			dashStrCopy(first, p->ok ? p->sv.name : ctBaseName(p->rel), sizeof(first));
 			first_r = r;
 		}
-		if (r == MCW_ERR_EXISTS || r == MCW_ERR_FULL || r == MCW_ERR_UNSUPPORTED || r == MCW_ERR_INVALID)
+		if (r == MCW_ERR_EXISTS || r == MCW_ERR_FULL || r == MCW_ERR_UNSUPPORTED || r == MCW_ERR_INVALID ||
+		    r == MCW_ERR_DAMAGED)
 			skipped++;
 		else
 			failed++;

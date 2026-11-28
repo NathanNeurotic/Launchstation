@@ -75,6 +75,10 @@ extern void Mc1stCacheEntSetWrFlagOff(void);
 extern int McCreateDirentry(int port, int slot, int parent_cluster, int num_entries, int cluster, const sceMcStDateTime *ctime);
 extern int McReadCluster(int port, int slot, int cluster, McCacheEntry **pmce);
 extern int McFlushCache(int port, int slot);
+/* Launchstation addition (export #41, XMCMAN only, unused in the SDK table):
+ * forgets everything mcman cached about the card, dirty entries included, and
+ * marks it as not yet read; the card itself is not touched. */
+extern int McInvalidateCache(int port, int slot);
 extern int McSetDirEntryState(int port, int slot, int cluster, int fsindex, int flags);
 
 #define xfromman_IMPORTS_start DECLARE_IMPORT_TABLE(xfromman, 2, 3)
@@ -125,6 +129,7 @@ extern int McSetDirEntryState(int port, int slot, int cluster, int fsindex, int 
 #define I_McCreateDirentry DECLARE_IMPORT(49, McCreateDirentry)
 #define I_McReadCluster DECLARE_IMPORT(50, McReadCluster)
 #define I_McFlushCache DECLARE_IMPORT(51, McFlushCache)
+#define I_McInvalidateCache DECLARE_IMPORT(41, McInvalidateCache)
 #define I_McSetDirEntryState DECLARE_IMPORT(52, McSetDirEntryState)
 
 #endif /* __MCMAN_H__ */

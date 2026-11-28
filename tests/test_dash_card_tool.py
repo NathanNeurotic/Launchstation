@@ -183,6 +183,52 @@ lines = run(A, "m3", "m3", "c1")
 assert kind(lines, "TOAST|1|Save deleted") and names[0] not in saves(A)
 assert host("mass:/WLE-Safety/A-0002.mcd").read_bytes() != host(A).read_bytes()
 
+# 7b. copy protection: the row says what it will do, one flag changes, the card is otherwise identical
+P = "mass:/P.mcd"
+put(P, std)
+orig = host(P).read_bytes()
+menu = kind(run(P, "m3"), "MENU|T:Game Slot 1|")[0].split("|")
+assert menu[7].startswith("Make copy-protected~"), menu
+assert menu[8].startswith("Hex edit a file...~"), menu
+lines = run(P, "m3", "m4")
+assert kind(lines, "TOAST|1|Save is now copy-protected"), lines
+assert host("mass:/WLE-Safety/P-0001.mcd").read_bytes() == orig
+changed = host(P).read_bytes()
+assert len(changed) == len(orig) and sum(a != b for a, b in zip(orig, changed)) in (2, 4), "one flag in two entries"
+assert set(saves(P)) == set(names)
+lines = run(P)
+rows = kind(lines, "MENU|P.mcd|")[0].split("|")
+assert rows[6].endswith(", copy-protected") and not any(r.endswith(", copy-protected") for r in rows[7:]), rows
+sub = kind(run(P, "m3"), "MENU|T:Game Slot 1|")[0].split("|")
+assert sub[7].startswith("Remove copy protection~"), sub
+assert kind(run(P, "m3", "m4"), "TOAST|1|Copy protection removed")
+assert host(P).read_bytes() == orig                                   # unlocking restores the image exactly
+
+# 7c. hex edit of one file inside a save: only that file's bytes change, after a yes and a safety copy
+before = saves(P)
+lines = run(P, "m3", "m5")
+files = kind(lines, "MENU|Hex edit which file?|")[0].split("|")[3:]
+assert len(files) == 3 and files[0].split("~")[0] == "icon.sys", files
+lines = run(P, "m3", "m5", "m0")
+assert kind(lines, "TOAST|1|No changes") and host(P).read_bytes() == orig, lines   # the editor changed nothing
+lines = run(P, "m3", "m5", "m0", "x0:79", "c0")                       # said no: nothing written
+assert host(P).read_bytes() == orig and kind(lines, "CONFIRM|Write the changes into the card?|"), lines
+assert not host("mass:/WLE-Safety/hex-edit.tmp").exists()
+safeties = {q.name for q in host("mass:/WLE-Safety").iterdir() if q.name.startswith("P-")}
+lines = run(P, "m3", "m5", "m0", "x0:79", "c1")
+assert kind(lines, "HEXEDIT|") and kind(lines, "TOAST|1|File changed and verified"), lines
+after = saves(P)
+assert set(after) == set(before)
+diff = [(a, f) for a in before for f in range(len(before[a])) if before[a][f] != after[a][f]]
+assert len(diff) == 1 and diff[0][0] == "BESLES-12345GAME", diff
+assert not host("mass:/WLE-Safety/hex-edit.tmp").exists()
+fresh = {q.name for q in host("mass:/WLE-Safety").iterdir() if q.name.startswith("P-")} - safeties
+assert len(fresh) == 1, fresh                                          # this edit made one new safety copy...
+assert (host("mass:/WLE-Safety") / fresh.pop()).read_bytes() == orig    # ...of the card as it was
+# no sub-folders, no layout damage: the viewer lists it and the writer harness reads it back
+assert kind(run(P), "MENU|P.mcd|")[0].split("|")[2].startswith("4 saves, ")
+assert len(host(P).read_bytes()) == len(orig)
+
 # 8. .psu export and import round trip
 lines = run(B, "m3", "m2", "k0", "pmass:/out/")
 assert kind(lines, "TOAST|1|.psu written and verified"), lines

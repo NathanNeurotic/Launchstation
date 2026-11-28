@@ -32,7 +32,8 @@ enum {
 	MCW_ERR_UNSUPPORTED = -13, /* ECC image, or a save holding sub-folders */
 	MCW_ERR_VERIFY = -14,      /* written, but the read-back differs */
 	MCW_ERR_NOMEM = -15,
-	MCW_ERR_INVALID = -16      /* bad name, duplicate file names, sizes */
+	MCW_ERR_INVALID = -16,     /* bad name, duplicate file names, sizes */
+	MCW_ERR_DAMAGED = -17      /* a .max whose checksum does not match: cut short or changed */
 };
 
 typedef int (*McWriteFn)(void *ctx, uint64_t offset, const void *buf, uint32_t len); /* 0 = ok */
@@ -72,6 +73,20 @@ int mcCardWriteSave(McView *v, McWriteFn write, void *wctx, const McSaveData *s)
 /* Removes a save and frees its clusters, then checks it is gone. Refuses if
  * any of its clusters is also used elsewhere (a damaged card). */
 int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name);
+
+/* Sets (lock = 1) or clears (lock = 0) the copy-protection flag of a save: bit
+ * 0x0008 of its folder entry's mode, in the root directory and in the save's own
+ * "." entry. Two single-page writes, nothing else touched; reads it back. The
+ * save's files are not changed. MCW_ERR_NOT_FOUND when there is no such save. */
+int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name, int lock);
+
+/* Overwrites the bytes of one file inside a save with data, which must be
+ * exactly as long as the file is (len = its length in the directory entry): the
+ * file's own clusters are rewritten, only those that differ, and the directory
+ * and FAT are not touched. Reads the file back and compares. MCW_ERR_NOT_FOUND
+ * when the save or the file is not there, MCW_ERR_INVALID when len differs. */
+int mcCardPatchFile(McView *v, McWriteFn write, void *wctx, const char *save, const char *file,
+                    const uint8_t *data, uint32_t len);
 
 /* 1 when both hold the same save name and the same files with the same data. */
 int mcCardSameSave(const McSaveData *a, const McSaveData *b);

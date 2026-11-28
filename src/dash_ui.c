@@ -10,6 +10,7 @@
 #include <time.h>
 #include "dash_internal.h"
 #include "dash_sound.h"
+#include "debug_log.h"
 #include "init.h"
 
 extern u32 paddata;
@@ -1377,6 +1378,8 @@ int dashModalKeepVideo(void)
 
 void dashModalMessage(int icon, const char *title, const char *body, const char *detail)
 {
+	if (icon == DI_WARNING)
+		debugLog("warning: %s: %s%s%s", title ? title : "", body ? body : "", detail ? " | " : "", detail ? detail : "");
 	DashColor c = (icon == DI_WARNING) ? DASH_C_WARM : DASH_C_ACCENT;
 	modalButtons(title, body, detail, icon, c, "OK", NULL, 0, 0, NULL, 0);
 }

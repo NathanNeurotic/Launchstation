@@ -1074,6 +1074,16 @@ int McFormat(int port, int slot) // Export #11
 }
 
 //--------------------------------------------------------------
+int McInvalidateCache(int port, int slot) // Export #41 XMCMAN only (Launchstation)
+{
+	mcman_invhandles(port, slot);
+	mcman_clearcache(port, slot);
+	mcman_devinfos[port][slot].cardform = 0;
+
+	return sceMcResSucceed;
+}
+
+//--------------------------------------------------------------
 int McUnformat(int port, int slot) // Export #36
 {
 	register int r;

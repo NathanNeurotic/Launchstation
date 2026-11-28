@@ -90,6 +90,16 @@ targets:
     exports_tab: iop/hdl_info/exports.tab
     headers: [atad, cdvd, dev9, iomanx, sifcmd, stdio, sysclib, sysmem, threadman, intrman]
 
+  # Raw page access to a real memory card for whole-card dump and restore (src/mc_image_rpc.c).
+  # Calls the mcman exports of mcman_physical directly.
+  - name: mcimage
+    type: iop
+    sources: [iop/mcimage/main.c]
+    include_dirs: [iop/mcimage, iop/vmcman/include]
+    imports_lst: iop/mcimage/imports.lst
+    cflags: [-Wall]
+    headers: [loadcore, sifcmd, sysclib, threadman]
+
   - name: hdd_format
     type: iop
     sources: [iop/hdd_format/main.c]
@@ -565,6 +575,9 @@ targets:
       - src/gui_hdd0_format.c
       - src/psu_functions.c
       - src/mc_card_export.c
+      - src/mc_image.c
+      - src/mc_image_rpc.c
+      - src/dash_card_image.c
       - src/mc_card_view.c
       - src/mc_sha256.c
       - src/mc_card_write.c
@@ -634,6 +647,8 @@ targets:
       - src/dash_clock_sync.c
       - src/dash_gfx.c
       - src/dash_font.c
+      - src/krom_font.c
+      - src/debug_log.c
       - src/dash_font_data.c
       - src/dash_font_emotion_engine.c
       - src/dash_font_emotion_engine_bold.c
@@ -732,6 +747,7 @@ targets:
       - vmcman
       - kbd:ps2kbd
       - hdl_info
+      - mcimage
       - hdd_format
       - allowdvdv
       - secrsif

@@ -313,6 +313,32 @@ void dashToast(int kind, const char *msg) { printf("TOAST|%d|%s\n", kind, msg); 
 static unsigned char *menu_marks;
 void dashModalSetMarks(unsigned char *marks) { menu_marks = marks; }
 
+/* The Hex Editor: an "x<offset>:<value>" answer overwrites that byte of the file, as saving from the
+ * editor would; with no answer queued the file is left alone. */
+void debugLog(const char *fmt, ...)
+{
+	(void)fmt;
+}
+
+void dashHexEditor(const char *path)
+{
+	const char *a = qpos < nqueue && queue[qpos][0] == 'x' ? next('x') : NULL;
+	char real[MAX_PATH];
+	FILE *f;
+	int off, val;
+
+	printf("HEXEDIT|%s\n", path);
+	if (a == NULL || sscanf(a, "%d:%d", &off, &val) != 2)
+		return;
+	map(path, real);
+	f = fopen(real, "r+b");
+	if (f == NULL)
+		return;
+	fseek(f, off, SEEK_SET);
+	fputc(val, f);
+	fclose(f);
+}
+
 /* With marks set, an "s<row>,<row>..." entry before the answer presses
  * Square on those rows (as the real menu, only on enabled rows marked 0/1). */
 int dashModalMenu(const char *title, const char *subtitle, const DashMenuItem *items, int n, int initial)

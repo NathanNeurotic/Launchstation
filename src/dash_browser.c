@@ -2886,8 +2886,8 @@ static void actionsMenu(void)
 	const char *psu_label;
 	int in_folder = fb.dir[0] && !isMisc(fb.dir);
 	int is_elf = 0, has_target = (fb.nmarked > 0 || f != NULL);
-	DashMenuItem items[64];
-	int ids[64], n = 0, r, sw_card, sw_chan, ps1_type = 0;
+	DashMenuItem items[72];
+	int ids[72], n = 0, r, sw_card, sw_chan, ps1_type = 0;
 	char marked[24], sort_detail[48], game_id[11];
 	int ps1_idx[16], nsave = 0;
 	static int sv_idx[MAX_ENTRY];
@@ -2910,6 +2910,9 @@ static void actionsMenu(void)
 		F_NEW_BLANK_CARD,
 		F_PS1_CARD_FROM,
 		F_ALL_SAVES,
+		F_BACKUP_REAL_CARD,
+		F_RESTORE_REAL_CARD,
+		F_PROTECT_SAVE,
 		F_SAVE_LIBRARY,
 		F_NEWICON,
 		F_SIZE,
@@ -3021,6 +3024,9 @@ static void actionsMenu(void)
 			    fb.nmarked > 15, F_PS1_CARD_FROM);
 		if (strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3))
 			ADD(DI_MC, "All saves here...", "every card image in this folder and the ones inside it", 0, F_ALL_SAVES);
+		if (en[NEWDIR] && strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3))
+			ADD(DI_MC, "Back up a memory card here...", "a real card in mc0: to mc7: as a new .ps2, .mcd or .mcr", 0,
+			    F_BACKUP_REAL_CARD);
 		if (strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3))
 			ADD(DI_FOLDER, "Save library here...", ".psu saves here and in the folders inside it", 0, F_SAVE_LIBRARY);
 		if (en[NEWICON])
@@ -3064,6 +3070,14 @@ static void actionsMenu(void)
 		     genCmpFileExt(f->name, "GME") || genCmpFileExt(f->name, "VGS") || genCmpFileExt(f->name, "MEM") ||
 		     genCmpFileExt(f->name, "VMP") || genCmpFileExt(f->name, "MCX") || genCmpFileExt(f->name, "SRM")))
 			ADD(DI_MC, "Card contents...", "PS2 and PS1 saves: copy, import, export, delete", 0, F_CARD_CONTENTS);
+		if (f != NULL && isDir(f) && fb.nmarked == 0 && strncmp(fb.dir, "mc", 2) == 0 && fb.dir[2] >= '0' &&
+		    fb.dir[2] <= '7' && fb.dir[3] == ':' && fb.dir[4] == '/' && fb.dir[5] == 0 && strcmp(f->name, "..") != 0)
+			ADD(DI_KEY, "Copy protection...", "set or remove it on this save (real card)", 0, F_PROTECT_SAVE);
+		if (f != NULL && !isDir(f) && fb.nmarked == 0 && strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3) &&
+		    (genCmpFileExt(f->name, "MCD") || genCmpFileExt(f->name, "PS2") || isVmcImage(f->name) ||
+		     genCmpFileExt(f->name, "BIN")))
+			ADD(DI_MC, "Write to a real memory card...", "ERASES the card; checked first, a copy of the card kept", 0,
+			    F_RESTORE_REAL_CARD);
 		/* Other tools' save files by extension off the cards, plus Blaze's
 		 * extensionless files in a card's (or any) MCM folder. */
 		if (f != NULL && !isDir(f) && fb.nmarked == 0 && genCmpFileExt(f->name, "PSU") && strncmp(fb.dir, "mc", 2) &&
@@ -3191,6 +3205,24 @@ static void actionsMenu(void)
 		case F_ALL_SAVES:
 			if (prepareOp()) {
 				dashCardAllSaves(fb.dir);
+				refresh();
+			}
+			break;
+		case F_BACKUP_REAL_CARD:
+			if (prepareOp()) {
+				dashCardBackupReal(fb.dir);
+				refresh();
+			}
+			break;
+		case F_PROTECT_SAVE:
+			if (fullPath(f, path, sizeof(path)) && prepareOp()) {
+				dashCardProtectSave(path);
+				refresh();
+			}
+			break;
+		case F_RESTORE_REAL_CARD:
+			if (fullPath(f, path, sizeof(path)) && prepareOp()) {
+				dashCardRestoreReal(path);
 				refresh();
 			}
 			break;

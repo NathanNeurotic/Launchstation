@@ -615,6 +615,7 @@ char *configBuildSaveText(int *out_size)
 	        "Hide_Hdd = %d\r\n"
 	        "Hide_MCMMCE = %d\r\n"
 	        "USBKBD_USED = %d\r\n"
+	        "Debug_Log = %d\r\n"
 	        "USBKBD_FILE = %s\r\n"
 	        "KBDMAP_FILE = %s\r\n"
 	        "Menu_Show_Titles = %d\r\n"
@@ -647,6 +648,7 @@ char *configBuildSaveText(int *out_size)
 	        setting->Hide_Hdd,
 	        setting->Hide_MCMMCE,
 	        setting->usbkbd_used,      //USBKBD_USED
+	        setting->debug_log,        //Debug_Log
 	        setting->usbkbd_file,      //USBKBD_FILE
 	        setting->kbdmap_file,      //KBDMAP_FILE
 	        setting->Show_Titles,      //Menu_Show_Titles
@@ -862,6 +864,7 @@ void initConfig(void)
 	setting->Popup_Opaque = DEF_POPUP_OPAQUE;
 	setting->Init_Delay = DEF_INIT_DELAY;
 	setting->usbkbd_used = DEF_USBKBD_USED;
+	setting->debug_log = DEF_DEBUG_LOG;
 	setting->language = DEF_LANGUAGE;
 	setting->reboot_iop_elf_load = DEF_STARTUP_RESET_IOP_ELFLOAD;
 	setting->virtual_keyboard_layout = DEF_VIRTUAL_KEYBOARD_LAYOUT;
@@ -1038,6 +1041,8 @@ int loadConfig(char *mainMsg, char *CNF)
 			setting->Init_Delay = atoi(value);
 		else if (!strcmp(name, "USBKBD_USED"))
 			setting->usbkbd_used = atoi(value);
+		else if (!strcmp(name, "Debug_Log"))
+			setting->debug_log = (atoi(value) != 0);
 		else if (!strcmp(name, "REBOOT_IOP_ELFLOAD"))
 			setting->reboot_iop_elf_load = atoi(value);
 		else if (!stricmp(name, "VirtualKeyboardLayout") || !stricmp(name, "Virtual_Keyboard_Layout") || !stricmp(name, "VKEY_Layout")) {

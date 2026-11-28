@@ -20,6 +20,7 @@ assert labels == [
     "Configuration folder",
     "Save launch & tool settings to...",
     "Classic screen settings",
+    "Debug log",
     "Show welcome message again",
     "Check for updates",
     "About Launchstation",
