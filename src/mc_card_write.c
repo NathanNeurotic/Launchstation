@@ -838,6 +838,7 @@ int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name
 {
 	RootFind f;
 	Writer w;
+	Marks isolated;
 	uint8_t ent[ENT], dot[CL];
 	uint32_t first, want;
 	int r, dot_ok;
@@ -853,6 +854,10 @@ int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name
 		return MCW_ERR_NOT_FOUND;
 	first = rd32(f.entry + 0x10);
 	want = lock ? M_NOCOPY : 0;
+	r = saveClusters(v, &f, &isolated); /* the "." entry's cluster must be this save's alone */
+	if (r != MCV_OK)
+		return r;
+	free(isolated.bits);
 
 	memset(&w, 0, sizeof(w));
 	w.v = v;

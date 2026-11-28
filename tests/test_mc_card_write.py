@@ -229,6 +229,7 @@ assert xlp.read_bytes() == bytes(img)
 (tmp / "xl-new.bin").write_bytes(b"3" * 3000)
 assert op("patch", xlp, "AAA", "f", tmp / "xl-new.bin") == {"r": "-5", "writes": "0"}
 assert op("patch", xlp, "BBB", "f", tmp / "xl-new.bin") == {"r": "-5", "writes": "0"}
+assert op("protect", xlp, "AAA", 1)["r"] == "-5" and op("protect", xlp, "BBB", 1)["r"] == "-5"   # so does the lock flag
 assert xlp.read_bytes() == bytes(img)
 
 
