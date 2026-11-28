@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-11-28T18:43:07+00:00",
+  "updated_at": "2026-11-28T21:19:40+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4032,
+  "total_downloads": 4053,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -11211,7 +11211,7 @@
       "release": "latest"
     },
     "805564745": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-DS-1288.zip",
       "release": "build-1288"
     },
@@ -11226,7 +11226,7 @@
       "release": "build-1288"
     },
     "805564751": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-1288.zip",
       "release": "build-1288"
     },
@@ -11251,7 +11251,7 @@
       "release": "build-1288"
     },
     "805564788": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "LAUNCHSTATION-1288.zip",
       "release": "build-1288"
     },
@@ -11344,6 +11344,51 @@
       "downloads": 0,
       "name": "LAUNCHSTATION-1290.zip",
       "release": "build-1290"
+    },
+    "805606213": {
+      "downloads": 3,
+      "name": "APP_LAUNCHSTATION-1290.zip",
+      "release": "latest"
+    },
+    "805606214": {
+      "downloads": 3,
+      "name": "APP_LAUNCHSTATION-DS-1290.zip",
+      "release": "latest"
+    },
+    "805606215": {
+      "downloads": 2,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "latest"
+    },
+    "805606216": {
+      "downloads": 1,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "latest"
+    },
+    "805606219": {
+      "downloads": 1,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "latest"
+    },
+    "805606253": {
+      "downloads": 1,
+      "name": "LAUNCHSTATION-1290.zip",
+      "release": "latest"
+    },
+    "805606260": {
+      "downloads": 3,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "latest"
+    },
+    "805606270": {
+      "downloads": 2,
+      "name": "BOOT2.ELF",
+      "release": "latest"
+    },
+    "805606275": {
+      "downloads": 2,
+      "name": "BOOT.ELF",
+      "release": "latest"
     }
   }
 }
