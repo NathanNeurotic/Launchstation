@@ -139,6 +139,7 @@
     {"Dashboard labels, file operations and tools.", LANG_Dashboard_Dashboard_labels_file_operations_and_tools},
     {"Date", LANG_Dashboard_Date},
     {"Debug Info", LANG_Debug_Info},
+    {"Debug log", LANG_Dashboard_Debug_log},
     {"Default", LANG_Dashboard_Default},
     {"Default app icon", LANG_Dashboard_Default_app_icon},
     {"Delay", LANG_Delay},

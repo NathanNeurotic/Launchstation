@@ -95,6 +95,12 @@ static GlyphMetric metrics[FONT_GLYPHS];
 static GSTEXTURE font_tex,elisa_tex,face_tex[DASH_FONT_FACES];
 #define ELISA_GLYPHS (55016 / 8)
 #define ELISA_CODE 0x10000u
+#define KROM_CODE 0x20000u
+#define KROM_SLOTS 1024
+#define KROM_COLS 32
+#define KROM_CELL 16
+#define KROM_DIM 15
+static GSTEXTURE krom_tex;
 static u32 face_clut[DASH_FONT_FACES][256];
 static int font_ready=1,faces_ready;
 static const DashFaceData *active_faces;

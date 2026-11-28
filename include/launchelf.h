@@ -325,6 +325,7 @@ typedef struct
 	int Popup_Opaque;
 	int Init_Delay;
 	int usbkbd_used;
+	int debug_log; /* write LAUNCHSTATION.LOG (src/debug_log.c) */
 	int language;
 	int reboot_iop_elf_load;
 	int virtual_keyboard_layout;

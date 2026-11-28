@@ -17,6 +17,7 @@
 #include "filer_shared.h"
 #include "mc_card_view.h"
 #include "mc_card_write.h"
+#include "debug_log.h"
 #include "mc_save_formats.h"
 #include "mc_card_export.h"
 #include "mmce_backup.h"
@@ -473,6 +474,7 @@ static void ctDone(int r, const char *ok, const char *safety, const char *where)
 {
 	char detail[MAX_PATH + 32];
 
+	debugLog("card tool: %s: %d (%s)", where, r, r == MCW_OK ? ok : ctError(r));
 	if (r == MCW_OK) {
 		dashToast(DASH_TOAST_OK, ok);
 		return;
@@ -564,7 +566,7 @@ static void ctProtect(const char *image, const char *name, int lock)
  * if anything changed the bytes go back into the file's own clusters after a safety copy. */
 #define CT_HEX_FILES 64
 #define CT_HEX_MAX (512 * 1024)
-static char ct_hex_path[MAX_PATH];
+static char ct_hex_path[MAX_PATH + 16];
 
 static void ctHexEdit(const char *image, const char *name)
 {
@@ -601,7 +603,7 @@ static void ctHexEdit(const char *image, const char *name)
 		return;
 	}
 	dashStrCopy(fname, (const char *)sd.files[pick].entry + 0x40, sizeof(fname));
-	if (!ctSafetyFolder(image, folder, sizeof(folder)) || strlen(folder) + 13 >= sizeof(ct_hex_path)) {
+	if (!ctSafetyFolder(image, folder, sizeof(folder))) {
 		mcCardFreeSave(&sd);
 		return;
 	}

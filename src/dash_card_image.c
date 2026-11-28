@@ -30,6 +30,7 @@
 #include "mc_sha256.h"
 #include "mmce_card_switch.h"
 #include "dash_card_tool.h"
+#include "debug_log.h"
 
 #define CI_CHUNK 8448 /* one erase block with its spare bytes */
 
@@ -203,12 +204,15 @@ static int ciDumpToFile(int unit, int ps1, int ecc, const char *path, McImgDumpR
 	if (f.fd < 0)
 		return MCI_ERR_FILE;
 	ciTitle = ps1 ? "Reading the PS1 card" : "Reading the card";
+	debugLog("card backup: mc%d (%s) to %s", unit, ps1 ? "PS1" : ecc ? "PS2, with ECC" : "PS2", path);
 	r = ps1 ? mcImgDumpPs1(ops, unit, ciSinkWrite, &f, ciProgress, NULL, res) :
 	          mcImgDumpPs2(ops, unit, ecc ? ciSpare : NULL, ciSinkWrite, &f, ciProgress, NULL, res);
 	if (genClose(f.fd) < 0 && r == MCI_OK)
 		r = MCI_ERR_FILE;
 	if (r == MCI_OK && ciVerifyFile(path, res->bytes, res->sha256) != 0)
 		r = MCI_ERR_FILE;
+	debugLog("card backup: mc%d result %d (%s), %u bytes, %u pages with ECC errors", unit, r, mcImgError(r),
+	         (unsigned)res->bytes, (unsigned)res->ecc_errors);
 	if (r != MCI_OK)
 		genRemove((char *)path);
 	return r;
@@ -407,9 +411,11 @@ void dashCardRestoreReal(const char *image)
 	f.fd = fd;
 	f.failed = 0;
 	ciTitle = "Writing the card";
+	debugLog("card restore: %s to mc%d, %u pages", image, unit, (unsigned)plan.pages);
 	r = fd >= 0 ? mcImgRestorePs2(ops, unit, &plan, ciSourceRead, &f, ciProgress, NULL) : MCI_ERR_FILE;
 	if (fd >= 0)
 		genClose(fd);
+	debugLog("card restore: mc%d result %d (%s)", unit, r, mcImgError(r));
 	dashLoadingEnd();
 	if (r != MCI_OK) {
 		snprintf(body, sizeof(body), "%s. The card is now partly written and will not work until it is written again or formatted.%s",

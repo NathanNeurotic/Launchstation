@@ -647,6 +647,7 @@ targets:
       - src/dash_gfx.c
       - src/dash_font.c
       - src/krom_font.c
+      - src/debug_log.c
       - src/dash_font_data.c
       - src/dash_font_emotion_engine.c
       - src/dash_font_emotion_engine_bold.c

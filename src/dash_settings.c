@@ -13,6 +13,7 @@
 #include "dash_internal.h"
 #include "config_private.h"
 #include "dash_sound.h"
+#include "debug_log.h"
 #include "main_title.h"
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "cloud_google.h"
@@ -71,6 +72,7 @@ enum SetId {
 	S_RESCAN,
 	S_CLEAR_RECENT,
 	S_INTRO,
+	S_DEBUG_LOG,
 	/* controls */
 	S_CONFIRM,
 	S_RUMBLE,
@@ -781,6 +783,7 @@ static const SetItem system_items[] = {
     {ST_PATH, S_CNF_PATH, "Configuration folder", "Optional save target for LAUNCHSTATION.CNF. Loading searches the start folder, then mcN:/SYS-CONF/ on the launch card, then the other card."},
     {ST_ACTION, S_SAVE_AS, "Save launch & tool settings to...", "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."},
     {ST_PAGE, P_CLASSIC, "Classic screen settings", "Appearance of classic dialogs and the legacy launch menu."},
+    {ST_CHOICE, S_DEBUG_LOG, "Debug log", "Writes LAUNCHSTATION.LOG beside the program: warnings and memory card tool steps, a new file each time it is switched on. Off by default."},
     {ST_ACTION, S_INTRO, "Show welcome message again", "Show the introduction the next time the dashboard checks for it."},
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
     {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."},
@@ -1153,6 +1156,9 @@ static int choiceInfo(int id, int *cur, const char *const **names, const char **
 		}
 		case S_USBKBD:
 			*cur = setting->usbkbd_used ? 1 : 0;
+			return 2;
+		case S_DEBUG_LOG:
+			*cur = setting->debug_log ? 1 : 0;
 			return 2;
 		case S_HIDE_HDD:
 			*names = hide_names, *cur = setting->Hide_Hdd;
@@ -1937,6 +1943,10 @@ static void setChoice(int id, int v)
 					break;
 				case S_USBKBD:
 					setting->usbkbd_used = v;
+					break;
+				case S_DEBUG_LOG:
+					setting->debug_log = v;
+					debugLogRestart();
 					break;
 				case S_HIDE_HDD:
 					setting->Hide_Hdd = v;
