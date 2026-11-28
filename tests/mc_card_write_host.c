@@ -199,6 +199,30 @@ int main(int argc, char **argv)
 		printf("r=%d\n", r);
 		return 0;
 	}
+	if (argc >= 6 && !strcmp(argv[1], "patch")) {
+		/* patch IMAGE SAVE FILE DATA [fail_after] */
+		FILE *in = fopen(argv[5], "rb");
+		uint8_t *buf;
+		long len;
+
+		if (!in)
+			return 3;
+		fseek(in, 0, SEEK_END);
+		len = ftell(in);
+		fseek(in, 0, SEEK_SET);
+		buf = (uint8_t *)malloc(len ? (size_t)len : 1);
+		if (!buf || fread(buf, 1, (size_t)len, in) != (size_t)len)
+			return 3;
+		fclose(in);
+		if (argc >= 7)
+			fail_after = atol(argv[6]);
+		df = openCard(argv[2], "r+b", &dv);
+		r = mcCardPatchFile(&dv, wr, df, argv[3], argv[4], buf, (uint32_t)len);
+		printf("r=%d writes=%ld\n", r, writes);
+		free(buf);
+		fclose(df);
+		return 0;
+	}
 	if (argc >= 5 && !strcmp(argv[1], "protect")) {
 		if (argc >= 6)
 			fail_after = atol(argv[5]);

@@ -511,9 +511,57 @@ for k in range(total + 1):
     assert c_list(lk)[1].keys() == set(names)
 
 
+# 13. overwrite one file's bytes inside a save (the hex editor writes back this way)
+pt = tmp / "patch.mcd"
+pt.write_bytes(src.read_bytes())
+porig = pt.read_bytes()
+psave, pfile = max(((a, b) for a, fs in src_saves.items() for b in fs), key=lambda ab: len(src_saves[ab[0]][ab[1]]))
+pold = src_saves[psave][pfile]
+assert len(pold) > 2048, "fixture needs a file of three or more clusters"
+pnew = bytearray(pold)
+pnew[0] ^= 0xFF
+pnew[1500] ^= 0x5A
+pnew[-1] ^= 0x01
+(tmp / "new.bin").write_bytes(bytes(pnew))
+(tmp / "same.bin").write_bytes(pold)
+(tmp / "short.bin").write_bytes(pold[:-1])
+free_before = py_read(porig)[1]
+res = op("patch", pt, psave, pfile, tmp / "new.bin")
+assert res["r"] == "0", res
+got, free_after = py_read(pt.read_bytes())
+assert free_after == free_before
+assert got[psave][pfile] == bytes(pnew)
+for a, fs in src_saves.items():
+    for b, d in fs.items():
+        if (a, b) != (psave, pfile):
+            assert got[a][b] == d, (a, b)                                 # nothing else changed
+assert c_list(pt)[1].keys() == set(names)
+assert int(res["writes"]) == 3                                           # clusters 0, 1 and the last one differ
+assert op("patch", pt, psave, pfile, tmp / "new.bin") == {"r": "0", "writes": "0"}   # nothing to write
+after = pt.read_bytes()
+assert op("patch", pt, psave, pfile, tmp / "short.bin")["r"] == "-16" and pt.read_bytes() == after
+assert op("patch", pt, psave, "NOSUCH", tmp / "new.bin")["r"] == "-11" and pt.read_bytes() == after
+assert op("patch", pt, "NOSUCH", pfile, tmp / "new.bin")["r"] == "-11" and pt.read_bytes() == after
+assert op("patch", pt, psave, pfile, tmp / "same.bin")["r"] == "0"       # put the old bytes back
+assert pt.read_bytes() == porig                                           # byte-identical to the start
+eb = ecc.read_bytes()
+assert op("patch", ecc, psave, pfile, tmp / "new.bin")["r"] in ("-13", "-11") and ecc.read_bytes() == eb
+# the device unplugged before write k: the card still opens, every other file is intact
+for k in range(4):
+    pt.write_bytes(porig)
+    run("patch", pt, psave, pfile, tmp / "new.bin", k)
+    got, free_k = py_read(pt.read_bytes())
+    assert free_k == free_before, k
+    for a, fs in src_saves.items():
+        for b, d in fs.items():
+            if (a, b) != (psave, pfile):
+                assert got[a][b] == d, (k, a, b)
+    assert len(got[psave][pfile]) == len(pold)
+
+
 print(f"Card writer: copy/delete verified by two readers, refusals leave images untouched, "
       f"root growth and slot reuse, cross-links refused, crash-safe at every write "
       f"({n_copy} copy and {n_del} delete crash points), 120-step model run, fuzz, "
       f".psu export/import round trip with {len(bad_cases)} malformed files refused, "
       f"format 1/2/4/8/16/32/64 MB (8 MB byte-identical to the mymc-constant fixture), resize by copy, "
-      f"blank cards made from nothing, and copy protection lock/unlock: OK")
+      f"blank cards made from nothing, and copy protection lock/unlock, and in-place file patching: OK")

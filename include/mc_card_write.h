@@ -80,6 +80,14 @@ int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name);
  * save's files are not changed. MCW_ERR_NOT_FOUND when there is no such save. */
 int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name, int lock);
 
+/* Overwrites the bytes of one file inside a save with data, which must be
+ * exactly as long as the file is (len = its length in the directory entry): the
+ * file's own clusters are rewritten, only those that differ, and the directory
+ * and FAT are not touched. Reads the file back and compares. MCW_ERR_NOT_FOUND
+ * when the save or the file is not there, MCW_ERR_INVALID when len differs. */
+int mcCardPatchFile(McView *v, McWriteFn write, void *wctx, const char *save, const char *file,
+                    const uint8_t *data, uint32_t len);
+
 /* 1 when both hold the same save name and the same files with the same data. */
 int mcCardSameSave(const McSaveData *a, const McSaveData *b);
 
