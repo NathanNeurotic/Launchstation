@@ -66,6 +66,14 @@ void dashCardArchiveFolders(const char *dir, const char *const *names, int n, co
  * The files may mix any formats Import save... reads. */
 void dashCardImportMany(const char *dir, const char *const *names, int n, int port);
 
+/* Real memory cards (src/dash_card_image.c). "Back up a memory card here...":
+ * pick mc0:-mc7:, then the whole PS2 card as a new .ps2 (ECC) or .mcd in
+ * folder, or a PS1 card as a new .mcr, read back and compared. "Write to a
+ * real memory card...": a PS2 card image onto a card the user picks, after
+ * checks, a confirmation and a safety copy of the card; erases the card. */
+void dashCardBackupReal(const char *folder);
+void dashCardRestoreReal(const char *image);
+
 /* MMCE: show which card image the device serves (confirmed by content), and
  * switch to a numbered card with confirmation (src/mmce_card_switch.c). */
 void dashMmceShowActive(int unit);
