@@ -73,6 +73,12 @@ int mcCardWriteSave(McView *v, McWriteFn write, void *wctx, const McSaveData *s)
  * any of its clusters is also used elsewhere (a damaged card). */
 int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name);
 
+/* Sets (lock = 1) or clears (lock = 0) the copy-protection flag of a save: bit
+ * 0x0008 of its folder entry's mode, in the root directory and in the save's own
+ * "." entry. Two single-page writes, nothing else touched; reads it back. The
+ * save's files are not changed. MCW_ERR_NOT_FOUND when there is no such save. */
+int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name, int lock);
+
 /* 1 when both hold the same save name and the same files with the same data. */
 int mcCardSameSave(const McSaveData *a, const McSaveData *b);
 

@@ -11,6 +11,7 @@
 #define ENT 512u
 #define M_EXISTS 0x8000u
 #define M_DIR 0x0020u
+#define M_NOCOPY 0x0008u
 #define M_FILE 0x0010u
 #define C_END 0xFFFFFFFFu
 #define C_FREE 0x7FFFFFFFu
@@ -813,6 +814,60 @@ int mcCardDeleteSave(McView *v, McWriteFn write, void *wctx, const char *name)
 		return MCW_ERR_VERIFY;
 	r = rootFind(v, name, &f);
 	if (r != MCV_OK || f.found >= 0)
+		return MCW_ERR_VERIFY;
+	return MCW_OK;
+}
+
+int mcCardSetProtection(McView *v, McWriteFn write, void *wctx, const char *name, int lock)
+{
+	RootFind f;
+	Writer w;
+	uint8_t ent[ENT], dot[CL];
+	uint32_t first, want;
+	int r;
+
+	if (!v || !write || !name)
+		return MCW_ERR_INVALID;
+	if (v->page_stride != 512u)
+		return MCW_ERR_UNSUPPORTED;
+	r = rootFind(v, name, &f);
+	if (r != MCV_OK)
+		return r;
+	if (f.found < 0 || !(rd16(f.entry) & M_DIR))
+		return MCW_ERR_NOT_FOUND;
+	first = rd32(f.entry + 0x10);
+	want = lock ? M_NOCOPY : 0;
+
+	memset(&w, 0, sizeof(w));
+	w.v = v;
+	w.write = write;
+	w.ctx = wctx;
+
+	/* 1. The save's own "." entry, when it is the usual one, so both agree. */
+	r = MCV_OK;
+	if (mcViewReadClusterRel(v, first, dot) == MCV_OK && (rd16(dot) & M_DIR) && (rd16(dot) & M_EXISTS) &&
+	    (rd16(dot) & M_NOCOPY) != want) {
+		memcpy(ent, dot, ENT);
+		wr16(ent, (rd16(ent) & ~M_NOCOPY) | want);
+		r = writeEntry(&w, first, 0, ent);
+	}
+	/* 2. The entry that lists the save: this is the one that counts. */
+	if (r == MCV_OK && (rd16(f.entry) & M_NOCOPY) != want) {
+		memcpy(ent, f.entry, ENT);
+		wr16(ent, (rd16(ent) & ~M_NOCOPY) | want);
+		r = writeEntry(&w, 0, (uint32_t)f.found, ent);
+	}
+	writerEnd(&w);
+	mcViewDropCaches(v);
+	if (r != MCV_OK)
+		return r;
+
+	/* 3. Check. */
+	r = reopen(v);
+	if (r != MCV_OK)
+		return MCW_ERR_VERIFY;
+	r = rootFind(v, name, &f);
+	if (r != MCV_OK || f.found < 0 || (rd16(f.entry) & M_NOCOPY) != want)
 		return MCW_ERR_VERIFY;
 	return MCW_OK;
 }

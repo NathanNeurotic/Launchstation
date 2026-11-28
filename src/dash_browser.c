@@ -2912,6 +2912,7 @@ static void actionsMenu(void)
 		F_ALL_SAVES,
 		F_BACKUP_REAL_CARD,
 		F_RESTORE_REAL_CARD,
+		F_PROTECT_SAVE,
 		F_SAVE_LIBRARY,
 		F_NEWICON,
 		F_SIZE,
@@ -3069,6 +3070,9 @@ static void actionsMenu(void)
 		     genCmpFileExt(f->name, "GME") || genCmpFileExt(f->name, "VGS") || genCmpFileExt(f->name, "MEM") ||
 		     genCmpFileExt(f->name, "VMP") || genCmpFileExt(f->name, "MCX") || genCmpFileExt(f->name, "SRM")))
 			ADD(DI_MC, "Card contents...", "PS2 and PS1 saves: copy, import, export, delete", 0, F_CARD_CONTENTS);
+		if (f != NULL && isDir(f) && fb.nmarked == 0 && strncmp(fb.dir, "mc", 2) == 0 && fb.dir[2] >= '0' &&
+		    fb.dir[2] <= '7' && fb.dir[3] == ':' && fb.dir[4] == '/' && fb.dir[5] == 0 && strcmp(f->name, "..") != 0)
+			ADD(DI_KEY, "Copy protection...", "set or remove it on this save (real card)", 0, F_PROTECT_SAVE);
 		if (f != NULL && !isDir(f) && fb.nmarked == 0 && strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3) &&
 		    (genCmpFileExt(f->name, "MCD") || genCmpFileExt(f->name, "PS2") || isVmcImage(f->name) ||
 		     genCmpFileExt(f->name, "BIN")))
@@ -3207,6 +3211,12 @@ static void actionsMenu(void)
 		case F_BACKUP_REAL_CARD:
 			if (prepareOp()) {
 				dashCardBackupReal(fb.dir);
+				refresh();
+			}
+			break;
+		case F_PROTECT_SAVE:
+			if (fullPath(f, path, sizeof(path)) && prepareOp()) {
+				dashCardProtectSave(path);
 				refresh();
 			}
 			break;

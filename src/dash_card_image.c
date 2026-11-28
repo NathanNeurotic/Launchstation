@@ -436,3 +436,66 @@ void dashCardRestoreReal(const char *image)
 		         "Every block was written and read back, but the system does not report a formatted card yet. Take the card out and put it back in.");
 	dashModalMessage(mc_fmt ? DI_MC : DI_WARNING, "Memory card written", body, safety_made ? safety : NULL);
 }
+
+/* Copy protection of a save folder on a real card (mcN:/NAME): the flag the
+ * console's own memory card browser sets, kept in the folder's attributes.
+ * Only that one attribute is written, with the entry mcGetDir returned. */
+void dashCardProtectSave(const char *path)
+{
+	static sceMcTblGetDir table __attribute__((aligned(64)));
+	char name[40], title[48];
+	int unit, port, slot, ret = -1, want;
+
+	if (strncmp(path, "mc", 2) != 0 || path[2] < '0' || path[2] > '7' || path[3] != ':' || path[4] != '/' ||
+	    path[5] == 0 || strlen(path + 5) > 33)
+		return;
+	dashStrCopy(name, path + 4, sizeof(name)); /* "/NAME" */
+	if (name[strlen(name) - 1] == '/')
+		name[strlen(name) - 1] = 0;
+	if (strchr(name + 1, '/') != NULL || name[1] == 0)
+		return;
+	unit = path[2] - '0';
+	port = MC_UNIT_PORT(unit);
+	slot = MC_UNIT_SLOT(unit);
+	if (!ciServersIdle())
+		return;
+
+	dashLoadingBegin("Reading the save");
+	memset(&table, 0, sizeof(table));
+	if (filerPrepareMemoryCardRead(unit) == sceMcResSucceed && mcGetDir(port, slot, name, 0, 1, &table) == 0) {
+		mcSync(0, NULL, &ret);
+	}
+	dashLoadingEnd();
+	if (ret != 1 || !(table.AttrFile & sceMcFileAttrSubdir)) {
+		dashModalMessage(DI_WARNING, "Not done", "That save could not be read from the card.", path);
+		return;
+	}
+	want = (table.AttrFile & sceMcFileAttrDupProhibit) ? 0 : 1;
+	snprintf(title, sizeof(title), want ? "Copy-protect this save?" : "Remove copy protection?");
+	if (!dashModalConfirm(title,
+	                      want ? "The console will not copy this save to another card. Only its attribute changes."
+	                           : "The console can copy this save again. Only its attribute changes.",
+	                      want ? "Protect" : "Remove", 0))
+		return;
+
+	dashLoadingBegin(want ? "Protecting save" : "Unprotecting save");
+	table.AttrFile = want ? (table.AttrFile | sceMcFileAttrDupProhibit) : (table.AttrFile & ~sceMcFileAttrDupProhibit);
+	ret = -1;
+	if (mcSetFileInfo(port, slot, name, &table, sceMcFileInfoAttr) == 0)
+		mcSync(0, NULL, &ret);
+	if (ret == 0) { /* read it back */
+		memset(&table, 0, sizeof(table));
+		ret = -1;
+		if (mcGetDir(port, slot, name, 0, 1, &table) == 0)
+			mcSync(0, NULL, &ret);
+		if (ret != 1 || !((table.AttrFile & sceMcFileAttrDupProhibit) != 0) == !want)
+			ret = -1;
+		else
+			ret = 0;
+	}
+	dashLoadingEnd();
+	if (ret == 0)
+		dashToast(DASH_TOAST_OK, want ? "Save is now copy-protected" : "Copy protection removed");
+	else
+		dashModalMessage(DI_WARNING, "Not done", "The card did not take the change.", path);
+}

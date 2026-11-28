@@ -23,6 +23,7 @@
 #define MCV_MODE_DIR 0x0020u
 #define MCV_MODE_FILE 0x0010u
 #define MCV_MODE_PS1 0x1000u
+#define MCV_MODE_NOCOPY 0x0008u
 #define MCV_ICON_SYS_MIN 260u
 #define MCV_END 0xFFFFFFFFu
 #define MCV_FP_MAX_DEPTH 8u
@@ -350,6 +351,7 @@ int mcViewListSaves(McView *v, McViewSave *out, int max, int *total)
 		memcpy(tmp.name, e.name, 32);
 		tmp.name[32] = 0;
 		tmp.is_ps1 = (e.mode & MCV_MODE_PS1) ? 1 : 0;
+		tmp.locked = (e.mode & MCV_MODE_NOCOPY) ? 1 : 0;
 		/* the entry's length is the entry count of the save directory, "." and ".." included */
 		if (e.cluster < v->alloc_usable)
 			describeSave(v, e.cluster, e.length, &tmp);

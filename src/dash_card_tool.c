@@ -530,6 +530,33 @@ static void ctCopy(const char *image, const char *name, int move)
 	       dest);
 }
 
+/* Copy protection on one save: a one-flag change, with the same safety copy. */
+static void ctProtect(const char *image, const char *name, int lock)
+{
+	CardIo io;
+	char safety[MAX_PATH];
+	int r, c;
+
+	safety[0] = 0;
+	if (!ctWritable(image))
+		return;
+	dashLoadingBegin(lock ? "Protecting save" : "Unprotecting save");
+	if (ctSafetyOnce(image, safety, sizeof(safety)) < 0) {
+		dashLoadingEnd();
+		ctDone(MCV_ERR_IO, "", safety, image);
+		return;
+	}
+	r = ctOpen(&io, image, 1);
+	if (r == MCV_OK) {
+		r = mcCardSetProtection(&ct_view, ctWrite, &io, name, lock);
+		c = ctClose(&io);
+		if (r == MCW_OK && c != MCV_OK)
+			r = MCW_ERR_VERIFY;
+	}
+	dashLoadingEnd();
+	ctDone(r, lock ? "Save is now copy-protected" : "Copy protection removed", safety, image);
+}
+
 static void ctDelete(const char *image, const char *name)
 {
 	char safety[MAX_PATH];
@@ -1773,7 +1800,7 @@ void dashCardNewBlank(const char *folder)
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
 	static const char *const ro = "PCSX2 .ps2 cards are read-only here";
-	DashMenuItem items[4];
+	DashMenuItem items[5];
 	char name[33];
 	int r;
 
@@ -1794,13 +1821,19 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	items[3].label = "Delete from this card...";
 	items[3].detail = writable ? "safety copy of the card first" : ro;
 	items[3].disabled = !writable;
-	r = dashModalMenu(title, name, items, 4, 0);
+	items[4].icon = DI_KEY;
+	items[4].label = sv->locked ? "Remove copy protection" : "Make copy-protected";
+	items[4].detail = writable ? (sv->locked ? "the game can copy this save again" : "the console will not copy it") : ro;
+	items[4].disabled = !writable;
+	r = dashModalMenu(title, name, items, 5, 0);
 	if (r < 0 || items[r].disabled)
 		return -1;
 	if (r == 0 || r == 1)
 		ctCopy(image, name, r == 1);
 	else if (r == 2)
 		ctExportPsu(image, name);
+	else if (r == 4)
+		ctProtect(image, name, !sv->locked);
 	else
 		ctDelete(image, name);
 	return r;
@@ -1857,9 +1890,9 @@ void dashCardTool(const char *image)
 				dashSjisTitle(ct_titles[i], sizeof(ct_titles[i]), (const unsigned char *)sv->title);
 			else
 				dashStrCopy(ct_titles[i], sv->name, sizeof(ct_titles[i]));
-			snprintf(ct_details[i], sizeof(ct_details[i]), "%s%.32s, %u file%s, %u KB", sv->is_ps1 ? "PS1 " : "",
+			snprintf(ct_details[i], sizeof(ct_details[i]), "%s%.32s, %u file%s, %u KB%s", sv->is_ps1 ? "PS1 " : "",
 			         sv->name, (unsigned)sv->files % 10000u, sv->files == 1 ? "" : "s",
-			         (unsigned)((sv->bytes + 1023u) / 1024u) % 1000000u);
+			         (unsigned)((sv->bytes + 1023u) / 1024u) % 1000000u, sv->locked ? ", copy-protected" : "");
 			ct_items[i + 3].icon = DI_MC;
 			ct_items[i + 3].label = ct_titles[i];
 			ct_items[i + 3].detail = ct_details[i];

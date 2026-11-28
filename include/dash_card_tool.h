@@ -73,6 +73,8 @@ void dashCardImportMany(const char *dir, const char *const *names, int n, int po
  * checks, a confirmation and a safety copy of the card; erases the card. */
 void dashCardBackupReal(const char *folder);
 void dashCardRestoreReal(const char *image);
+/* mcN:/NAME: set or clear copy protection on a save folder of a real card */
+void dashCardProtectSave(const char *path);
 
 /* MMCE: show which card image the device serves (confirmed by content), and
  * switch to a numbered card with confirmation (src/mmce_card_switch.c). */

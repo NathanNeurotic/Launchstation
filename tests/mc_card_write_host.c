@@ -199,6 +199,15 @@ int main(int argc, char **argv)
 		printf("r=%d\n", r);
 		return 0;
 	}
+	if (argc >= 5 && !strcmp(argv[1], "protect")) {
+		if (argc >= 6)
+			fail_after = atol(argv[5]);
+		df = openCard(argv[2], "r+b", &dv);
+		r = mcCardSetProtection(&dv, wr, df, argv[3], atoi(argv[4]));
+		printf("r=%d writes=%ld\n", r, writes);
+		fclose(df);
+		return 0;
+	}
 	if (argc >= 4 && !strcmp(argv[1], "delete")) {
 		if (argc >= 5)
 			fail_after = atol(argv[4]);

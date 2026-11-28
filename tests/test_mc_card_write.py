@@ -457,9 +457,63 @@ for mb in (1, 2, 4, 8, 16, 32, 64):
     assert {k: sig(v) for k, v in got.items()} == {k: sig(v) for k, v in src_saves.items()}
     out.unlink()
 
+# 12. copy protection: lock and unlock a save (root entry and "." entry), nothing else changes
+def modes(img, name):
+    u32 = lambda off: struct.unpack_from("<L", img, off)[0]
+    alloc = u32(0x34)
+    cl = lambda a: img[a * 1024:(a + 1) * 1024]
+    def fat(i):
+        ind = i // 256
+        fatc = struct.unpack_from("<L", cl(u32(0x50 + 4 * (ind // 256))), (ind % 256) * 4)[0]
+        return struct.unpack_from("<L", cl(fatc), (i % 256) * 4)[0]
+    rootc, rlen = [], u32(alloc * 1024 + 4)
+    c = 0
+    while c != END:
+        rootc.append(c)
+        v = fat(c)
+        c = END if v == END else v & 0x7FFFFFFF
+    for i in range(2, rlen):
+        e = cl(alloc + rootc[i // 2])[(i % 2) * 512:(i % 2) * 512 + 512]
+        if struct.unpack_from("<H", e)[0] & 0x8000 and e[0x40:0x60].split(b"\0")[0].decode() == name:
+            first = struct.unpack_from("<L", e, 0x10)[0]
+            dot = cl(alloc + first)[:512]
+            return struct.unpack_from("<H", e)[0], struct.unpack_from("<H", dot)[0]
+    return None
+
+lk = tmp / "lock.mcd"
+lk.write_bytes(src.read_bytes())
+orig = lk.read_bytes()
+n0 = names[0]
+m0, d0 = modes(orig, n0)
+assert not m0 & 8 and not d0 & 8
+assert op("protect", lk, n0, 1)["r"] == "0"
+m1, d1 = modes(lk.read_bytes(), n0)
+assert m1 == m0 | 8 and d1 == d0 | 8
+got, _ = py_read(lk.read_bytes())
+assert {k: sig(v) for k, v in got.items()} == {k: sig(v) for k, v in src_saves.items()}
+assert c_list(lk)[1].keys() == set(names)
+once = lk.read_bytes()
+assert op("protect", lk, n0, 1)["r"] == "0" and op("protect", lk, n0, 1)["writes"] == "0"
+assert lk.read_bytes() == once                                      # already locked: no write
+assert op("protect", lk, n0, 0)["r"] == "0"
+assert lk.read_bytes() == orig                                      # unlock restores the image exactly
+assert op("protect", lk, "NOSUCH", 1)["r"] == "-11" and lk.read_bytes() == orig
+eb = ecc.read_bytes()
+assert op("protect", ecc, n0, 1)["r"] in ("-13", "-11") and ecc.read_bytes() == eb
+# crash at every write: the card still opens and holds every save intact
+total = int(op("protect", lk, n0, 1)["writes"])
+assert total == 2
+for k in range(total + 1):
+    lk.write_bytes(orig)
+    run("protect", lk, n0, 1, k)
+    got, _ = py_read(lk.read_bytes())
+    assert {a: sig(b) for a, b in got.items()} == {a: sig(b) for a, b in src_saves.items()}, k
+    assert c_list(lk)[1].keys() == set(names)
+
+
 print(f"Card writer: copy/delete verified by two readers, refusals leave images untouched, "
       f"root growth and slot reuse, cross-links refused, crash-safe at every write "
       f"({n_copy} copy and {n_del} delete crash points), 120-step model run, fuzz, "
       f".psu export/import round trip with {len(bad_cases)} malformed files refused, "
       f"format 1/2/4/8/16/32/64 MB (8 MB byte-identical to the mymc-constant fixture), resize by copy, "
-      f"and blank cards made from nothing: OK")
+      f"blank cards made from nothing, and copy protection lock/unlock: OK")

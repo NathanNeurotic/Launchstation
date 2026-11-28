@@ -53,6 +53,7 @@ typedef struct McViewSave {
 	uint32_t bytes;       /* sum of their lengths */
 	uint8_t has_icon_sys;
 	uint8_t is_ps1;
+	uint8_t locked;       /* copy protection (DupProhibit) set on the save folder */
 	uint16_t title_break; /* byte offset where title line 2 starts */
 	char title[69];       /* raw Shift-JIS bytes from icon.sys, NUL-terminated */
 } McViewSave;
