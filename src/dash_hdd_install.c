@@ -29,12 +29,16 @@ int dashHddInstallChoose(HddInstall *in, int jail)
         static const unsigned flags[] = {0, HDD_INSTALL_APPS, HDD_INSTALL_HOSD, HDD_INSTALL_HOSD | HDD_INSTALL_APPS};
         static const DashMenuItem jail_profiles[] = {
             {-1, "No software, format only", NULL, 0},
+            {-1, "MBR, HOSDMenu and included apps", NULL, 0},
             {-1, "PSBBN DP, HOSDMenu", "EXPERIMENTAL", 0}
         };
-        int selected = jail ? dashModalMenu("Software after formatting", NULL, jail_profiles, 2, 0) :
+        /* APA-Jail keeps the apps on exFAT, each with an 8 MiB APA launcher. */
+        static const unsigned jail_flags[] = {0, HDD_INSTALL_HOSD | HDD_INSTALL_APPS,
+                                              HDD_INSTALL_PSBBN | HDD_INSTALL_HOSD | HDD_INSTALL_APPS};
+        int selected = jail ? dashModalMenu("Software after formatting", NULL, jail_profiles, 3, 0) :
                               dashModalSelect("Software after formatting", profiles, 4, 0);
         if (selected < 0) return 0;
-        in->flags = jail && selected ? HDD_INSTALL_PSBBN | HDD_INSTALL_HOSD | HDD_INSTALL_APPS : flags[selected];
+        in->flags = jail ? jail_flags[selected] : flags[selected];
         if (in->flags & HDD_INSTALL_PSBBN) {
             char title[128];
             dashModalMessage(DI_INFO, "PSBBN DP installation",

@@ -166,12 +166,14 @@ Progress counts bytes accepted by storage, including the final buffered flush.
   and HOSDMenu, or install both. Apps share `__common/APPS`, with the HDD-OSD
   visibility attribute `0xc4a7` on APPS and each application folder. No separate
   app partitions or PSBBN/Linux partitions are created.
-- **APA Jail:** format only, or install English PSBBN DP, OSDMenu MBR,
+- **APA Jail:** format only; install OSDMenu MBR, HOSDMenu, WLE-R3Z and
+  R3CONFIGURATOR without PSBBN; or install English PSBBN DP, OSDMenu MBR,
   HOSDMenu, WLE-R3Z, R3CONFIGURATOR, OPL, and NHDDL with Neutrino. Apps live on exFAT under `ata0:/APPS`.
-  Each has an 8 MiB PFS launcher partition with PATINFO, HDD icons, and PSBBN
-  browser metadata.
+  Each has an 8 MiB PFS launcher partition with PATINFO and HDD icons; PSBBN
+  installs also add PSBBN browser metadata. Without PSBBN, HOSDMenu is the boot
+  target and only the user's additional APA space is reserved.
 
-APA-Jail software installs create DP's required Linux system/swap/data partitions.
+APA-Jail PSBBN DP installs create DP's required Linux system/swap/data partitions.
 The user chooses Music and Contents sizes (both default to 1 GiB), whether to
 install standalone PS2 Linux (default Off), and additional APA space to leave
 free for future use (default zero). The required allocation is calculated from

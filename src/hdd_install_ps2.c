@@ -1144,7 +1144,8 @@ int hddInstallApply(HddInstall *in)
     static const char *const partitions[] = {"hdd0:__system", "hdd0:__sysconf", "hdd0:__common"};
     static const char *const pfs[] = {"pfs0:", "pfs1:", "pfs2:"};
     hddInstallPhase(HDD_INSTALL_PHASE_INSTALL);
-    if (!in->ready || !in->flags || (in->jail ? (in->flags & ~HDD_INSTALL_PS2LINUX) != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS | HDD_INSTALL_PSBBN) :
+    if (!in->ready || !in->flags || (in->jail ? in->flags != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS) &&
+        (in->flags & ~HDD_INSTALL_PS2LINUX) != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS | HDD_INSTALL_PSBBN) :
         !!(in->flags & ~(HDD_INSTALL_HOSD | HDD_INSTALL_APPS)))) goto failed;
     ret = hddInstallMountStage(in);
     if (ret < 0) goto failed;
