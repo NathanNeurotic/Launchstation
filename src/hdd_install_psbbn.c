@@ -231,13 +231,11 @@ static int end(void *context)
     if (p->route >= 0 && p->route < HDD_INSTALL_LINUX_PARTITIONS) ret = installExt2End(p->fs[p->route]);
     else if (p->output >= 0 && !hddInstallRecoveryFault()) { ret = genClose(p->output); p->output = -1; if (ret > 0) ret = 0; }
     p->entry_finished = ret >= 0;
-    /* Save a breadcrumb now and then, so a log recovered after a hard
-     * hang or power-off shows how far extraction got. */
-    if (ret >= 0 && p->entries % EXTRACT_CHECKPOINT_ENTRIES == 0) {
-        hddInstallLog("EXTRACT checkpoint %s: %u entries done, last=%.120s",
+    /* A progress line in the RAM log, which the fault screen can show.
+     * It is not written to the drive: that drive is what hangs. */
+    if (ret >= 0 && p->entries % EXTRACT_CHECKPOINT_ENTRIES == 0)
+        hddInstallLog("EXTRACT progress %s: %u entries done, last=%.120s",
                       hddInstallAssetName(p->archive), p->entries, p->current);
-        hddInstallLogFlush(p->in);
-    }
     return ret;
 }
 static int readArchive(void *context, uint32_t offset, void *bytes, unsigned size)

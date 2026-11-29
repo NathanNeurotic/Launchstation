@@ -190,6 +190,11 @@ static void dashWorkerPump(void){
 }
 static void dashInputPoll(DashInput *in){assert(in&&!hddInstallRecoveryFault());inputs++;}
 static void debugInput(DashInput *in){assert(in);}
+typedef unsigned u32;
+static u32 debug_fault_pad;
+static int debug_fault,debug_review,debug_top;
+static void debugFaultInput(u32 *previous){assert(previous&&debug_open);}
+static void debugDraw(const char *s){assert(s&&debug_open);}
 static int dashWorkerAwait(int id,const char *s,int cancelable){assert(id==1&&s&&!cancelable);fallback++;return 1;}
 '''
 transport += init[init.index('static const char *installer_recovery_error'):init.index('int resetInstallerIopTransport(')]
