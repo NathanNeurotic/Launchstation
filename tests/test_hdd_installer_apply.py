@@ -150,6 +150,10 @@ static void testCreate(unsigned cut){
     }
     assert(partitions==1&&formats==(cut==4||cut==5?2:1));
     assert(in.pfs_start[HDD_INSTALL_PFS_GAME]==262144);
+    /* A 128 MiB launcher from an older build is kept only when resuming. */
+    in.resumed=0;assert(launcherPartition(&in,"PP.LAUNCHER",HDD_INSTALL_PFS_GAME)==-EINVAL);
+    in.resumed=1;assert(launcherPartition(&in,"PP.LAUNCHER",HDD_INSTALL_PFS_GAME)==0);
+    in.resumed=0;assert(partitions==1);
     iox_stat_t st;
     assert(!fileXioGetStat("hdd0:PP.LAUNCHER",&st));
     in.pfs_start[HDD_INSTALL_PFS_GAME]=0;
