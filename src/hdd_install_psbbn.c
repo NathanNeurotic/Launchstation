@@ -21,7 +21,8 @@ static const char *const required_paths[] = {
 };
 enum {
     REQUIRED_PATHS = sizeof(required_paths) / sizeof(*required_paths),
-    REQUIRED_OSD = 7
+    REQUIRED_OSD = 7,
+    EXTRACT_CHECKPOINT_ENTRIES = 1000
 };
 static uint32_t le32(const unsigned char *p)
 { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -230,6 +231,13 @@ static int end(void *context)
     if (p->route >= 0 && p->route < HDD_INSTALL_LINUX_PARTITIONS) ret = installExt2End(p->fs[p->route]);
     else if (p->output >= 0 && !hddInstallRecoveryFault()) { ret = genClose(p->output); p->output = -1; if (ret > 0) ret = 0; }
     p->entry_finished = ret >= 0;
+    /* Save a breadcrumb now and then, so a log recovered after a hard
+     * hang or power-off shows how far extraction got. */
+    if (ret >= 0 && p->entries % EXTRACT_CHECKPOINT_ENTRIES == 0) {
+        hddInstallLog("EXTRACT checkpoint %s: %u entries done, last=%.120s",
+                      hddInstallAssetName(p->archive), p->entries, p->current);
+        hddInstallLogFlush(p->in);
+    }
     return ret;
 }
 static int readArchive(void *context, uint32_t offset, void *bytes, unsigned size)
