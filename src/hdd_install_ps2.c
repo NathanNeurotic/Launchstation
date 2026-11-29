@@ -798,9 +798,11 @@ int hddInstallCleanup(HddInstall *in)
 static int makeDirectory(const char *path, int visible)
 {
     iox_stat_t stat;
+    /* After an ATA timeout, touch nothing; recovery owns the disk. */
+    if (hddInstallRecoveryFault()) return HDD_INSTALL_ATA_TIMEOUT;
     int ret = genMkdir(path, 0777);
     if (ret < 0) {
-        if (fileXioGetStat(path, &stat) < 0 || !FIO_S_ISDIR(stat.mode)) return ret;
+        if (hddInstallRecoveryFault() || fileXioGetStat(path, &stat) < 0 || !FIO_S_ISDIR(stat.mode)) return ret;
     }
     if (!visible) return 0;
     memset(&stat, 0, sizeof(stat)); stat.attr = HDD_INSTALL_BROWSER_ATTR;
