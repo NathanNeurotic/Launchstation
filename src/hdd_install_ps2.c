@@ -935,10 +935,10 @@ static int installApps(HddInstall *in)
             char elf[MAX_PATH];
             const SaveArchiveEntry *icon = NULL;
             for (unsigned i = 0; i < save.count; i++) if (!strcmp(save.files[i].name, "list.icn")) icon = &save.files[i];
-            hddInstallLog("Create app launcher: %s (128 MiB)", app_partitions[index]);
+            hddInstallLog("Create app launcher: %s (%u MiB)", app_partitions[index], HDD_INSTALL_APP_MB);
             hddInstallLogFlush(in);
-            ret = hddInstallPfsPartition(in, 128, app_partitions[index], HDD_INSTALL_PFS_APP + index);
-            if (ret != 128) ret = ret < 0 ? ret : -ENOSPC;
+            ret = hddInstallPfsPartition(in, HDD_INSTALL_APP_MB, app_partitions[index], HDD_INSTALL_PFS_APP + index);
+            if (ret != (int)HDD_INSTALL_APP_MB) ret = ret < 0 ? ret : -ENOSPC;
             else if (!icon || pathJoin(elf, sizeof(elf), folder, app_boot[index]) < 0) ret = -EINVAL;
             else ret = InjectHddAppLauncher(app_partitions[index], elf, app_names[index], icon->data, icon->size);
             if (ret >= 0 && (in->flags & HDD_INSTALL_PSBBN)) {
@@ -1064,9 +1064,9 @@ static int installGamePartition(HddInstall *in)
         ret = fd < 0 ? fd : closeResult(fd, readAll(fd, icon, in->launcher_files[index].size));
     }
     if (ret >= 0) {
-        hddInstallLog("Creating PP.LAUNCHER (128 MiB): %s", title);
-        ret = hddInstallPfsPartition(in, 128, "PP.LAUNCHER", HDD_INSTALL_PFS_GAME);
-        ret = ret == 128 ? 0 : ret < 0 ? ret : -ENOSPC;
+        hddInstallLog("Creating PP.LAUNCHER (%u MiB): %s", HDD_INSTALL_APP_MB, title);
+        ret = hddInstallPfsPartition(in, HDD_INSTALL_APP_MB, "PP.LAUNCHER", HDD_INSTALL_PFS_GAME);
+        ret = ret == (int)HDD_INSTALL_APP_MB ? 0 : ret < 0 ? ret : -ENOSPC;
     }
     snprintf(elf, sizeof(elf), "hdd0:__system:pfs:/launcher/%s", hddInstallGameElf(in->game_launcher));
     if (ret >= 0) ret = InjectHddAppLauncherWithArg("PP.LAUNCHER", elf, title, icon, in->launcher_files[index].size,

@@ -13,6 +13,9 @@
 #define HDD_INSTALL_LANGUAGES 32
 #define HDD_INSTALL_LINUX_PARTITIONS 10
 #define HDD_INSTALL_HOME_MAX_MB 16384u
+/* Bundled app launchers and DP's PP.LAUNCHER only hold a launcher header
+ * and a few small files, so they use the driver's 8 MiB minimum. */
+#define HDD_INSTALL_APP_MB 8u
 #define HDD_INSTALL_LAUNCHER_FILES 160
 
 /* Keep legacy values for existing installation journals. */

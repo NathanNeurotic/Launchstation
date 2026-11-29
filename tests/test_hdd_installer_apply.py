@@ -83,12 +83,13 @@ static int genWrite(int fd,const void*p,unsigned n){if(n>31)n=31;return write(fd
 static int genMkdir(const char*p,int mode){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:mkdir(path,mode)<0?-errno:0;}
 static int genRemove(char*p){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:unlink(path);}
 static int genRmdir(char*p){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:rmdir(path);}
+static unsigned extent_mb=128;
 static int fileXioGetStat(const char*p,iox_stat_t*s){
     char path[4096];struct stat st;
     if(!strncmp(p,"hdd0:",5)){
         snprintf(path,sizeof(path),"%s/%s",work,p+5);
         if(stat(path,&st)<0)return -errno;
-        *s=(iox_stat_t){.mode=0x100,.size=128*2048,.private_5=262144};return 0;
+        *s=(iox_stat_t){.mode=0x100,.size=extent_mb*2048,.private_5=262144};return 0;
     }
     int r=map(p,path,sizeof(path));if(r<0)return r;if(stat(path,&st)<0)return -errno;s->mode=st.st_mode;return 0;
 }
@@ -96,7 +97,7 @@ static int fileXioChStat(const char*p,const iox_stat_t*s,int flags){assert(strst
 static int fileXioMount(const char*m,const char*p,int flags){unsigned i=m[3]-'0';assert(i<4&&!mounted[i]&&flags==FIO_MT_RDWR);mounted[i]=p+5;mounts++;return 0;}
 static int fileXioUmount(const char*m){unsigned i=m[3]-'0';assert(i<4&&mounted[i]);mounted[i]=NULL;mounts--;return 0;}
 static int hddCreatePfsExtent(unsigned mb,const char*name){
-    char path[4096];assert(mb==128&&!strncmp(name,"+LSIN",5));
+    char path[4096];assert((mb==HDD_INSTALL_APP_MB||mb==128)&&!strncmp(name,"+LSIN",5));extent_mb=mb;
     snprintf(path,sizeof(path),"%s/%s",work,name);
     if(mkdir(path,0700)<0)return -errno;
     partitions++;crashpoint();return 0;
