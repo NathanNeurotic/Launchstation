@@ -98,7 +98,9 @@ static int verifyDisk(HddInstall *in, const HddFormatPlan *plan)
     for (unsigned i = 0; i < HDD_INSTALL_PFS_COUNT; i++) {
         char path[64];
         iox_stat_t st;
-        unsigned mb = i == HDD_INSTALL_PFS_CONTENTS ? (in->contents_mb ? in->contents_mb : 1024) : 128;
+        unsigned mb = i == HDD_INSTALL_PFS_CONTENTS ? (in->contents_mb ? in->contents_mb : 1024) : HDD_INSTALL_APP_MB;
+        /* Launchers made by builds before 8 MiB ones are 128 MiB. */
+        unsigned legacy = i == HDD_INSTALL_PFS_CONTENTS ? mb : 128;
         int needed = in->applied && (in->flags & HDD_INSTALL_PSBBN);
         if (!in->pfs_start[i] && !needed) continue;
         snprintf(path, sizeof(path), "hdd0:%s", pfs[i]);
@@ -109,7 +111,7 @@ static int verifyDisk(HddInstall *in, const HddFormatPlan *plan)
             snprintf(path, sizeof(path), "hdd0:%s", pending);
             ret = fileXioGetStat(path, &st);
         }
-        if (ret < 0 || st.mode != 0x100 || st.attr || st.private_0 || st.size != mb * 2048u ||
+        if (ret < 0 || st.mode != 0x100 || st.attr || st.private_0 || (st.size != mb * 2048u && st.size != legacy * 2048u) ||
             st.private_5 != in->pfs_start[i] || st.size > limit || st.private_5 < 2048 ||
             st.private_5 > limit - st.size) return -EINVAL;
     }

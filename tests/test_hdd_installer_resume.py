@@ -64,9 +64,10 @@ static int fileXioDevctl(const char *dev,int cmd,void *arg,unsigned n,void *out,
  unsigned char *p=out;memset(p,0,512);memcpy(p+3,"EXFAT   ",8);
  put32(p+64,actual.exfat_start);put32(p+72,actual.exfat_sectors);put32(p+100,actual.serial+wrong_serial);return 0;
 }
+static unsigned pfs_mb=HDD_INSTALL_APP_MB;
 static int fileXioGetStat(const char *path,iox_stat_t*st){
  if(strcmp(path,pfs_path))return -ENOENT;
- *st=(iox_stat_t){.mode=0x100,.size=128u*2048,.private_5=pfs_lba};return 0;
+ *st=(iox_stat_t){.mode=0x100,.size=pfs_mb*2048u,.private_5=pfs_lba};return 0;
 }
 int hddGetApaCapacity(uint32_t *limit){*limit=actual.kind==HDD_FORMAT_APA_JAIL?actual.apa_sectors:actual.sectors;return 0;}
 int hddInstallFindStage(HddInstall *in){return in->owned&&!wrong_owner?0:-ENOENT;}
@@ -117,6 +118,9 @@ int main(int argc,char **argv){
    assert(!hddInstallResumeLoad(&loaded,&plan,&sequence)&&loaded.pfs_intent==in.pfs_intent);
    pfs_lba+=2048;assert(verifyDisk(&loaded,&plan)==-EINVAL);pfs_lba-=2048;
    strcpy(pfs_path,"hdd0:PP.LAUNCHER");assert(!verifyDisk(&loaded,&plan));
+   /* 8 MiB launchers, and 128 MiB ones from older builds, resume; others do not. */
+   pfs_mb=128;assert(!verifyDisk(&loaded,&plan));
+   pfs_mb=16;assert(verifyDisk(&loaded,&plan)==-EINVAL);pfs_mb=HDD_INSTALL_APP_MB;
    hddInstallRelease(&loaded);memset(&loaded,0,sizeof(loaded));
   }
   in.committed=in.applied=in.manifest_ready=1;memset(in.commit,'a',40);
