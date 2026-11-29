@@ -38,7 +38,7 @@ typedef struct {unsigned pressed;} DashInput;
 #define DASH_VW 640
 #define DASH_VH view_h
 static float view_h=448;
-static int debug_review,debug_result,debug_rows=8,debug_top=-1;
+static int debug_review,debug_result,debug_rows=8,debug_top=-1,debug_fault;
 static HddInstallLogSnapshot snapshot;
 static unsigned first_drawn,drawn;
 static int clipped,closed_hint;
@@ -48,7 +48,10 @@ static float overall_pixels,current_pixels;
 static int overall_tracks,current_tracks;
 void hddInstallLogSnapshot(HddInstallLogSnapshot *out){*out=snapshot;}
 int hddInstallLogRead(unsigned n,char out[HDD_INSTALL_LOG_COLS]){assert(n>=snapshot.first&&n<snapshot.next);if(!drawn)first_drawn=n;drawn++;snprintf(out,HDD_INSTALL_LOG_COLS,"row %u",n);return 1;}
-static void dashRenderScene(void){}
+static void dashRenderScene(void){assert(!debug_fault);}
+static int frames_begun;
+static void dashGfxBeginFrame(void){assert(debug_fault);frames_begun++;}
+static int DC(int r,int g,int b,int a){return r|g|b|a;}
 static void dashModalBackdrop(float k){assert(k==1);}
 static void dashModalPanel(float x,float y,float w,float h,float k){assert(x>=0&&y>=0&&x+w<=640&&y+h<=view_h&&k==1);}
 static void dashIcon(int icon,float x,float y,float size,int c){(void)icon;(void)c;assert(x>=20&&y>=20&&x+size<=620&&y+size<=view_h-20);}
@@ -56,7 +59,7 @@ static float dashTextFit(float x,float y,float w,const char*s,float scale,int co
 static void dashText(float x,float y,const char*s,float scale,int c){dashTextFit(x,y,400,s,scale,c);}
 static float dashTextS(float x,float y,const char*s,float scale,int c){float width=strlen(s)*7;dashTextFit(x,y,width,s,scale,c);return x+width;}
 static void dashDrawSpinner(float x,float y,float radius,int c){(void)c;assert(x-radius>=20&&x+radius<=620&&y-radius>=20);}
-static void dashRect(float x,float y,float w,float h,int c){assert(w>=0&&x>=20&&x+w<=620&&y>=20&&y+h<=view_h-20);
+static void dashRect(float x,float y,float w,float h,int c){if(debug_fault&&!x&&!y){assert(w==640&&h==view_h);return;}assert(w>=0&&x>=20&&x+w<=620&&y>=20&&y+h<=view_h-20);
  if(h==5&&y==88){if(c==DASH_C_ACCENT)overall_pixels=w;else overall_tracks++;}
  if(h==5&&y==124){if(c==DASH_C_ACCENT)current_pixels=w;else current_tracks++;}
 }
@@ -96,6 +99,7 @@ int main(void){
  snapshot.first=300;snapshot.next=556;debug_top=100;drawn=0;debugDraw("History rollover");assert(first_drawn==300);
  assert(scrollbar_first==0&&scrollbar_total==256&&scrollbar_calls>0);
  snapshot.first=0;snapshot.next=2;debug_top=100;drawn=0;debugDraw("Short log");assert(first_drawn==0&&scrollbar_first==0&&scrollbar_total==2);
+ debug_fault=1;debug_review=0;drawn=closed_hint=0;debugDraw("Storage did not recover");assert(frames_begun==1&&drawn&&!closed_hint);debug_fault=0; /* fault screen: log only, no scene */
  snapshot.total=0;debug_review=0;drawn=0;debugDraw("Preparing connection");assert(current_pixels==112&&overall_pixels==140);
  puts("PASS: live/paused log scrolling, page steps, history rollover and diagnostic layout/hints stay inside the panel");
 }

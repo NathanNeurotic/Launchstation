@@ -30,15 +30,15 @@ with tempfile.TemporaryDirectory(prefix='hdd-install-choices-') as directory:
     lib.hddInstallLinuxMetadata.argtypes=[c.c_char_p,c.c_void_p,c.c_void_p]
     lib.hddInstallConfig.argtypes=[c.POINTER(Install),c.c_int,c.c_void_p,c.c_size_t]
     in_=Install(flags=7,jail=1)
-    assert lib.hddInstallRequiredMb(c.byref(in_),2048)==6528
+    assert lib.hddInstallRequiredMb(c.byref(in_),2048)==6272
     assert lib.hddInstallPartitionMb(c.byref(in_),7)==1024 and not lib.hddInstallPartitionMb(c.byref(in_),8)
     for asset in (10,11,12):assert not lib.hddInstallNeedsAsset(7,asset) and lib.hddInstallNeedsAsset(15,asset)
     in_.flags=15
-    assert lib.hddInstallRequiredMb(c.byref(in_),2048)==9600
+    assert lib.hddInstallRequiredMb(c.byref(in_),2048)==9344
     for home in (1024,2048,4096,8192,16384):
         in_.linux_home_mb=home
         needed=lib.hddInstallRequiredMb(c.byref(in_),2048)
-        assert needed>=6528+2048+home and needed<=6528+2048+home+16384
+        assert needed>=6272+2048+home and needed<=6272+2048+home+16384
         assert lib.hddInstallPartitionMb(c.byref(in_),9)==home
         in_.reserved_mb=3072
         assert lib.hddInstallRequiredMb(c.byref(in_),2048)==needed+3072
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='hdd-install-choices-') as directory:
     in_.linux_home_mb=32768;assert lib.hddInstallRequiredMb(c.byref(in_),2048)<0
     in_.linux_home_mb=1024;in_.music_mb=1536;assert lib.hddInstallRequiredMb(c.byref(in_),2048)<0
     in_.music_mb=4096;in_.contents_mb=2048
-    assert lib.hddInstallRequiredMb(c.byref(in_),2048)>9600
+    assert lib.hddInstallRequiredMb(c.byref(in_),2048)>9344
     in_.reserved_mb=1;assert lib.hddInstallRequiredMb(c.byref(in_),2048)<0
     in_.reserved_mb=131072;assert lib.hddInstallRequiredMb(c.byref(in_),2048)<0
     in_.reserved_mb=0;in_.flags=8;assert lib.hddInstallRequiredMb(c.byref(in_),2048)<0
@@ -102,9 +102,9 @@ static int expected_check=-1,expected_focus;
 static int answers[4],asked,messages,cancel=-1;
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int count,int initial){
     assert(title&&count>0&&count<=7&&initial==expected_focus&&items[0].label);
-    int software=!strcmp(title,"Software after formatting")&&count==2;
-    for(int j=0;j<count;j++)assert(items[j].icon==(j==expected_check?DI_CHECK:-1)&&(!items[j].detail||(software&&j==1))&&!items[j].disabled);
-    if(software){assert(!strcmp(items[0].label,"No software, format only"));assert(!strcmp(items[1].label,"PSBBN DP, HOSDMenu")&&!strcmp(items[1].detail,"EXPERIMENTAL"));}
+    int software=!strcmp(title,"Software after formatting")&&count==3;
+    for(int j=0;j<count;j++)assert(items[j].icon==(j==expected_check?DI_CHECK:-1)&&(!items[j].detail||(software&&j==2))&&!items[j].disabled);
+    if(software){assert(!strcmp(items[0].label,"No software, format only")&&!strcmp(items[1].label,"MBR, HOSDMenu and included apps"));assert(!strcmp(items[2].label,"PSBBN DP, HOSDMenu")&&!strcmp(items[2].detail,"EXPERIMENTAL"));}
     if(strstr(title,"Default PS2 game core"))assert(!strcmp(title,"Choice 1 of 6: Default PS2 game core")&&messages==1&&!strcmp(items[0].label,"Neutrino (RiptOPL)")&&!strcmp(items[1].label,"OPL (RiptOPL)"));
     if(strstr(title,"Music partition"))assert(!strcmp(title,"Choice 2 of 6: Music partition size"));
     if(strstr(title,"Contents partition"))assert(!strcmp(title,"Choice 3 of 6: Contents partition size"));
@@ -131,10 +131,14 @@ int main(void){HddInstall in={.flags=7,.jail=1};
  expected_check=-1;expected_focus=0;asked=0;answers[0]=0;assert(dashModalSelect("New choice",options,2,0)==0);
  asked=0;
  for(int core=0;core<2;core++){
-  answers[0]=1;answers[1]=core;asked=messages=0;
+  answers[0]=2;answers[1]=core;asked=messages=0;
   assert(dashHddInstallChoose(&in,1)&&in.flags==7&&in.game_launcher==(core?HDD_GAME_RIPTOPL:HDD_GAME_RIPTOPL_NEUTRINO)&&asked==2&&messages==1);
  }
  asked=messages=0;cancel=1;assert(!dashHddInstallChoose(&in,1)&&asked==2&&messages==1);cancel=-1;
+ for(int profile=0;profile<2;profile++){ /* APA-Jail without PSBBN: no PSBBN notice or core choice */
+  answers[0]=profile;asked=messages=0;in.game_launcher=0;
+  assert(dashHddInstallChoose(&in,1)&&in.jail&&in.flags==(profile?3u:0u)&&!in.game_launcher&&asked==1&&!messages);
+ }
  for(int profile=0;profile<4;profile++){
   const unsigned expected[]={0,2,1,3};answers[0]=profile;asked=messages=0;
   assert(dashHddInstallChoose(&in,0)&&in.flags==expected[profile]&&!in.game_launcher&&asked==1);

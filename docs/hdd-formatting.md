@@ -166,18 +166,21 @@ Progress counts bytes accepted by storage, including the final buffered flush.
   and HOSDMenu, or install both. Apps share `__common/APPS`, with the HDD-OSD
   visibility attribute `0xc4a7` on APPS and each application folder. No separate
   app partitions or PSBBN/Linux partitions are created.
-- **APA Jail:** format only, or install English PSBBN DP, OSDMenu MBR,
+- **APA Jail:** format only; install OSDMenu MBR, HOSDMenu, WLE-R3Z and
+  R3CONFIGURATOR without PSBBN; or install English PSBBN DP, OSDMenu MBR,
   HOSDMenu, WLE-R3Z, R3CONFIGURATOR, OPL, and NHDDL with Neutrino. Apps live on exFAT under `ata0:/APPS`.
-  Each has a standard 128 MiB PFS launcher with PATINFO, HDD icons, and PSBBN
-  browser metadata. The installer does not enable 8 MiB APA partitions.
+  Each has an 8 MiB PFS launcher partition with PATINFO and HDD icons; PSBBN
+  installs also add PSBBN browser metadata. Without PSBBN, HOSDMenu is the boot
+  target and only the user's additional APA space is reserved.
 
-APA-Jail software installs create DP's required Linux system/swap/data partitions.
+APA-Jail PSBBN DP installs create DP's required Linux system/swap/data partitions.
 The user chooses Music and Contents sizes (both default to 1 GiB), whether to
 install standalone PS2 Linux (default Off), and additional APA space to leave
 free for future use (default zero). The required allocation is calculated from
 the selected volumes, app launchers and standard APA allocator alignment, then
 the future reserve is added. The default PSBBN/media/apps layout requires
-**6528 MiB beyond the standard APA system partitions**, before any future reserve.
+**6272 MiB beyond the standard APA system partitions**, before any future reserve.
+The total is rounded up to 128 MiB because the APA-Jail boundary is.
 The APA region is capped at 128 GiB for PSBBN. The existing driver must support a
 single 2 GiB APA extent (checked before download/format); smaller-capacity
 configurations are refused rather than inventing a subpartition mapping.
@@ -246,7 +249,7 @@ older copies.
 The choice controls the Square boot shortcut, the first HOSDMenu launcher entry,
 and DP's standard `PP.LAUNCHER` partition, including its icon, artwork, and PSBBN
 Navigator shortcut. NHDDL receives `-mode=ata`. The other launcher remains in the
-HOSDMenu menu. The extra launcher uses a standard 128 MiB APA partition and is
+HOSDMenu menu. `PP.LAUNCHER` uses an 8 MiB APA partition and is
 included in allocation calculations. Pure APA profiles are unchanged.
 
 ### Download and failure behavior

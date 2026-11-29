@@ -29,12 +29,16 @@ int dashHddInstallChoose(HddInstall *in, int jail)
         static const unsigned flags[] = {0, HDD_INSTALL_APPS, HDD_INSTALL_HOSD, HDD_INSTALL_HOSD | HDD_INSTALL_APPS};
         static const DashMenuItem jail_profiles[] = {
             {-1, "No software, format only", NULL, 0},
+            {-1, "MBR, HOSDMenu and included apps", NULL, 0},
             {-1, "PSBBN DP, HOSDMenu", "EXPERIMENTAL", 0}
         };
-        int selected = jail ? dashModalMenu("Software after formatting", NULL, jail_profiles, 2, 0) :
+        /* APA-Jail keeps the apps on exFAT, each with an 8 MiB APA launcher. */
+        static const unsigned jail_flags[] = {0, HDD_INSTALL_HOSD | HDD_INSTALL_APPS,
+                                              HDD_INSTALL_PSBBN | HDD_INSTALL_HOSD | HDD_INSTALL_APPS};
+        int selected = jail ? dashModalMenu("Software after formatting", NULL, jail_profiles, 3, 0) :
                               dashModalSelect("Software after formatting", profiles, 4, 0);
         if (selected < 0) return 0;
-        in->flags = jail && selected ? HDD_INSTALL_PSBBN | HDD_INSTALL_HOSD | HDD_INSTALL_APPS : flags[selected];
+        in->flags = jail ? jail_flags[selected] : flags[selected];
         if (in->flags & HDD_INSTALL_PSBBN) {
             char title[128];
             dashModalMessage(DI_INFO, "PSBBN DP installation",
@@ -194,7 +198,7 @@ int dashHddInstallPrepareStorage(HddInstall *in)
  * polling belongs to the normal wait/review loops, never RPC wait frames. */
 static DashLoadingView debug_previous_view;
 static int debug_open, debug_review, debug_result, debug_rows = 8;
-static int debug_top = -1;
+static int debug_top = -1, debug_fault;
 
 static void debugInput(const DashInput *in)
 {
@@ -219,6 +223,7 @@ static void debugDraw(const char *title)
     char line[HDD_INSTALL_LOG_COLS], counters[160];
     unsigned first, tail;
     float hx;
+    int failed = debug_fault || (debug_review && debug_result < 0), stopped = debug_review || debug_fault;
     hddInstallLogSnapshot(&snapshot);
     debug_rows = (int)((hints_y - 10 - log_y) / 24);
     if (debug_rows < 1) debug_rows = 1;
@@ -227,13 +232,19 @@ static void debugDraw(const char *title)
     if (debug_top >= 0 && debug_top < (int)snapshot.first) debug_top = snapshot.first;
     if (debug_top >= 0 && debug_top > (int)tail) debug_top = tail;
     first = debug_top < 0 ? tail : (unsigned)debug_top;
-    dashRenderScene();
-    dashModalBackdrop(1);
+    /* After a failed IOP recovery the scene may need the IOP; draw only the log. */
+    if (debug_fault) {
+        dashGfxBeginFrame();
+        dashRect(0, 0, DASH_VW, DASH_VH, DC(0, 0, 0, 255));
+    } else {
+        dashRenderScene();
+        dashModalBackdrop(1);
+    }
     dashModalPanel(x, y, w, h, 1);
-    dashIcon(debug_review ? (debug_result < 0 ? DI_WARNING : DI_CHECK) : DI_HDD,
-             x + 20, y + 18, 22, debug_result < 0 && debug_review ? DASH_C_DANGER : DASH_C_ACCENT);
+    dashIcon(failed ? DI_WARNING : debug_review ? DI_CHECK : DI_HDD,
+             x + 20, y + 18, 22, failed ? DASH_C_DANGER : DASH_C_ACCENT);
     dashTextFit(x + 52, y + 18, w - 90, title, DASH_FS_LABEL, DASH_C_TEXT);
-    if (!debug_review) dashDrawSpinner(x + w - 24, y + 29, 7, DASH_C_ACCENT);
+    if (!stopped) dashDrawSpinner(x + w - 24, y + 29, 7, DASH_C_ACCENT);
     snprintf(counters, sizeof(counters), "Overall (estimated): %u%% | %s", snapshot.overall / 10, snapshot.phase);
     dashTextFit(x + 20, y + 48, w - 40, counters, DASH_FS_SMALL, DASH_C_TEXT2);
     dashRect(x + 20, y + 68, w - 40, 5, dashColorA(DASH_C_TEXT3, 0.3f));
@@ -242,7 +253,7 @@ static void debugDraw(const char *title)
     dashRect(x + 20, y + 104, w - 40, 5, dashColorA(DASH_C_TEXT3, 0.3f));
     if (snapshot.total > 0)
         dashRect(x + 20, y + 104, (w - 40) * dashClampf(snapshot.done / (float)snapshot.total, 0, 1), 5, DASH_C_ACCENT);
-    else if (!debug_review) {
+    else if (!stopped) {
         float part = (snapshot.elapsed % 1600) / 1600.0f;
         dashRect(x + 20 + (w - 40) * 0.8f * part, y + 104, (w - 40) * 0.2f, 5, DASH_C_ACCENT);
     }
@@ -253,7 +264,7 @@ static void debugDraw(const char *title)
     else
         snprintf(counters, sizeof(counters), "Elapsed %u:%02u | Last update %u s ago | %s",
                  (unsigned)(snapshot.elapsed / 60000), (unsigned)(snapshot.elapsed / 1000 % 60),
-                 (unsigned)(snapshot.idle / 1000), debug_review ? "Stopped" : "Working...");
+                 (unsigned)(snapshot.idle / 1000), stopped ? "Stopped" : "Working...");
     dashTextFit(x + 20, y + 116, w - 40, counters, DASH_FS_SMALL, DASH_C_TEXT2);
     if (snapshot.io[0]) dashTextFit(x + 20, y + 138, w - 40, snapshot.io, DASH_FS_SMALL, DASH_C_TEXT3);
     snprintf(counters, sizeof(counters), "Installation log: lines %u-%u of %u%s", first + 1,
@@ -278,7 +289,9 @@ static void debugDraw(const char *title)
     hx += dashDrawButton(hx, hints_y, DI_BTN_SQUARE, NULL) + 4;
     hx = dashTextS(hx, dashButtonTextY(hints_y, DASH_FS_SMALL), "Latest", DASH_FS_SMALL, DASH_C_TEXT2) + 16;
     if (debug_review) dashModalHintRow(hx, hints_y, dashOkIcon(), "Close", -1, NULL);
-    if (snapshot.disk_error)
+    if (debug_fault)
+        snprintf(counters, sizeof(counters), "Log is in memory only. Restart the console, then choose Resume.");
+    else if (snapshot.disk_error)
         snprintf(counters, sizeof(counters), "Log write error %d; messages remain in RAM", snapshot.disk_error);
     else if (snapshot.path[0]) snprintf(counters, sizeof(counters), "Log: %.150s", snapshot.path);
     else snprintf(counters, sizeof(counters), "RAM log; file will be saved when the HDD temporary folder is ready");
@@ -303,6 +316,28 @@ void dashHddInstallDebugBegin(HddInstall *in, const HddFormatPlan *plan)
     hddInstallStatus("Preparing installer; the HDD has not been erased yet", 0, 0);
     dashLoadingBegin("PSBBN DP installer log (Experimental)");
 }
+/* While storage is faulted, USB and Bluetooth pads may wait on IOP RPC.
+ * libpad's wired ports only read their existing EE DMA buffers. */
+static void debugFaultInput(u32 *previous)
+{
+    u32 held = 0;
+    for (int port = 0; port < 2; port++) {
+        struct padButtonStatus pad = {.btns = 0xffff};
+        int state = padGetState(port, 0);
+        if ((state == PAD_STATE_STABLE || state == PAD_STATE_FINDCTP1) && padRead(port, 0, &pad))
+            held |= (u16)~pad.btns;
+    }
+    u32 pressed = held & ~*previous;
+    *previous = held;
+    DashInput in = {0};
+    if (pressed & PAD_UP) in.pressed |= DASH_IN_UP;
+    if (pressed & PAD_DOWN) in.pressed |= DASH_IN_DOWN;
+    if (pressed & PAD_LEFT) in.pressed |= DASH_IN_LEFT;
+    if (pressed & PAD_RIGHT) in.pressed |= DASH_IN_RIGHT;
+    if (pressed & PAD_SQUARE) in.pressed |= DASH_IN_FAV;
+    if (in.pressed) debugInput(&in);
+}
+static u32 debug_fault_pad = 0xffff;
 void dashHddInstallRecoveryFailed(void)
 {
     /* No acknowledgement means old DMA buffers must remain pinned. Keep an
@@ -310,7 +345,14 @@ void dashHddInstallRecoveryFailed(void)
     const char *reason = installerIopRecoveryError();
     hddInstallLog("ERROR IOP recovery failed: %s", reason);
     hddInstallProgress(reason, 0, 0);
-    for (;;) dashLoadingFrame(reason, 0, 0);
+    if (!debug_open) for (;;) dashLoadingFrame(reason, 0, 0);
+    /* Leave the whole RAM log readable on screen: the drive that would
+     * hold the log file is the device that stopped answering. */
+    debug_fault = 1; debug_review = 0; debug_top = -1;
+    for (;;) {
+        debugFaultInput(&debug_fault_pad);
+        debugDraw("PSBBN DP installer stopped: storage did not recover");
+    }
 }
 int dashHddInstallAwait(int id, const char *title)
 {
@@ -328,6 +370,7 @@ int dashHddInstallAwait(int id, const char *title)
         dashWorkerPump();
         if (dashWorkerDone(id)) break;
         if (!hddInstallRecoveryFault()) { dashInputPoll(&in); if (debug_open) debugInput(&in); }
+        else if (debug_open) debugFaultInput(&debug_fault_pad);
         if (!debug_open && !hddInstallRecoveryFault()) {
             char status[96]; int done, total;
             dashWorkerGetStatus(status, sizeof(status), &done, &total);

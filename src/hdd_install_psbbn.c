@@ -13,6 +13,17 @@ static const char *const linux_names[HDD_INSTALL_LINUX_PARTITIONS] = {
     "__linux.6", "__linux.7", "__linux.9", "__linux.8", "__linux.3", "__linux.10"
 };
 static const char *const pfs_names[3] = {"__system", "__sysconf", "__contents"};
+/* Boot files every DP install must contain, named in the error if absent. */
+static const char *const required_paths[] = {
+    "__system/p2lboot/osdboot.elf", "__system/p2lboot/vmlinux",
+    "__linux.1/sbin/init", "__linux.1/bin/sh", "__linux.1/etc/fstab",
+    "__linux.4/bn/script/utility/sysconf.xml"
+};
+enum {
+    REQUIRED_PATHS = sizeof(required_paths) / sizeof(*required_paths),
+    REQUIRED_OSD = 7,
+    EXTRACT_CHECKPOINT_ENTRIES = 1000
+};
 static uint32_t le32(const unsigned char *p)
 { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -81,7 +92,7 @@ int hddInstallPsbbnPartitions(HddInstall *in)
 typedef struct {
     HddInstall *in;
     InstallExt2 *fs[HDD_INSTALL_LINUX_PARTITIONS];
-    int input, output, route;
+    int input, output, route, entry_finished;
     unsigned entries, required, archive, linux_required;
     uint64_t archive_done, archive_total;
     uint32_t file_done, file_size;
@@ -98,18 +109,27 @@ static int routePath(const char *name, const char **relative)
     for (unsigned i = 0; i < 3; i++) if (strlen(pfs_names[i]) == n && !memcmp(name, pfs_names[i], n)) return i + HDD_INSTALL_LINUX_PARTITIONS;
     return -2;
 }
+/* An existing directory is success. After an ATA timeout, touch nothing. */
+static int ensureDirectory(const char *path)
+{
+    iox_stat_t st;
+    if (hddInstallRecoveryFault()) return HDD_INSTALL_ATA_TIMEOUT;
+    int ret = genMkdir(path, 0777);
+    if (ret < 0 && !hddInstallRecoveryFault() &&
+        fileXioGetStat(path, &st) >= 0 && FIO_S_ISDIR(st.mode)) return 0;
+    return ret;
+}
 static int mkdirParents(const char *path)
 {
     char buf[MAX_PATH];
-    iox_stat_t st;
     size_t n = strlen(path);
     if (n >= sizeof(buf)) return -ENAMETOOLONG;
     strcpy(buf, path);
     for (char *p = strchr(buf, ':'); p && *p; p++) if (*p == '/' && p[1]) {
         *p = 0;
         if (p > buf && p[-1] != ':') {
-            int ret = genMkdir(buf, 0777);
-            if (ret < 0 && (fileXioGetStat(buf, &st) < 0 || !FIO_S_ISDIR(st.mode))) return ret;
+            int ret = ensureDirectory(buf);
+            if (ret < 0) return ret;
         }
         *p = '/';
     }
@@ -121,6 +141,7 @@ static int begin(void *context, const InstallTarEntry *entry)
     InstallTarEntry e = *entry;
     const char *relative, *link;
     int r, ret;
+    p->entry_finished = 0;
     snprintf(p->current, sizeof(p->current), "%s", entry->name);
     if (p->archive == HI_PS2LINUX) { r = 8; relative = entry->name; }
     else r = routePath(entry->name, &relative);
@@ -137,11 +158,6 @@ static int begin(void *context, const InstallTarEntry *entry)
     }
     if (r >= HDD_INSTALL_LINUX_PARTITIONS && ((entry->type != '0' && entry->type != '5') || strchr(relative, ':') || strchr(relative, '\\'))) return -EINVAL;
     {
-        static const char *const required[] = {
-            "__system/p2lboot/osdboot.elf", "__system/p2lboot/vmlinux",
-            "__linux.1/sbin/init", "__linux.1/bin/sh", "__linux.1/etc/fstab",
-            "__linux.4/bn/script/utility/sysconf.xml"
-        };
         if (p->archive == HI_PS2LINUX) {
             if (!strcmp(entry->name, "sbin/init")) {
                 if (entry->type == '0' && entry->size) p->linux_required |= 1;
@@ -152,15 +168,15 @@ static int begin(void *context, const InstallTarEntry *entry)
                 else p->linux_required &= ~2u;
             }
         }
-        for (unsigned i = 0; i < 6; i++) if (p->archive != HI_PS2LINUX && !strcmp(entry->name, required[i])) {
+        for (unsigned i = 0; i < REQUIRED_PATHS; i++) if (p->archive != HI_PS2LINUX && !strcmp(entry->name, required_paths[i])) {
             int valid = (entry->type == '0' && entry->size) || (i == 3 && entry->type == '2' && *entry->link);
             if (valid) p->required |= 1u << i;
             else p->required &= ~(1u << i);
         }
-        for (unsigned i = 0; i < 7; i++) if (r == HDD_INSTALL_LINUX_PARTITIONS && !strncmp(relative, "osd100/", 7) &&
+        for (unsigned i = 0; i < REQUIRED_OSD; i++) if (r == HDD_INSTALL_LINUX_PARTITIONS && !strncmp(relative, "osd100/", 7) &&
             !strcmp(relative + 7, hddInstallOsdFiles[i])) {
-            if (entry->type == '0' && entry->size) p->required |= 1u << (i + 6);
-            else p->required &= ~(1u << (i + 6));
+            if (entry->type == '0' && entry->size) p->required |= 1u << (i + REQUIRED_PATHS);
+            else p->required &= ~(1u << (i + REQUIRED_PATHS));
         }
         /* These are installed separately from the commit-pinned repository,
          * and configs are generated from this install's actual paths. */
@@ -182,12 +198,7 @@ static int begin(void *context, const InstallTarEntry *entry)
     if (!*relative) return entry->type == '5' ? 0 : -EINVAL;
     if (snprintf(e.name, sizeof(e.name), "pfs%u:/%s", r - HDD_INSTALL_LINUX_PARTITIONS, relative) >= (int)sizeof(e.name)) return -ENAMETOOLONG;
     ret = mkdirParents(e.name); if (ret < 0) return ret;
-    if (entry->type == '5') {
-        iox_stat_t st;
-        ret = genMkdir(e.name, 0777);
-        if (ret < 0 && fileXioGetStat(e.name, &st) >= 0 && FIO_S_ISDIR(st.mode)) ret = 0;
-        return ret;
-    }
+    if (entry->type == '5') return ensureDirectory(e.name);
     p->output = genOpen(e.name, FIO_O_CREAT | FIO_O_TRUNC | FIO_O_WRONLY);
     return p->output < 0 ? p->output : 0;
 }
@@ -216,9 +227,16 @@ static int data(void *context, const void *bytes, unsigned size)
 static int end(void *context)
 {
     Payload *p = context;
-    if (p->route >= 0 && p->route < HDD_INSTALL_LINUX_PARTITIONS) return installExt2End(p->fs[p->route]);
-    if (p->output >= 0 && !hddInstallRecoveryFault()) { int ret = genClose(p->output); p->output = -1; return ret < 0 ? ret : 0; }
-    return 0;
+    int ret = 0;
+    if (p->route >= 0 && p->route < HDD_INSTALL_LINUX_PARTITIONS) ret = installExt2End(p->fs[p->route]);
+    else if (p->output >= 0 && !hddInstallRecoveryFault()) { ret = genClose(p->output); p->output = -1; if (ret > 0) ret = 0; }
+    p->entry_finished = ret >= 0;
+    /* A progress line in the RAM log, which the fault screen can show.
+     * It is not written to the drive: that drive is what hangs. */
+    if (ret >= 0 && p->entries % EXTRACT_CHECKPOINT_ENTRIES == 0)
+        hddInstallLog("EXTRACT progress %s: %u entries done, last=%.120s",
+                      hddInstallAssetName(p->archive), p->entries, p->current);
+    return ret;
 }
 static int readArchive(void *context, uint32_t offset, void *bytes, unsigned size)
 {
@@ -249,32 +267,71 @@ static int archives(Payload *p)
     for (unsigned a = 0; a < count; a++) p->archive_total += p->in->sizes[assets[a]];
     for (unsigned a = 0; a < count; a++) {
         unsigned i = assets[a];
-        if (snprintf(path, sizeof(path), "%s/%s", p->in->stage, hddInstallAssetName(i)) >= (int)sizeof(path)) return -ENAMETOOLONG;
-        p->archive = i;
-        p->input = genOpen(path, FIO_O_RDONLY); if (p->input < 0) return p->input;
+        const char *name = hddInstallAssetName(i);
+        if (snprintf(path, sizeof(path), "%s/%s", p->in->stage, name) >= (int)sizeof(path)) return -ENAMETOOLONG;
+        p->archive = i; p->current[0] = 0; p->entry_finished = 0;
+        p->input = genOpen(path, FIO_O_RDONLY);
+        if (p->input < 0) {
+            snprintf(p->in->error, sizeof(p->in->error), "Could not open %s (error %d).", name, p->input);
+            return p->input;
+        }
         hddInstallStatus("Installing PSBBN archives", a, count);
         hddInstallLog("EXTRACT %s (%u compressed bytes)", path, (unsigned)p->in->sizes[i]);
         hddInstallLogFlush(p->in);
         ret = installTarGzip(&io, p->in->sizes[i], &sink);
         hddInstallRecoveryObserve(ret);
+        if (ret < 0 && !*p->in->error) {
+            if (!*p->current)
+                snprintf(p->in->error, sizeof(p->in->error), "Reading or checking %s failed (error %d) before its first file.", name, ret);
+            else if (p->entry_finished)
+                snprintf(p->in->error, sizeof(p->in->error),
+                         "Reading or checking %s failed (error %d) after extracting %.130s.", name, ret, p->current);
+            else
+                snprintf(p->in->error, sizeof(p->in->error),
+                         "Extracting %s failed (error %d) while writing %.130s.", name, ret, p->current);
+        }
         hddInstallLog("ARCHIVE completed rc=%d entries=%u last=%s", ret, p->entries, p->current);
         hddInstallLogFlush(p->in);
         { int closed = hddInstallRecoveryFault() ? HDD_INSTALL_ATA_TIMEOUT : genClose(p->input); if (ret >= 0) ret = closed; }
         p->input = -1;
         if (p->output >= 0 && !hddInstallRecoveryFault()) { int closed = genClose(p->output); p->output = -1; if (ret >= 0) ret = closed; }
-        if (ret < 0) break;
+        if (ret < 0) {
+            if (!*p->in->error) snprintf(p->in->error, sizeof(p->in->error), "Could not close %s (error %d).", name, ret);
+            break;
+        }
         p->archive_done += p->in->sizes[i];
     }
     return ret;
+}
+static int verifyRequired(const Payload *p)
+{
+    char osd_path[64];
+    const char *missing = NULL;
+    for (unsigned i = 0; i < REQUIRED_PATHS + REQUIRED_OSD; i++) {
+        if (p->required & (1u << i)) continue;
+        if (i < REQUIRED_PATHS) missing = required_paths[i];
+        else {
+            snprintf(osd_path, sizeof(osd_path), "__system/osd100/%s", hddInstallOsdFiles[i - REQUIRED_PATHS]);
+            missing = osd_path;
+        }
+        break;
+    }
+    if (!missing && (p->in->flags & HDD_INSTALL_PS2LINUX) && p->linux_required != 3)
+        missing = (p->linux_required & 1) ? "PS2Linux.tar.gz bin/sh" : "PS2Linux.tar.gz sbin/init";
+    if (!missing) return 0;
+    snprintf(p->in->error, sizeof(p->in->error), "A required archive entry is missing or invalid (%s).", missing);
+    return -EINVAL;
 }
 int hddInstallPsbbnPayload(void *context, const HddFormatIo *io)
 {
     HddInstall *in = context;
     Payload *p;
     int ret = -EINVAL, mounts = 0;
+    const char *step = "Preparing PSBBN filesystems";
     unsigned char header[1024];
     if (!in || !in->jail || !(in->flags & HDD_INSTALL_PSBBN)) return -EINVAL;
     p = calloc(1, sizeof(*p)); if (!p) return -ENOMEM;
+    in->error[0] = 0;
     p->in = in; p->input = p->output = -1;
     for (unsigned i = 0; i < HDD_INSTALL_LINUX_PARTITIONS; i++) {
         if (!hddInstallPartitionMb(in, i)) continue;
@@ -299,16 +356,19 @@ int hddInstallPsbbnPayload(void *context, const HddFormatIo *io)
         hddInstallLog("MKFS %s rc=%d", linux_names[i], ret);
         if (ret < 0) goto done;
     }
+    step = "Mounting PSBBN partitions";
     for (unsigned i = 0; i < 3; i++) {
         char mount[8], partition[32];
         snprintf(mount, sizeof(mount), "pfs%u:", i); snprintf(partition, sizeof(partition), "hdd0:%s", pfs_names[i]);
         ret = fileXioMount(mount, partition, FIO_MT_RDWR); if (ret < 0) goto done;
         mounts++;
     }
+    step = "Extracting PSBBN archives";
     ret = archives(p); if (ret < 0) goto done;
     /* Every archive is decompressed exactly once. Its CRC, routes, bounds
      * and required boot files must pass before marking clean or enabling boot. */
-    if (p->required != (1u << 13) - 1 || ((in->flags & HDD_INSTALL_PS2LINUX) && p->linux_required != 3)) { ret = -EINVAL; goto done; }
+    ret = verifyRequired(p); if (ret < 0) goto done;
+    step = "Writing the PSBBN game shortcut";
     {
         InstallTarEntry entry = {0}; char shortcut[1024];
         ret = hddInstallGameShortcut(in, shortcut, sizeof(shortcut));
@@ -321,11 +381,14 @@ int hddInstallPsbbnPayload(void *context, const HddFormatIo *io)
         if (ret < 0) goto done;
     }
     /* Tar overlays never supply our generated component-specific settings. */
+    step = "Installing launchers and boot configuration";
     ret = hddInstallWriteConfigs(in); if (ret < 0) goto done;
+    step = "Finalizing PSBBN filesystems";
     for (unsigned i = 0; i < HDD_INSTALL_LINUX_PARTITIONS; i++) if (p->fs[i]) { ret = installExt2Finish(p->fs[i]); if (ret < 0) goto done; }
     ret = io->flush(io->context);
 done:
     hddInstallRecoveryObserve(ret);
+    if (ret >= 0) step = "Unmounting PSBBN partitions";
     while (mounts && !hddInstallRecoveryFault()) {
         char mount[8]; int closed;
         snprintf(mount, sizeof(mount), "pfs%u:", --mounts); closed = fileXioUmount(mount);
@@ -335,7 +398,15 @@ done:
     for (unsigned i = 0; i < HDD_INSTALL_LINUX_PARTITIONS; i++) installExt2Free(p->fs[i]);
     hddInstallLog("PSBBN population finished rc=%d entries=%u last=%s", ret, p->entries, p->current);
     hddInstallLogFlush(in);
-    if (ret < 0) snprintf(in->error, sizeof(in->error), "PSBBN installation failed (error %d): %.160s. Boot MBR was not activated.", ret, p->current);
-    if (ret >= 0) { in->populated = 1; ret = hddInstallResumeSave(in); }
+    if (ret >= 0) {
+        step = "Saving the PSBBN installation checkpoint";
+        in->populated = 1; ret = hddInstallResumeSave(in);
+    }
+    if (ret < 0) {
+        if (!*in->error) snprintf(in->error, sizeof(in->error), "%s failed (error %d).", step, ret);
+        size_t used = strlen(in->error);
+        if (used < sizeof(in->error)) snprintf(in->error + used, sizeof(in->error) - used, " Boot MBR was not activated.");
+        hddInstallLog("ERROR: %s", in->error);
+    }
     free(p); return ret;
 }

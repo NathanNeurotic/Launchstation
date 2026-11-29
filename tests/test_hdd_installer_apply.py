@@ -83,12 +83,13 @@ static int genWrite(int fd,const void*p,unsigned n){if(n>31)n=31;return write(fd
 static int genMkdir(const char*p,int mode){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:mkdir(path,mode)<0?-errno:0;}
 static int genRemove(char*p){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:unlink(path);}
 static int genRmdir(char*p){char path[4096];int r=map(p,path,sizeof(path));return r<0?r:rmdir(path);}
+static unsigned extent_mb=128;
 static int fileXioGetStat(const char*p,iox_stat_t*s){
     char path[4096];struct stat st;
     if(!strncmp(p,"hdd0:",5)){
         snprintf(path,sizeof(path),"%s/%s",work,p+5);
         if(stat(path,&st)<0)return -errno;
-        *s=(iox_stat_t){.mode=0x100,.size=128*2048,.private_5=262144};return 0;
+        *s=(iox_stat_t){.mode=0x100,.size=extent_mb*2048,.private_5=262144};return 0;
     }
     int r=map(p,path,sizeof(path));if(r<0)return r;if(stat(path,&st)<0)return -errno;s->mode=st.st_mode;return 0;
 }
@@ -96,7 +97,7 @@ static int fileXioChStat(const char*p,const iox_stat_t*s,int flags){assert(strst
 static int fileXioMount(const char*m,const char*p,int flags){unsigned i=m[3]-'0';assert(i<4&&!mounted[i]&&flags==FIO_MT_RDWR);mounted[i]=p+5;mounts++;return 0;}
 static int fileXioUmount(const char*m){unsigned i=m[3]-'0';assert(i<4&&mounted[i]);mounted[i]=NULL;mounts--;return 0;}
 static int hddCreatePfsExtent(unsigned mb,const char*name){
-    char path[4096];assert(mb==128&&!strncmp(name,"+LSIN",5));
+    char path[4096];assert((mb==HDD_INSTALL_APP_MB||mb==128)&&!strncmp(name,"+LSIN",5));extent_mb=mb;
     snprintf(path,sizeof(path),"%s/%s",work,name);
     if(mkdir(path,0700)<0)return -errno;
     partitions++;crashpoint();return 0;
@@ -149,6 +150,10 @@ static void testCreate(unsigned cut){
     }
     assert(partitions==1&&formats==(cut==4||cut==5?2:1));
     assert(in.pfs_start[HDD_INSTALL_PFS_GAME]==262144);
+    /* A 128 MiB launcher from an older build is kept only when resuming. */
+    in.resumed=0;assert(launcherPartition(&in,"PP.LAUNCHER",HDD_INSTALL_PFS_GAME)==-EINVAL);
+    in.resumed=1;assert(launcherPartition(&in,"PP.LAUNCHER",HDD_INSTALL_PFS_GAME)==0);
+    in.resumed=0;assert(partitions==1);
     iox_stat_t st;
     assert(!fileXioGetStat("hdd0:PP.LAUNCHER",&st));
     in.pfs_start[HDD_INSTALL_PFS_GAME]=0;
@@ -163,12 +168,12 @@ int main(int argc,char**argv){
     HddInstall in={.apa_sectors=128*1024*2048u};FILE*f;char path[4096],hash[41];unsigned i,size;int ret;
     assert(argc==3||argc==5);snprintf(work,sizeof(work),"%s",argv[1]);
     if(argc==3){testCreate(atoi(argv[2]));return 0;}
-    in.flags=atoi(argv[2]);in.jail=!!(in.flags&4);in.game_launcher=atoi(argv[4]);
+    in.flags=atoi(argv[2]);in.jail=!!(in.flags&20);in.flags&=15;in.game_launcher=atoi(argv[4]);
     in.ready=in.owned=1;strcpy(in.stage,in.jail?"ata0:/PSBBN_DP_TEMP":"pfs2:/PSBBN_DP_TEMP");memset(in.commit,'a',40);
-    if(in.jail)strcpy(in.language.code,"jpn");
+    if(in.flags&4)strcpy(in.language.code,"jpn");
     snprintf(path,sizeof(path),"%s/manifest",work);f=fopen(path,"r");assert(f);
     while(fscanf(f,"%u %u %40s",&i,&size,hash)==3){assert(i<HDD_INSTALL_ASSETS);in.sizes[i]=size;strcpy(in.hashes[i],hash);}fclose(f);
-    if(in.jail){
+    if(in.flags&4){
         in.launcher_files=calloc(HDD_INSTALL_LAUNCHER_FILES,sizeof(*in.launcher_files));assert(in.launcher_files);
         snprintf(path,sizeof(path),"%s/launcher-manifest",work);f=fopen(path,"r");assert(f);
         char remote[192];
@@ -189,8 +194,8 @@ int main(int argc,char**argv){
         assert(hddInstallWriteConfigs(&in)==0);assert(!fileXioUmount("pfs1:")&&!fileXioUmount("pfs0:"));
     }
     assert(attrcalls==(!in.jail&&(in.flags&2)?3:0));
-    assert(partitions==(in.jail?3:0)&&injected==partitions&&psbbn_parts==(unsigned)in.jail);
-    if(in.jail){
+    assert(partitions==(in.jail?(in.flags&4?3:2):0)&&injected==partitions&&psbbn_parts==!!(in.flags&4));
+    if(in.flags&4){
         assert(in.pfs_start[HDD_INSTALL_PFS_GAME]==262144);
         in.pfs_start[HDD_INSTALL_PFS_GAME]=524288;
         assert(hddInstallPfsPartition(&in,128,"PP.LAUNCHER",HDD_INSTALL_PFS_GAME)==-EEXIST);
@@ -200,7 +205,7 @@ int main(int argc,char**argv){
     }
     if(in.flags&2){snprintf(path,sizeof(path),"%s/%s/APPS/APP_WLE-R3Z/WLE-R3Z.ELF",work,in.jail?"ata":"__common");assert(!access(path,F_OK));}
     if(in.flags&1){snprintf(path,sizeof(path),"%s/__system/osdmenu/hosdmenu.elf",work);assert(!access(path,F_OK));}
-    if(!in.jail&&(in.flags&1)){snprintf(path,sizeof(path),"%s/__sysconf/osdmenu/OSDMBR.CNF",work);assert(!access(path,F_OK));}
+    if(!(in.flags&4)&&(in.flags&1)){snprintf(path,sizeof(path),"%s/__sysconf/osdmenu/OSDMBR.CNF",work);assert(!access(path,F_OK));}
     hddInstallRelease(&in);return 0;
 }
 '''
@@ -245,11 +250,11 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-apply-') as directory:
         ('scripts/assets/OPL/LNG/lang_French.lng', b'French translation'),
         ('scripts/licenses/OPL', b'OPL license'), ('scripts/licenses/nhddl', b'NHDDL license'), ('scripts/licenses/neutrino', b'Neutrino license'),
     ]
-    for flags, failure, launcher in ((1,'ok',0),(2,'ok',0),(3,'ok',0),(7,'ok',0),(7,'ok',1),(7,'ok',2),(15,'ok',2),(7,'ok',3),
+    for flags, failure, launcher in ((1,'ok',0),(2,'ok',0),(3,'ok',0),(7,'ok',0),(7,'ok',1),(7,'ok',2),(15,'ok',2),(7,'ok',3),(19,'ok',0),
                                     (15,'ok',0),(15,'ok',1),(3,'bad-hash',0),(3,'size',0),(3,'attr',0),(7,'launcher-size',0)):
         work = d / (str(flags) + failure + str(launcher)); work.mkdir()
         for part in ('stage','ata','__system','__sysconf','__common'): (work / part).mkdir()
-        stage = work / ('ata' if flags & 4 else '__common') / 'PSBBN_DP_TEMP'; stage.mkdir()
+        stage = work / ('ata' if flags & 20 else '__common') / 'PSBBN_DP_TEMP'; stage.mkdir()
         if flags & 12: (work / '__system/p2lboot').mkdir()
         if flags & 4: (work / '__system/p2lboot/vmlinux').write_bytes(b'older archive kernel')
         (stage / 'owner.bin').write_bytes(bytes(20))
@@ -288,6 +293,11 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-apply-') as directory:
             assert (work / '__system/p2lboot/ps2-linux-ntsc').read_bytes() == b'new NTSC kernel'
             assert (work / '__system/p2lboot/ps2-linux-vga').read_bytes() == b'new VGA kernel'
             assert b'boot_circle = $PSBBN' in (work / '__sysconf/osdmenu/OSDMBR.CNF').read_bytes()
+        if flags == 19:  # APA-Jail without PSBBN: HOSDMenu boots and lists the exFAT apps
+            config = (work / '__sysconf/osdmenu/OSDMBR.CNF').read_bytes()
+            assert b'boot_auto = $HOSDSYS' in config and b'$PSBBN' not in config
+            assert b'ata0:/APPS/' in (work / '__sysconf/osdmenu/OSDMENU.CNF').read_bytes()
+            assert (work / 'ata/APPS/SYS_R3CONFIGURATOR').is_dir() and not (work / 'PP.LAUNCHER').exists()
         if flags & 4 and failure == 'ok':
             assert (work / '__system/p2lboot/vmlinux').read_bytes() == b'new Japanese kernel'
             assert (work / 'PP.APP_WLE-R3Z/res/info.sys').exists()

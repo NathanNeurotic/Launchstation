@@ -88,8 +88,8 @@ a = source.index('static const char *const linux_names')
 code += source[a:source.index('static uint32_t le32(', a)] + function('static uint32_t le32(')
 a = source.index('typedef struct {\n    HddInstall *in;')
 code += source[a:source.index('} Payload;', a) + len('} Payload;')]
-for sig in ('static int routePath(', 'static int mkdirParents(', 'static int begin(', 'static int data(',
-            'static int end(', 'static int readArchive(', 'static int archives(', 'int hddInstallPsbbnPayload('):
+for sig in ('static int routePath(', 'static int ensureDirectory(', 'static int mkdirParents(', 'static int begin(', 'static int data(',
+            'static int end(', 'static int readArchive(', 'static int archives(', 'static int verifyRequired(', 'int hddInstallPsbbnPayload('):
     code += function(sig)
 code += r'''
 static void put32(unsigned char *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=n>>(8*i);}
@@ -113,6 +113,11 @@ int main(int argc,char **argv){
  int ret=hddInstallPsbbnPayload(&settings,&io);
  if(scenario==0||scenario==5){assert(!ret&&finished==created&&config_writes==1&&archive_opens==(linux?3u:2u));}
  else{assert(ret<0&&!finished&&!config_writes&&strstr(settings.error,"Boot MBR was not activated"));}
+ /* Each failure names what broke, not just the last tar entry. */
+ if(scenario==1)assert(strstr(settings.error,"required archive entry is missing")&&strstr(settings.error,"__system/osd100/TEXIMAGE"));
+ if(scenario==2)assert(strstr(settings.error,"Reading or checking language.tar.gz failed"));
+ if(scenario==3||scenario==4)assert(strstr(settings.error,"system.tar.gz"));
+ if(scenario==6)assert(strstr(settings.error,"PS2Linux.tar.gz bin/sh"));
  assert(mounted==3&&unmounted==mounted&&entries>0);
  puts("PASS: single-pass extraction checks CRCs, required boot files, protected paths and capacity before clean/boot commit");
 }

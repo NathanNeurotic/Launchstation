@@ -798,9 +798,11 @@ int hddInstallCleanup(HddInstall *in)
 static int makeDirectory(const char *path, int visible)
 {
     iox_stat_t stat;
+    /* After an ATA timeout, touch nothing; recovery owns the disk. */
+    if (hddInstallRecoveryFault()) return HDD_INSTALL_ATA_TIMEOUT;
     int ret = genMkdir(path, 0777);
     if (ret < 0) {
-        if (fileXioGetStat(path, &stat) < 0 || !FIO_S_ISDIR(stat.mode)) return ret;
+        if (hddInstallRecoveryFault() || fileXioGetStat(path, &stat) < 0 || !FIO_S_ISDIR(stat.mode)) return ret;
     }
     if (!visible) return 0;
     memset(&stat, 0, sizeof(stat)); stat.attr = HDD_INSTALL_BROWSER_ATTR;
@@ -913,6 +915,31 @@ int hddInstallPfsPartition(HddInstall *in, unsigned mb, const char *name, unsign
     ret = fileXioRename(private_path, path);
     return ret < 0 ? ret : (int)mb;
 }
+/* Builds before 8 MiB launchers made 128 MiB ones. Resuming such an install
+ * keeps its existing extent; only an existing extent can match 128 here. */
+static int launcherPartition(HddInstall *in, const char *name, unsigned slot)
+{
+    char path[64], pending[32];
+    iox_stat_t st;
+    int ret = hddInstallPfsPartition(in, HDD_INSTALL_APP_MB, name, slot);
+    if (ret == -EINVAL && (in->resumed || in->recovery_attempts)) {
+        /* Retry only for a 128 MiB extent that is really there. */
+        snprintf(path, sizeof(path), "hdd0:%s", name);
+        if (fileXioGetStat(path, &st) < 0) {
+            hddInstallPendingPfsName(in, slot, pending);
+            snprintf(path, sizeof(path), "hdd0:%s", pending);
+            if (fileXioGetStat(path, &st) < 0) return ret;
+        }
+        if (st.size != 128u * 2048u) return ret;
+        ret = hddInstallPfsPartition(in, 128, name, slot);
+        if (ret == 128) {
+            hddInstallLog("Keeping 128 MiB %s from an earlier installer build", name);
+            return 0;
+        }
+        return ret < 0 ? ret : -ENOSPC;
+    }
+    return ret == (int)HDD_INSTALL_APP_MB ? 0 : ret < 0 ? ret : -ENOSPC;
+}
 static int installApps(HddInstall *in)
 {
     const char *base = in->jail ? "ata0:/APPS" : "pfs2:/APPS";
@@ -933,10 +960,10 @@ static int installApps(HddInstall *in)
             char elf[MAX_PATH];
             const SaveArchiveEntry *icon = NULL;
             for (unsigned i = 0; i < save.count; i++) if (!strcmp(save.files[i].name, "list.icn")) icon = &save.files[i];
-            hddInstallLog("Create app launcher: %s (128 MiB)", app_partitions[index]);
+            hddInstallLog("Create app launcher: %s (%u MiB)", app_partitions[index], HDD_INSTALL_APP_MB);
             hddInstallLogFlush(in);
-            ret = hddInstallPfsPartition(in, 128, app_partitions[index], HDD_INSTALL_PFS_APP + index);
-            if (ret != 128) ret = ret < 0 ? ret : -ENOSPC;
+            ret = launcherPartition(in, app_partitions[index], HDD_INSTALL_PFS_APP + index);
+            if (ret < 0) {}
             else if (!icon || pathJoin(elf, sizeof(elf), folder, app_boot[index]) < 0) ret = -EINVAL;
             else ret = InjectHddAppLauncher(app_partitions[index], elf, app_names[index], icon->data, icon->size);
             if (ret >= 0 && (in->flags & HDD_INSTALL_PSBBN)) {
@@ -1062,9 +1089,8 @@ static int installGamePartition(HddInstall *in)
         ret = fd < 0 ? fd : closeResult(fd, readAll(fd, icon, in->launcher_files[index].size));
     }
     if (ret >= 0) {
-        hddInstallLog("Creating PP.LAUNCHER (128 MiB): %s", title);
-        ret = hddInstallPfsPartition(in, 128, "PP.LAUNCHER", HDD_INSTALL_PFS_GAME);
-        ret = ret == 128 ? 0 : ret < 0 ? ret : -ENOSPC;
+        hddInstallLog("Creating PP.LAUNCHER (%u MiB): %s", HDD_INSTALL_APP_MB, title);
+        ret = launcherPartition(in, "PP.LAUNCHER", HDD_INSTALL_PFS_GAME);
     }
     snprintf(elf, sizeof(elf), "hdd0:__system:pfs:/launcher/%s", hddInstallGameElf(in->game_launcher));
     if (ret >= 0) ret = InjectHddAppLauncherWithArg("PP.LAUNCHER", elf, title, icon, in->launcher_files[index].size,
@@ -1118,7 +1144,8 @@ int hddInstallApply(HddInstall *in)
     static const char *const partitions[] = {"hdd0:__system", "hdd0:__sysconf", "hdd0:__common"};
     static const char *const pfs[] = {"pfs0:", "pfs1:", "pfs2:"};
     hddInstallPhase(HDD_INSTALL_PHASE_INSTALL);
-    if (!in->ready || !in->flags || (in->jail ? (in->flags & ~HDD_INSTALL_PS2LINUX) != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS | HDD_INSTALL_PSBBN) :
+    if (!in->ready || !in->flags || (in->jail ? in->flags != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS) &&
+        (in->flags & ~HDD_INSTALL_PS2LINUX) != (HDD_INSTALL_HOSD | HDD_INSTALL_APPS | HDD_INSTALL_PSBBN) :
         !!(in->flags & ~(HDD_INSTALL_HOSD | HDD_INSTALL_APPS)))) goto failed;
     ret = hddInstallMountStage(in);
     if (ret < 0) goto failed;
