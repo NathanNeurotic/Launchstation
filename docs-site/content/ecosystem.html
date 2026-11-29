@@ -1,4 +1,556 @@
-<h1>SD2Cloud &amp; ORBIT Comparison</h1>
+<h1>Launchstation fork-gap register</h1>
+<p><strong>FACT — Launchstation source pin:</strong> <code>0efb38316d0f5cadea5199590734f0a6cb00e16c</code> (2026-11-29). <strong>FACT — NOT PS2 tested</strong> at this pin.</p>
+<p><strong>FACT — Scope:</strong> SD2Cloud, NULD and selected Apollo and R3Z feature rows. The historical matrices below retain their dates and describe the earlier evidence. Their remaining rows need their own current source review.</p>
+<h2>Status counts</h2>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Rows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PRESENT</td>
+<td>22</td>
+</tr>
+<tr>
+<td>PARTIAL</td>
+<td>7</td>
+</tr>
+<tr>
+<td>MISSING</td>
+<td>0</td>
+</tr>
+<tr>
+<td>REGRESSED</td>
+<td>0</td>
+</tr>
+<tr>
+<td>INTENTIONAL DIFFERENCE</td>
+<td>3</td>
+</tr>
+<tr>
+<td>BLOCKED</td>
+<td>0</td>
+</tr>
+<tr>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>6</td>
+</tr>
+</tbody>
+</table>
+<h2>Active differences and unresolved records</h2>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Our evidence (file:line@sha)</th>
+<th>Upstream evidence</th>
+<th>Impact</th>
+<th>Owner repo</th>
+<th>Effort/risk</th>
+<th>Validation needed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>INFERENCE — <a id="gap-SD7"></a><strong>SD7</strong> — Card save list and aggregate browsing</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2127"><code>src/dash_card_tool.c:2127@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/saves.c#L1"><code>src/app/saves.c:1@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — image save management; model preview is a separate check</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare individual and aggregate icon behavior.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-SD10"></a><strong>SD10</strong> — Memory-card image and VMC coverage across storage backends</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L120"><code>src/dash_card_tool.c:120@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/core/cards.c#L3"><code>src/core/cards.c:3@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — transport/format matrix</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Exercise read-only and writable image formats on USB, HDD and MX4SIO.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-SD11"></a><strong>SD11</strong> — Backups from regular cards independent of MMCE</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_image.c#L212"><code>src/dash_card_image.c:212@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/backup.c#L229"><code>src/app/backup.c:229@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — physical-card reads</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Check exact cloud synchronization from regular devices.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-SD12"></a><strong>SD12</strong> — Dedicated MemCard PRO2 behavior</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2055"><code>src/dash_card_tool.c:2055@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — opening an image does not establish adapter switching</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Test image write behavior and physical switch semantics.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-SD13"></a><strong>SD13</strong> — Stable/beta channel selection</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/core/update.c#L206"><code>src/core/update.c:206@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — update selection</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare channel, integrity and rollback behavior.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-SD14"></a><strong>SD14</strong> — Independent localization tables</td>
+<td>INTENTIONAL DIFFERENCE</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — localized interface coverage varies by language</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare translated task flows, including overflow.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-NL2"></a><strong>NL2</strong> — Console-side HTTPS cover acquisition</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — artwork convenience</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Track NULD's network cover path and compare Launchstation's artwork sources.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-NL3"></a><strong>NL3</strong> — Newest-save 3D preview on the game details screen</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2700"><code>src/dash_card_tool.c:2700@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/launcher.c#L276"><code>launcher.c:276@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — save visibility</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare newest-save selection and rotating model rendering on game details.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-NL4"></a><strong>NL4</strong> — Storage and network launch sources</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/neutrino_iso.c#L379"><code>src/neutrino_iso.c:379@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/launcher.c#L183"><code>launcher.c:183@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — per-source launch and handoff</td>
+<td>Launchstation</td>
+<td>INFERENCE — large / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Check both applications' complete discovered device and runtime support.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-NL5"></a><strong>NL5</strong> — Per-game VMC created at first play</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/launcher.c#L191"><code>launcher.c:191@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — save isolation</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Follow the Launchstation VMC config through the selected core.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-NL6"></a><strong>NL6</strong> — Per-game runtime configuration</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/neutrino_iso.c#L379"><code>src/neutrino_iso.c:379@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/launcher.c#L183"><code>launcher.c:183@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — video and compatibility options</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare what survives the runtime handoff for each backend.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-NL7"></a><strong>NL7</strong> — In-game pause and reset</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — runtime-owned behavior</td>
+<td>Launchstation</td>
+<td>INFERENCE — large / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Trace paired runtime and reset semantics, including DEV9.</td>
+</tr>
+<tr>
+<td>UNKNOWN — <a id="gap-NL8"></a><strong>NL8</strong> — Console-side RetroAchievements handoff</td>
+<td>UNKNOWN/UNVERIFIED</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/neutrino_iso.c#L379"><code>src/neutrino_iso.c:379@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/achievements.c#L229"><code>achievements.c:229@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — in-game tracking</td>
+<td>Launchstation</td>
+<td>INFERENCE — large / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Check exact Neutrino edition, config flags and host support.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-NL9"></a><strong>NL9</strong> — Jellyfin companion</td>
+<td>INTENTIONAL DIFFERENCE</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — separate application</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Check the external app launch boundary.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-NL10"></a><strong>NL10</strong> — Folder-installed theme palettes and backgrounds</td>
+<td>INTENTIONAL DIFFERENCE</td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/themes.c#L877"><code>themes.c:877@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — presentation and NULD theme-file format</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare theme authoring formats only if the project chooses to share them.</td>
+</tr>
+<tr>
+<td>INFERENCE — <a id="gap-RZ2"></a><strong>RZ2</strong> — R3Z3N installer fixes and PSBBN payload</td>
+<td>PARTIAL</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/hdd_install_psbbn.c#L325"><code>src/hdd_install_psbbn.c:325@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a></td>
+<td>UNKNOWN — no equivalent implementation established.</td>
+<td>INFERENCE — partition safety and recovery</td>
+<td>Launchstation</td>
+<td>INFERENCE — large / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Pin the actual R3Z3N source separately from the earlier R3Z reference.</td>
+</tr>
+</tbody>
+</table>
+<h2>Closed gaps</h2>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Our evidence (file:line@sha)</th>
+<th>Upstream evidence</th>
+<th>Impact</th>
+<th>Owner repo</th>
+<th>Effort/risk</th>
+<th>Validation needed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FACT — <a id="gap-SD1"></a><strong>SD1</strong> — Google Drive device authorization</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/cloud_google.c#L596"><code>src/cloud_google.c:596@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/core/google.c#L420"><code>src/core/google.c:420@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — console cloud login</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Exercise account approval, expiration and terminal network failure.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD2"></a><strong>SD2</strong> — Changed-card cloud backup with IGR trigger</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/mmce_backup.c#L886"><code>src/mmce_backup.c:886@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/backup.c#L270"><code>src/app/backup.c:270@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — save protection</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Exercise actual IGR and lost connectivity.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD3"></a><strong>SD3</strong> — Versioned local backup and separate cloud recovery</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_tools.c#L1323"><code>src/dash_tools.c:1323@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/cloud.c#L386"><code>src/app/cloud.c:386@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — save protection</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare prior versions after interrupted recovery.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD4"></a><strong>SD4</strong> — MCD and PCSX2 image formats</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2054"><code>src/dash_card_tool.c:2054@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/226">#226</a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/core/cards.c#L3"><code>src/core/cards.c:3@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — card interoperability</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Check ECC and no-ECC cases and write permissions per format.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD5"></a><strong>SD5</strong> — Cloud history browser</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_tools.c#L1437"><code>src/dash_tools.c:1437@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/cloud.c#L439"><code>src/app/cloud.c:439@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — backup discovery</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Page a real Drive library and verify downloaded copies.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD6"></a><strong>SD6</strong> — Per-save versions</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/cloud_google.c#L1381"><code>src/cloud_google.c:1381@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/232">#232</a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/backup.c#L229"><code>src/app/backup.c:229@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — save-level recovery</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare changed saves and pruning across IGR cycles.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD8"></a><strong>SD8</strong> — Copy, move and delete selected card saves</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2403"><code>src/dash_card_tool.c:2403@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/232">#232</a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/app/saves.c#L395"><code>src/app/saves.c:395@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — card edits</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Verify matched, full-card and interrupted multi-card cases.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD9"></a><strong>SD9</strong> — Folder-based off-card save library</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L2748"><code>src/dash_card_tool.c:2748@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/232">#232</a></td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/core/library.c#L3"><code>src/core/library.c:3@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — save organization</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Test nested folders and selected restore.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-SD15"></a><strong>SD15</strong> — Install an IGR backup helper to the memory card</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/mmce_igr.c#L487"><code>src/mmce_igr.c:487@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/oMrRexD/sd2cloud/blob/8fe377aa43b4852a67a195fec6aab4573e0999db/src/platform/helper.c#L661"><code>src/platform/helper.c:661@8fe377aa43b4852a67a195fec6aab4573e0999db</code></a></td>
+<td>INFERENCE — automated save protection</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Install from the dashboard and return from a real game.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-NL1"></a><strong>NL1</strong> — Grid, list and carousel presentations</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_settings.c#L981"><code>src/dash_settings.c:981@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/danielnuld/ps2-launcher/blob/988f39a90c49e560126443ab938bf8056d9e261d/launcher.c#L123"><code>launcher.c:123@988f39a90c49e560126443ab938bf8056d9e261d</code></a></td>
+<td>INFERENCE — game navigation</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare views and PS1/PS2/app filters.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP1"></a><strong>AP1</strong> — Physical card image dump and restore</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_image.c#L474"><code>src/dash_card_image.c:474@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/mc_image.c#L25"><code>source/mc_image.c:25@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — card recovery</td>
+<td>Launchstation</td>
+<td>INFERENCE — large / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Use disposable PS1 and PS2 cards; validate port and write-readback.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP2"></a><strong>AP2</strong> — Copy-protection editor</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L538"><code>src/dash_card_tool.c:538@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/import_ps2.c#L1375"><code>source/import_ps2.c:1375@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — save attributes</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Check icon and file flags after power cycle.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP3"></a><strong>AP3</strong> — Save-file hex editing</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/dash_card_tool.c#L571"><code>src/dash_card_tool.c:571@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/menu_main.c#L828"><code>source/menu_main.c:828@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — save editing</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Check edits, cancellation and read-back.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP4"></a><strong>AP4</strong> — Debug log</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/debug_log.c#L27"><code>src/debug_log.c:27@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/import_ps2.c#L1413"><code>source/import_ps2.c:1413@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — diagnostics</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Verify log placement and no storage writes outside the selected setting.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ1"></a><strong>RZ1</strong> — Neutrino ISO Game ID and MMCE card selection</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/neutrino_gameid.c#L227"><code>src/neutrino_gameid.c:227@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/neutrino_gameid.c#L232"><code>src/neutrino_gameid.c:232@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — card selection and disc identity</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Verify Neutrino and each adapter with a cold launch.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP5"></a><strong>AP5</strong> — BIOS Japanese font fallback</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/krom_font.c#L52"><code>src/krom_font.c:52@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/sjis.c#L317"><code>source/sjis.c:317@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — Japanese save-title rendering</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Compare BIOS font availability and glyph ordering on target consoles.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-AP6"></a><strong>AP6</strong> — Whole-file MAX save CRC check</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/save_archive.c#L276"><code>src/save_archive.c:276@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/pull/443">#443</a></td>
+<td>FACT — <a href="https://github.com/bucanero/apollo-ps2/blob/57754ad881c299ab03325f67ba820258248ae726/source/import_ps2.c#L97"><code>source/import_ps2.c:97@57754ad881c299ab03325f67ba820258248ae726</code></a></td>
+<td>INFERENCE — reject damaged save archives</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Try matching good, corrupted and interrupted .max inputs.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ3"></a><strong>RZ3</strong> — Compile Neutrino per-game options into launch arguments</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/gui_neutrino.c#L67"><code>src/gui_neutrino.c:67@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/gui_neutrino.c#L46"><code>src/gui_neutrino.c:46@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — preserve selection through the handoff</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Verify each implemented mode and exact combinations on console.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ4"></a><strong>RZ4</strong> — POPStarter VCD launch route</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/popstarter.c#L41"><code>src/popstarter.c:41@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/popstarter.c#L41"><code>src/popstarter.c:41@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — PS1 title execution</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / high</td>
+<td>FACT — NOT PS2 tested at the current pin. Exercise USB, APA and other explicitly supported backend combinations.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ5"></a><strong>RZ5</strong> — POPStarter VCD Game ID derivation</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/popstarter_gameid.c#L212"><code>src/popstarter_gameid.c:212@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/popstarter_gameid.c#L160"><code>src/popstarter_gameid.c:160@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — disc identity for RetroGem and profiles</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Check BOOT file, generic ID and filename fallback against representative VCDs.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ6"></a><strong>RZ6</strong> — Classic save titles from icon.sys</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/filer_copy.c#L578"><code>src/filer_copy.c:578@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/filer_copy.c#L237"><code>src/filer_copy.c:237@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — display names distinct from file identity</td>
+<td>Launchstation</td>
+<td>INFERENCE — small / low</td>
+<td>FACT — NOT PS2 tested at the current pin. Check split title lines, Shift-JIS and malformed icon.sys.</td>
+</tr>
+<tr>
+<td>FACT — <a id="gap-RZ7"></a><strong>RZ7</strong> — Persist all mapped R3Z configuration key families</td>
+<td>PRESENT</td>
+<td>FACT — <a href="https://github.com/NathanNeurotic/Launchstation/blob/0efb38316d0f5cadea5199590734f0a6cb00e16c/src/config.c#L605"><code>src/config.c:605@0efb38316d0f5cadea5199590734f0a6cb00e16c</code></a><br>UNKNOWN — closing PR has not been established.</td>
+<td>FACT — <a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/blob/06b06d000072d358c93d98104d64d2f081e47ba7/src/config.c#L524"><code>src/config.c:524@06b06d000072d358c93d98104d64d2f081e47ba7</code></a></td>
+<td>INFERENCE — 61 historical key families are covered by the local config inventory and route check; live consumers remain feature-specific</td>
+<td>Launchstation</td>
+<td>INFERENCE — medium / medium</td>
+<td>FACT — NOT PS2 tested at the current pin. Round-trip existing CNF files and exercise the appropriate editor and consumer on hardware.</td>
+</tr>
+</tbody>
+</table>
+<h2>Source pins used for the comparisons above</h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Pin or snapshot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/oMrRexD/sd2cloud/tree/8fe377aa43b4852a67a195fec6aab4573e0999db">oMrRexD/sd2cloud</a></td>
+<td><code>8fe377aa43b4852a67a195fec6aab4573e0999db</code></td>
+</tr>
+<tr>
+<td><a href="https://github.com/danielnuld/ps2-launcher/tree/988f39a90c49e560126443ab938bf8056d9e261d">danielnuld/ps2-launcher</a></td>
+<td><code>988f39a90c49e560126443ab938bf8056d9e261d</code></td>
+</tr>
+<tr>
+<td><a href="https://github.com/saildot4k/wLaunchELF%5FR3Z/tree/06b06d000072d358c93d98104d64d2f081e47ba7">R3Z fork by saildot4k</a></td>
+<td><code>06b06d000072d358c93d98104d64d2f081e47ba7</code></td>
+</tr>
+<tr>
+<td><a href="https://github.com/bucanero/apollo-ps2/tree/57754ad881c299ab03325f67ba820258248ae726">bucanero/apollo-ps2</a></td>
+<td><code>57754ad881c299ab03325f67ba820258248ae726</code></td>
+</tr>
+</tbody>
+</table>
+<h2>Earlier documents and publishing surfaces</h2>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Record</th>
+<th>Previous updating commit</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>master</td>
+<td><code>docs/ECOSYSTEM-COMPARISON.md</code></td>
+<td><code>901ac4c82bb364574fa36db7572d485aa5a5bf0a</code></td>
+<td>2026-11-01T19:14:29-08:00</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/R3Z-10-PARITY-AUDIT.md</code></td>
+<td><code>6e68f037ac7ebcaf66f6de491fa4712c6970cd7c</code></td>
+<td>2026-11-10T04:50:50-08:00</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/R3Z-11-GAME-ID-AUDIT.md</code></td>
+<td><code>bbf968cb9c46efb46ac9b014c19b5b5e6bf64bdb</code></td>
+<td>2026-10-26T17:48:48Z</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/R3Z-CONFIG-PARITY.md</code></td>
+<td><code>512b0c3288a147d0ef2f3e53c50157e0cc4db82a</code></td>
+<td>2026-11-16T16:35:22-08:00</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/R3Z-REQUEST-VALIDATION.md</code></td>
+<td><code>bbf968cb9c46efb46ac9b014c19b5b5e6bf64bdb</code></td>
+<td>2026-10-26T17:48:48Z</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/plans/2026-10-26-sd2cloud-parity-plan.md</code></td>
+<td><code>f2035f07d5d029ddca6fa00790afc31c7ea95bcd</code></td>
+<td>2026-10-28T06:26:18Z</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs/plans/wlaunchelf-r3z-oct17-parity.md</code></td>
+<td><code>bbf968cb9c46efb46ac9b014c19b5b5e6bf64bdb</code></td>
+<td>2026-10-26T17:48:48Z</td>
+</tr>
+<tr>
+<td>master</td>
+<td><code>docs-site/content/ecosystem.html</code></td>
+<td><code>901ac4c82bb364574fa36db7572d485aa5a5bf0a</code></td>
+<td>2026-11-01T19:14:29-08:00</td>
+</tr>
+<tr>
+<td>native wiki (generated)</td>
+<td><code>ecosystem.md</code></td>
+<td><code>b1c7466dde4f1b719833dc1c367945ecb1bff05b</code></td>
+<td>2026-11-02T03:15:17Z</td>
+</tr>
+</tbody>
+</table>
+<h2>Historical SD2Cloud and ORBIT comparison (out of date)</h2>
+<!-- Original comparison follows. -->
+<h3>SD2Cloud &amp; ORBIT Comparison</h3>
 <p class="lead">What two related community PS2 projects do, how Launchstation compares today, and which gaps remain open.</p>
 <p>Two community PS2 homebrew projects overlap with parts of Launchstation. This page records what each one does, how that compares to Launchstation today, and where the gaps are. It is a documentation and planning aid, not a claim of parity.</p>
 <ul><li>Upstream facts come from each project's public README as read on <b>2026-10-26</b>. Both projects change quickly; recheck before relying on a row.</li><li>"Launchstation" entries come from this repository's own documentation. Where this page says <b>not audited</b>, nobody has compared that feature against the code or tested it on a console.</li><li><b>No source code from either project is incorporated.</b> Both are GPL-3.0; this repository has no single root licence (see <a href="credits.html">THIRD_PARTY_CREDITS.md</a>), so copying their code would need a licence decision first. Launchstation's Google Drive client is original (<a href="cloud.html">NATIVE_CLOUD.md</a>).</li></ul>

@@ -1,5 +1,8 @@
 # SD2Cloud parity plan (issue #108): verified foundations
 
+> **Historical evidence.** See the [current fork-gap register](../ECOSYSTEM-COMPARISON.md) for the 2026-11-29 source comparison.
+
+
 > **Update 2026-10-28:** [#226](https://github.com/NathanNeurotic/Launchstation/pull/226) (merged) implemented the
 > card image parser and writer, **Card contents...** (list, copy, move, delete, `.psu` in/out, copy to a new size),
 > verified safety copies, the active-card check and guarded card switching (`SET_CARD`/`SET_CHANNEL`), the IGR
