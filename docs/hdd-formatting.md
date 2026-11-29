@@ -164,8 +164,10 @@ Progress counts bytes accepted by storage, including the final buffered flush.
 
 - **Pure APA:** format only, install WLE-R3Z/R3CONFIGURATOR, install OSDMenu MBR
   and HOSDMenu, or install both. Apps share `__common/APPS`, with the HDD-OSD
-  visibility attribute `0xc4a7` on APPS and each application folder. No separate
-  app partitions or PSBBN/Linux partitions are created.
+  visibility attribute `0xc4a7` on APPS and each application folder. Each app
+  also gets an **8 MiB PFS launcher partition** with PATINFO and its HDD icon,
+  pointing at its lasting `hdd0:__common:pfs:/APPS/...` path. No PSBBN/Linux
+  partitions are created.
 - **APA Jail:** format only; install OSDMenu MBR, HOSDMenu, WLE-R3Z and
   R3CONFIGURATOR without PSBBN; or install English PSBBN DP, OSDMenu MBR,
   HOSDMenu, WLE-R3Z, R3CONFIGURATOR, OPL, and NHDDL with Neutrino. Apps live on exFAT under `ata0:/APPS`.

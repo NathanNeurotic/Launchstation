@@ -65,7 +65,7 @@ static int valid(const HddInstall *in, const HddFormatPlan *p)
         in->ready > 1 || in->applied > 1 || in->populated > 1 || in->committed > 1 ||
         (in->downloaded_assets >> HDD_INSTALL_ASSETS) || in->launcher_count > HDD_INSTALL_LAUNCHER_FILES ||
         in->downloaded_launchers > in->launcher_count || (in->launcher_count && !in->launcher_files) ||
-        (in->pfs_intent >> HDD_INSTALL_PFS_COUNT) || (in->pfs_intent && !in->jail) ||
+        (in->pfs_intent >> HDD_INSTALL_PFS_COUNT) ||
         (in->populated && !in->applied) || (in->committed && !in->applied) ||
         ((in->applied || in->ready) && !in->manifest_ready)) return 0;
     if (!text(in->commit, sizeof(in->commit), "0123456789abcdefABCDEF", !in->manifest_ready) ||

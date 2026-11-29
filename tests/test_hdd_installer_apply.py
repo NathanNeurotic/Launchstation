@@ -113,7 +113,8 @@ static int fileXioRename(const char*from,const char*to){
     if(rename(a,b)<0)return -errno;
     crashpoint();return 0;
 }
-static int InjectHddAppLauncher(const char*p,const char*elf,const char*title,const void*icon,unsigned size){assert(p&&title&&icon&&size&&strstr(elf,"ata0:/APPS/")&&partitions==injected+1);injected++;return 0;}
+static int InjectHddAppLauncher(const char*p,const char*elf,const char*title,const void*icon,unsigned size){assert(p&&title&&icon&&size&&(strstr(elf,"ata0:/APPS/")||!strncmp(elf,"hdd0:__common:pfs:/APPS/",24))&&partitions==injected+1);
+    assert(strstr(elf,"/APPS/APP_WLE-R3Z/WLE-R3Z.ELF")||strstr(elf,"/APPS/SYS_R3CONFIGURATOR/"));injected++;return 0;}
 static int InjectHddAppLauncherWithArg(const char*p,const char*elf,const char*title,const void*icon,unsigned size,const char*arg){
     assert(!strcmp(p,"PP.LAUNCHER")&&title&&icon&&size&&partitions==injected+1);
     assert(strstr(elf,"hdd0:__system:pfs:/launcher/"));
@@ -194,7 +195,7 @@ int main(int argc,char**argv){
         assert(hddInstallWriteConfigs(&in)==0);assert(!fileXioUmount("pfs1:")&&!fileXioUmount("pfs0:"));
     }
     assert(attrcalls==(!in.jail&&(in.flags&2)?3:0));
-    assert(partitions==(in.jail?(in.flags&4?3:2):0)&&injected==partitions&&psbbn_parts==!!(in.flags&4));
+    assert(partitions==(in.flags&4?3:in.flags&2?2:0)&&injected==partitions&&psbbn_parts==!!(in.flags&4));
     if(in.flags&4){
         assert(in.pfs_start[HDD_INSTALL_PFS_GAME]==262144);
         in.pfs_start[HDD_INSTALL_PFS_GAME]=524288;
