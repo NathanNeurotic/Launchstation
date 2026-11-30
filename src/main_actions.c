@@ -578,12 +578,14 @@ Recurse_for_ESR:  //Recurse here for PS2Disc command with ESR disc
 		int fd, argc;
 
 		/* Tools "OSDSYS (skip card update)": the console's own OSDSYS menu.
-		   ROMs before v5 ignore SkipMc and still run the card update. */
+		   ROMs before v5 ignore SkipMc and still run the card update.
+		   Tools "Restart console" (2): OSDSYS with no arguments, as the
+		   console starts it at power-on, so it runs the card update itself. */
 		if (SkipCardUpdate) {
 			char *skip_args[1] = {"SkipMc"};
 
 			CleanUpForExec();
-			ExecOSD(1, skip_args);
+			ExecOSD(SkipCardUpdate == 1, skip_args);
 		}
 		/* No override: the native memory-card system-update boot path. */
 		strcpy(path, ctx->default_osdsys_path);

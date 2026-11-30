@@ -57,6 +57,7 @@ jobs:
           python3 tests/test_mx4sio_detect_unlock.py
           python3 tests/test_scanlines.py
           python3 tests/test_pad_rumble.py
+          python3 tests/test_issue394_followups.py
           python3 tests/test_fresh_install_defaults.py
           python3 tests/test_rounded_borders.py
           python3 tests/test_browser_sort.py
