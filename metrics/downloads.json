@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-11-30T03:25:40+00:00",
+  "updated_at": "2026-11-30T06:39:54+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4219,
+  "total_downloads": 4231,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -11616,22 +11616,22 @@
       "release": "build-1293"
     },
     "809133173": {
-      "downloads": 6,
+      "downloads": 8,
       "name": "APP_LAUNCHSTATION-DS-1293.zip",
       "release": "latest"
     },
     "809133179": {
-      "downloads": 12,
+      "downloads": 17,
       "name": "APP_LAUNCHSTATION-1293.zip",
       "release": "latest"
     },
     "809133197": {
-      "downloads": 12,
+      "downloads": 13,
       "name": "LAUNCHSTATION.ELF",
       "release": "latest"
     },
     "809133213": {
-      "downloads": 4,
+      "downloads": 6,
       "name": "APP_LAUNCHSTATION.psu",
       "release": "latest"
     },
@@ -11641,7 +11641,7 @@
       "release": "latest"
     },
     "809133268": {
-      "downloads": 16,
+      "downloads": 18,
       "name": "LAUNCHSTATION-1293.zip",
       "release": "latest"
     },
