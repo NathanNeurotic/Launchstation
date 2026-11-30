@@ -99,6 +99,9 @@ int hddInstallGameShortcut(const HddInstall *install, char *text, size_t capacit
 int hddInstallConfig(const HddInstall *install, int mbr, char *text, size_t capacity);
 /* PSBBN DP's version.txt for the exFAT root. Its PC tools read the APA size,
  * language and installed versions from it and refuse a drive without it. */
+/* version.txt for a drive an older build installed. osd_language is the value
+ * from OSDMBR.CNF, or NULL when PSBBN is not installed. */
+int hddInstallRepairVersionText(const char *osd_language, unsigned apa_mb, const char *osdmenu, char *text, size_t capacity);
 int hddInstallVersionText(const HddInstall *install, unsigned apa_mb, const char *osdmenu, char *text, size_t capacity);
 extern const char *const hddInstallOsdFiles[7];
 

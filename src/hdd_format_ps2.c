@@ -131,6 +131,28 @@ int hddCheckAllocation(uint32_t sectors)
     return hddApaCanAllocate(readApa, "hdd0:", (uint32_t)total, sectors);
 }
 
+int hddFormatRelabel(int apply, int *started, uint32_t *apa)
+{
+    unsigned char sector[512] __attribute__((aligned(64))), verify[512] __attribute__((aligned(64)));
+    uint32_t lba = 0;
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret, finish;
+    *started = 0;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    ret = hddFormatLabelFix(readApa, "hdd0:", (uint32_t)total, sector, &lba, apa);
+    if (ret <= 0 || !apply) return ret;
+    /* The FAT driver may hold this directory sector. BEGIN detaches its
+     * volumes first, and the caller's IOP reset mounts them again. */
+    packet.sectors = (uint32_t)total;
+    ret = call(HF_BEGIN, 0, 0, 64, 64);
+    if (ret < 0) return ret;
+    *started = 1;
+    ret = writeDisk(NULL, lba, 1, sector);
+    if (ret >= 0) ret = readDisk(NULL, lba, 1, verify);
+    if (ret >= 0 && memcmp(sector, verify, sizeof(verify))) ret = -EIO;
+    finish = call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish < 0 ? finish : 1;
+}
+
 static int readPhysicalSector(void *ctx, uint32_t lba, void *sector)
 { return readDisk(ctx, lba, 1, sector); }
 

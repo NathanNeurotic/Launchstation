@@ -140,7 +140,8 @@ enum {
 	HOP_RESUME_AVAILABLE,
 	HOP_SYSTEM_APP,
 	HOP_ENABLE_BOOT_FLAG,
-	HOP_READ_BOOT_FLAG
+	HOP_READ_BOOT_FLAG,
+	HOP_DP_REPAIR
 };
 
 typedef struct
@@ -412,6 +413,76 @@ static void systemAppRun(HddJob *j)
     j->ret = pfsProbeClose(temporary, ret >= 0 ? !!FIO_S_ISREG(stat.mode) : ret == -ENOENT ? 0 : ret);
 }
 
+/* Raw disk writes need every VMC and PFS mount closed first. */
+static int releaseForRawWrite(void)
+{
+	int i, ret;
+	for (i = 0; i < 2; i++) {
+		if (vmcMounted[i] && (ret = filerUnmountVmc(i)) < 0)
+			return ret;
+	}
+	for (i = 0; i < MOUNT_LIMIT; i++) {
+		unmountParty(i);
+		if (mountedParty[i][0]) return -EBUSY;
+	}
+	return 0;
+}
+
+static int readText(const char *path, char *text, int capacity)
+{
+	int fd = genOpen(path, FIO_O_RDONLY), n;
+	if (fd < 0) return fd;
+	n = genRead(fd, text, capacity - 1);
+	genClose(fd);
+	if (n >= 0) text[n] = 0;
+	return n;
+}
+
+static int readPfsText(const char *partition, const char *file, char *text, int capacity)
+{
+	char device[16], path[64];
+	int temporary, ret = pfsProbeMount(partition, device, &temporary);
+	if (ret < 0) return ret;
+	snprintf(path, sizeof(path), "%s%s", device, file);
+	return pfsProbeClose(temporary, readText(path, text, capacity));
+}
+
+/* An APA-Jail drive from an older build has the exFAT label PS2 and no
+ * version.txt, so PSBBN DP's PC tools do not find it. Add what is missing:
+ * the file through the FAT driver, then the label as one raw sector.
+ * j->nsub: PSBBN is installed. j->size: 1 when version.txt was written. */
+static void dpRepairRun(HddJob *j)
+{
+	static char path[] = "ata0:/version.txt";
+	char cnf[2048], osd[16], version[256];
+	const char *language = NULL;
+	uint32_t apa = 0;
+	int n, fd, label = hddFormatRelabel(0, &j->format_started, &apa);
+
+	if ((j->ret = label) < 0) return;
+	n = readText(path, version, sizeof(version));
+	if (n < 0 && n != -ENOENT) { j->ret = n; return; }
+	if (n < 0) {
+		if ((j->ret = readPfsText("hdd0:__system", "/osdmenu/version.txt", osd, sizeof(osd))) < 0) return;
+		if (j->nsub) {
+			if ((j->ret = readPfsText("hdd0:__sysconf", "/osdmenu/OSDMBR.CNF", cnf, sizeof(cnf))) < 0) return;
+			language = strstr(cnf, "osd_language = ");
+			language = language ? language + 15 : "eng";
+		}
+		n = hddInstallRepairVersionText(language, apa / 2048, osd, version, sizeof(version));
+		if ((j->ret = n) < 0) return;
+		fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_EXCL);
+		if ((j->ret = fd) < 0) return;
+		j->ret = genWrite(fd, version, n) == n ? 0 : -EIO;
+		n = genClose(fd);
+		if (j->ret >= 0) j->ret = n < 0 ? n : 0;
+		if (j->ret < 0) { genRemove(path); return; }
+		j->size = 1;
+	}
+	if (label && (j->ret = releaseForRawWrite()) >= 0)
+		j->ret = hddFormatRelabel(1, &j->format_started, &apa);
+}
+
 static void releaseMounts(void)
 {
 	unmountAll();
@@ -466,19 +537,12 @@ static void hddJobRun(void *arg)
 			j->ret = HdlRenameGame(j->a, j->b);
 			break;
 		case HOP_FORMAT:
-			{
-				int i;
-				for (i = 0; i < 2; i++) {
-					if (vmcMounted[i] && (j->ret = filerUnmountVmc(i)) < 0)
-						return;
-				}
-				/* Refuse a failed PFS unmount before any raw disk writes. */
-				for (i = 0; i < MOUNT_LIMIT; i++) {
-					unmountParty(i);
-					if (mountedParty[i][0]) { j->ret = -EBUSY; return; }
-				}
+			/* Refuse a failed unmount before any raw disk writes. */
+			if ((j->ret = releaseForRawWrite()) >= 0)
 				j->ret = hddFormatDisk(&j->format_plan, &j->format_started);
-			}
+			break;
+		case HOP_DP_REPAIR:
+			dpRepairRun(j);
 			break;
 		case HOP_INJECT:
 			releaseMounts();
@@ -1193,7 +1257,7 @@ static void actFormat(void)
 		if (kind != HDD_FORMAT_EXFAT) REVIEW("APA total space", "%u MiB", (unsigned)(plan.apa_sectors / 2048));
 		if (kind != HDD_FORMAT_APA) {
 			REVIEW("exFAT space", "%u MiB", (unsigned)(plan.exfat_sectors / 2048));
-			REVIEW("exFAT label / cluster", "PS2 / 32 KiB");
+			REVIEW("exFAT label / cluster", "%s / 32 KiB", kind == HDD_FORMAT_APA_JAIL ? "OPL" : "PS2");
 		}
 		REVIEW("Software", "%s", install.flags & HDD_INSTALL_PSBBN ? "PSBBN DP, HOSDMenu (EXPERIMENTAL)" :
 		       install.flags == (HDD_INSTALL_HOSD | HDD_INSTALL_APPS) ? "MBR, HOSDMenu and apps" :
@@ -1656,6 +1720,49 @@ static int resumeStatus(void)
 #endif
 }
 
+static void actDpRepair(void)
+{
+#ifndef NO_IOP_RESET
+	HddJob *j;
+	char body[160];
+	int ret, began, wrote;
+
+#ifdef ETH
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before repairing the HDD.", NULL);
+		return;
+	}
+#endif
+	if (!dashModalConfirm("Repair for PSBBN DP PC tools", "PSBBN DP's PC tools look for an exFAT volume named OPL with a version.txt file. This renames the volume and adds the file if either is missing. Games, apps and saves are not changed.", "Repair", 0)) return;
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_DP_REPAIR))) return;
+	j->nsub = findPart("__linux.1") >= 0;
+	if (hddFormatLoad() < 0) {
+		hddJobFree(j);
+		dashModalMessage(DI_WARNING, "Repair unavailable", "The disk formatting service could not be started. The HDD has not been changed.", NULL);
+		return;
+	}
+	/* Release audio file handles before the relabel detaches ATA volumes. */
+	dashSoundShutdown();
+	if (!runJob(j, "Repairing the HDD for PSBBN DP", 0)) { dashSoundMaintain(); dashBgmStart(); return; }
+	ret = j->ret; began = j->format_started; wrote = j->size;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		snprintf(body, sizeof(body), "The repair did not finish (error %d).%s", ret, wrote ? " version.txt was added." : "");
+		dashModalMessage(DI_WARNING, "HDD not repaired", body, NULL);
+	} else if (ret || wrote)
+		dashModalMessage(DI_CHECK, "HDD repaired", ret && wrote ? "The exFAT volume is now named OPL and version.txt was added." :
+		                 ret ? "The exFAT volume is now named OPL." : "version.txt was added.", NULL);
+	else
+		dashModalMessage(DI_CHECK, "Nothing to repair", "The exFAT volume is already named OPL and has a version.txt file.", NULL);
+	afterChange();
+#endif
+}
+
 /* Check on opening Options so removing/replacing the ELF takes effect. */
 static int systemAppStatus(void)
 {
@@ -1698,8 +1805,8 @@ static void actEnableBootFlag(void)
 static void partitionMenu(void)
 {
 	HddPart *p = (hm.n > 0 && sel < hm.n) ? &hm.parts[sel] : NULL;
-	DashMenuItem items[14];
-	int ids[14], n = 0, r, has_cnf = 0;
+	DashMenuItem items[15];
+	int ids[15], n = 0, r, has_cnf = 0;
 	int system = (p == NULL || p->type == HP_SYSTEM);
 	int reserved = (p != NULL && !strncmp(p->name, "__", 2));
 	enum {
@@ -1715,7 +1822,8 @@ static void partitionMenu(void)
 		A_RESUME,
 		A_INSTALL_APP,
 		A_VISIBILITY,
-		A_ENABLE_BOOT_FLAG
+		A_ENABLE_BOOT_FLAG,
+		A_DP_REPAIR
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
@@ -1725,7 +1833,11 @@ static void partitionMenu(void)
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
 	can_install = !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
 #endif
-	int hosdmenu = (can_hide || can_install) ? systemAppStatus() : 0;
+	int dp_repair = 0;
+#if !defined(NO_IOP_RESET) && defined(EXFAT)
+	dp_repair = !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
+#endif
+	int hosdmenu = (can_hide || can_install || dp_repair) ? systemAppStatus() : 0;
 	const char *retry_detail = "Check failed. Reopen Options.";
 	const char *hosd_detail = hosdmenu < 0 ? retry_detail : NULL;
 #define ADD(ic, lab, det, dis, id) \
@@ -1761,6 +1873,8 @@ static void partitionMenu(void)
 		ADD(enabled ? DI_BOOT_FLAG_ENABLED : DI_BOOT_FLAG,
 		    enabled ? "HDD boot flag enabled..." : "Enable HDD boot flag...", NULL, enabled, A_ENABLE_BOOT_FLAG);
 	}
+	if (dp_repair && hosdmenu > 0)
+		ADD(DI_TOOLS, "Repair for PSBBN DP PC tools...", NULL, 0, A_DP_REPAIR);
 	int resume = resumeStatus();
 	if (resume)
 		ADD(DI_REFRESH, "Resume installation...", resume < 0 ? retry_detail : NULL,
@@ -1803,6 +1917,9 @@ static void partitionMenu(void)
 			break;
 		case A_ENABLE_BOOT_FLAG:
 			actEnableBootFlag();
+			break;
+		case A_DP_REPAIR:
+			actDpRepair();
 			break;
 		case A_RESUME:
 			actResume();

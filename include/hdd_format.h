@@ -37,6 +37,13 @@ uint32_t hddFormatUpper(uint32_t value);
  * and predict the driver's first eligible free slot / aligned append. */
 int hddApaLimit(HddFsReadSector read, void *context, uint32_t sectors, uint32_t *limit);
 int hddApaCanAllocate(HddFsReadSector read, void *context, uint32_t sectors, uint32_t size);
+/* Read-only check of an APA-Jail drive's exFAT label: 0 when it is OPL, 1
+ * with the corrected root directory sector for *lba when it is not. */
+int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
+                      unsigned char sector[512], uint32_t *lba, uint32_t *apa);
+/* Returns 0 when the exFAT label is OPL and 1 when it is not; with apply the
+ * label is then rewritten. The UI reloads the IOP when started is set. */
+int hddFormatRelabel(int apply, int *started, uint32_t *apa);
 /* EE adapter. Call only with the HDD stack loaded. */
 int hddCheckAllocation(uint32_t sectors);
 int hddGetApaCapacity(uint32_t *sectors);

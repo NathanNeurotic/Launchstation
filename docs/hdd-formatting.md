@@ -233,7 +233,23 @@ OSDMenu versions, `LANG`, and `APA_SIZE` (the APA area in MiB). PSBBN DP's PC
 Game Installer and updater read those values, use `APA_SIZE` to stay inside the
 APA area, and stop with an error when the file or its values are missing.
 Drives formatted by an earlier Launchstation build have the label `PS2` and no
-`version.txt`, so those PC tools do not detect them.
+`version.txt`, so those PC tools do not detect them. On such a drive, with
+HOSDMenu installed, HDD Manager's Options show **Repair for PSBBN DP PC
+tools...**. It adds what is missing and changes nothing else:
+
+- `version.txt`, only when the exFAT root has none. `APA_SIZE` is read from
+  the drive's own partition table, `OSDMenu` from the installed HOSDMenu, and
+  `LANG` from the installed boot settings. The earlier build did not record
+  which PSBBN DP release it installed, so the first line is `4.0.0`, the oldest
+  release DP's PC Game Installer accepts, and the language and channel versions
+  are left empty. DP's own updater will therefore offer its update once, and
+  that update writes the real versions.
+- The exFAT label, rewritten from `PS2` to `OPL` as one directory sector that
+  is read back and compared. The IOP is then reset so every driver sees the
+  new label.
+
+Stop the FTP and SMB servers first. A drive that is already correct reports
+that there is nothing to repair.
 Pure APA boots HOSDMenu; PSBBN installs boot PSBBN with `-dev9=NICHDD` and offer
 HOSDMenu on Cross. Start/Select hotkeys launch the included apps when present.
 

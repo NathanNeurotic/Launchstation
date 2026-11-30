@@ -215,6 +215,39 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
     return 0;
 }
 
+/* An APA-Jail drive formatted by an older build carries the label PS2, which
+ * PSBBN DP's PC tools do not look for. Returns 0 when the label is OPL, or 1
+ * with the root directory sector to write at *lba to make it so. *apa is the
+ * size of the APA area, the first MBR partition. */
+int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
+                      unsigned char sector[512], uint32_t *lba, uint32_t *apa)
+{
+    static const unsigned char opl[8] = {0x83, 3, 'O', 0, 'P', 0, 'L', 0};
+    uint32_t exfat, length, heap, count, root, shift;
+    uint64_t at;
+    int ret, i;
+    if (!read || !sector || !lba || !apa) return -EINVAL;
+    ret = read(context, 0, sector); if (ret < 0) return ret;
+    exfat = get32(sector + 486); length = get32(sector + 490);
+    if (sector[510] != 0x55 || sector[511] != 0xaa || memcmp(sector + 224, "APAJ-A2", 7) ||
+        sector[450] != 0x17 || sector[466] != 0x17 || sector[482] != 0x07 ||
+        !exfat || !length || exfat >= sectors || length > sectors - exfat) return -ENOTSUP;
+    *apa = get32(sector + 458);
+    ret = read(context, exfat, sector); if (ret < 0) return ret;
+    heap = get32(sector + 88); count = get32(sector + 92); root = get32(sector + 96); shift = sector[109];
+    if (memcmp(sector + 3, "EXFAT   ", 8) || sector[108] != 9 || shift > 16 || root < 2 || root - 2 >= count) return -ENOTSUP;
+    at = (uint64_t)heap + ((uint64_t)(root - 2) << shift);
+    if (at >= length) return -ENOTSUP;
+    *lba = exfat + (uint32_t)at;
+    ret = read(context, *lba, sector); if (ret < 0) return ret;
+    /* The label entry, an unused label slot, or the first free entry. */
+    for (i = 0; i < 16 && sector[i * 32] != 0x83 && sector[i * 32] != 0x03 && sector[i * 32]; i++) {}
+    if (i >= 15 && (i == 16 || !sector[i * 32])) return -ENOSPC;
+    if (!memcmp(sector + i * 32, opl, sizeof(opl))) return 0;
+    memset(sector + i * 32, 0, 32); memcpy(sector + i * 32, opl, sizeof(opl));
+    return 1;
+}
+
 int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
 {
     HddFormatPlan expected;
