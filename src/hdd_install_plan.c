@@ -442,6 +442,42 @@ int hddInstallConfig(const HddInstall *in, int mbr, char *out, size_t capacity)
     return used;
 }
 
+/* "name-v4.2.0.tar.gz" -> "4.2.0"; empty when the name has no version. */
+static void archiveVersion(const char *name, char version[16])
+{
+    const char *v = strstr(name, "-v");
+    size_t n = 0;
+    while (v && strstr(v + 2, "-v")) v = strstr(v + 2, "-v");
+    if (v) n = strspn(v + 2, "0123456789.");
+    if (!v || n >= 16 || strcmp(v + 2 + n, "tar.gz")) n = 0;
+    else n--; /* the dot before tar.gz */
+    memcpy(version, v ? v + 2 : "", n); version[n] = 0;
+}
+/* Same keys and order as DP's PSBBN-Installer.sh and HOSDMenu-Installer.sh. */
+int hddInstallVersionText(const HddInstall *in, unsigned apa_mb, const char *osdmenu, char *out, size_t capacity)
+{
+    char psbbn[16], language[16], channels[16], osd[16];
+    const char *code;
+    int jpn, n;
+    if (!in || !in->jail || !(in->flags & HDD_INSTALL_HOSD) || !apa_mb || !osdmenu || !out) return -EINVAL;
+    n = strspn(osdmenu, "0123456789.");
+    if (!n || n >= (int)sizeof(osd)) return -EINVAL;
+    memcpy(osd, osdmenu, n); osd[n] = 0;
+    code = strlen(in->language.code) == 3 ? in->language.code : "eng";
+    if (!(in->flags & HDD_INSTALL_PSBBN))
+        n = snprintf(out, capacity, "OSDMenu = %s\nAPA_SIZE = %u\nLANG = %s\n", osd, apa_mb, code);
+    else {
+        archiveVersion(in->archives[0], psbbn); archiveVersion(in->archives[1], language);
+        archiveVersion(in->channels, channels);
+        if (!*psbbn || !*language) return -EINVAL;
+        jpn = !strcmp(code, "jpn");
+        n = snprintf(out, capacity, "%s\nAPA_SIZE = %u\nLANG = %s\nLANG_VER = %s\nCHAN_VER = %s\n"
+                     "ENTER = %c\nSCREEN = 4:3\nOSDMenu = %s\n",
+                     psbbn, apa_mb, code, language, jpn ? channels : "", jpn ? 'O' : 'X', osd);
+    }
+    return n < 0 || (size_t)n >= capacity ? -ENOSPC : n;
+}
+
 /* Archive.org metadata has a files array; choose the newest complete semantic
  * version, ignoring torrents/metadata and rejecting ambiguous duplicate names. */
 int hddInstallArchiveMetadata(const char *json, const char *prefix,

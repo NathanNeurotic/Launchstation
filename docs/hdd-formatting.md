@@ -226,6 +226,14 @@ nodes are preserved in ext2. The music volume is FAT32, matching DP's Linux
 layout; the external-facing APA-Jail partition is exFAT with label `OPL`, the
 label PSBBN DP's PC tools search for.
 Boot configuration is generated for the actual installed components and paths.
+
+APA-Jail installs with HOSDMenu also write `version.txt` to the exFAT root, in
+the format of PSBBN DP's own installers: the installed PSBBN DP, language and
+OSDMenu versions, `LANG`, and `APA_SIZE` (the APA area in MiB). PSBBN DP's PC
+Game Installer and updater read those values, use `APA_SIZE` to stay inside the
+APA area, and stop with an error when the file or its values are missing.
+Drives formatted by an earlier Launchstation build have the label `PS2` and no
+`version.txt`, so those PC tools do not detect them.
 Pure APA boots HOSDMenu; PSBBN installs boot PSBBN with `-dev9=NICHDD` and offer
 HOSDMenu on Cross. Start/Select hotkeys launch the included apps when present.
 
