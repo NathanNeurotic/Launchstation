@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-11-30T09:26:23+00:00",
+  "updated_at": "2026-11-30T12:27:02+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4232,
+  "total_downloads": 4233,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -11621,7 +11621,7 @@
       "release": "latest"
     },
     "809133179": {
-      "downloads": 17,
+      "downloads": 18,
       "name": "APP_LAUNCHSTATION-1293.zip",
       "release": "latest"
     },
