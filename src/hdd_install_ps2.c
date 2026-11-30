@@ -1122,13 +1122,14 @@ static int installGamePartition(HddInstall *in)
 static int writeVersion(HddInstall *in)
 {
     char source[MAX_PATH], osd[16] = "", text[256];
+    unsigned size = in->sizes[HI_VERSION];
     int fd, n;
     if (!in->jail) return 0;
+    if (!size || size >= sizeof(osd)) return -EINVAL;
     if (pathJoin(source, sizeof(source), in->stage, hddInstallAssetName(HI_VERSION)) < 0) return -ENAMETOOLONG;
     fd = genOpen(source, FIO_O_RDONLY);
     if (fd < 0) return fd;
-    n = genRead(fd, osd, sizeof(osd) - 1);
-    n = closeResult(fd, n);
+    n = closeResult(fd, readAll(fd, osd, size));
     if (n < 0) return n;
     n = hddInstallVersionText(in, in->apa_sectors / 2048, osd, text, sizeof(text));
     return n < 0 ? n : writeNew(in, "ata0:/version.txt", text, n);

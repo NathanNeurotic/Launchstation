@@ -430,12 +430,12 @@ static int releaseForRawWrite(void)
 
 static int readText(const char *path, char *text, int capacity)
 {
-	int fd = genOpen(path, FIO_O_RDONLY), n;
+	int fd = genOpen(path, FIO_O_RDONLY), n, size = 0;
 	if (fd < 0) return fd;
-	n = genRead(fd, text, capacity - 1);
+	while ((n = genRead(fd, text + size, capacity - 1 - size)) > 0) size += n;
 	genClose(fd);
-	if (n >= 0) text[n] = 0;
-	return n;
+	text[size] = 0;
+	return n < 0 ? n : size;
 }
 
 static int readPfsText(const char *partition, const char *file, char *text, int capacity)
