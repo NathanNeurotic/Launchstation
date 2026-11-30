@@ -65,9 +65,9 @@
 
 ## See Launchstation
 
-![OSD Classic Home with a populated sample application library](docs-site/static/assets/ui/theme-osd.png)
+![Default theme (Crystal): floating application icons on a dark blue starfield, thin Emotion Engine lettering and a light-blue selected tab](docs-site/static/assets/ui/theme-crystal.png)
 
-**18 built-in theme presets, one dashboard.** These selectable looks are compiled into Launchstation, not separate theme files you have to install. Captured from released build 974 in RIPPCSX2.
+**18 built-in theme presets, one dashboard.** These selectable looks are compiled into Launchstation, not separate theme files you have to install. The image above is the default theme, captured from development commit `db1f6ce` in RIPPCSX2; the other captures are from released build 974.
 The sample applications are non-bootable placeholders; no gameplay is shown.
 
 [All themes and screenshots](https://nathanneurotic.github.io/Launchstation/ui-captures.html) |

@@ -6,7 +6,7 @@ This is the maintained Markdown guide collection stored in the repository. An au
 
 ## See the dashboard
 
-![OSD Classic Home with pinned sample applications](../../docs-site/static/assets/ui/theme-osd.png)
+![Default theme (Crystal): floating application icons on a dark blue starfield, thin Emotion Engine lettering and a light-blue selected tab](../../docs-site/static/assets/ui/theme-crystal.png)
 
 [All 18 built-in preset previews and feature captures](https://nathanneurotic.github.io/Launchstation/ui-captures.html), captured in RIPPCSX2 using
 non-bootable sample files. [Theme tour MP4](../../docs-site/static/assets/ui/theme-tour.mp4).
