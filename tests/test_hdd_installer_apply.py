@@ -176,7 +176,8 @@ int main(int argc,char**argv){
     if(argc==3){testCreate(atoi(argv[2]));return 0;}
     in.flags=atoi(argv[2]);in.jail=!!(in.flags&20);in.flags&=15;expect_jail=in.jail;in.game_launcher=atoi(argv[4]);
     in.ready=in.owned=1;strcpy(in.stage,in.jail?"ata0:/PSBBN_DP_TEMP":"pfs2:/PSBBN_DP_TEMP");memset(in.commit,'a',40);
-    if(in.flags&4)strcpy(in.language.code,"jpn");
+    if(in.flags&4){strcpy(in.language.code,"jpn");strcpy(in.archives[0],"psbbn-definitive-patch-v4.2.0.tar.gz");
+        strcpy(in.archives[1],"language-pak-jpn-v1.0.0.tar.gz");strcpy(in.channels,"channels-jpn-v2.0.1.tar.gz");}
     snprintf(path,sizeof(path),"%s/manifest",work);f=fopen(path,"r");assert(f);
     while(fscanf(f,"%u %u %40s",&i,&size,hash)==3){assert(i<HDD_INSTALL_ASSETS);in.sizes[i]=size;strcpy(in.hashes[i],hash);}fclose(f);
     if(in.flags&4){
@@ -242,7 +243,7 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-apply-') as directory:
     assets = [('OSDMBR.XLF', b'\x01\x00\x00\x04' + bytes(508)), ('hosdmenu.elf', b'ELF fixture'),
               ('APP_WLE-R3Z.psu', psu('APP_WLE-R3Z','WLE-R3Z.ELF')),
               ('SYS_R3CONFIGURATOR.psu', psu('SYS_R3CONFIGURATOR','r3configurator.elf')),
-              ('extras.zip', extra.getvalue()), ('version.txt', b'fixture'),
+              ('extras.zip', extra.getvalue()), ('version.txt', b'1.3.0\n'),
               ('system.tar.gz', b'preflight fixture'), ('language.tar.gz', b'preflight fixture'),
               ('APP_WLER3Z.png', b'jacket fixture'), ('SYS_R3CONFIG.png', b'jacket fixture'), ('PS2Linux.tar.gz', b'linux preflight fixture'), ('ps2-linux-ntsc', b'new NTSC kernel'), ('ps2-linux-vga', b'new VGA kernel'),
               ('channels.tar.gz', b'channels preflight fixture'), ('vmlinux_jpn', b'new Japanese kernel')]
@@ -295,6 +296,12 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-apply-') as directory:
             for name in ('OPNPS2LD.ELF', 'nhddl.elf'):
                 (work / '__system/launcher' / name).write_bytes(b'older archive launcher')
         subprocess.run([str(d / 'test'),str(work),str(flags),failure,str(launcher)],check=True,timeout=20)
+        # DP's PC tools need version.txt on the exFAT root of an APA-Jail install; plain APA has no exFAT root
+        if failure == 'ok' and flags & 20 and flags & 1:
+            wanted = ('4.2.0\nAPA_SIZE = 131072\nLANG = jpn\nLANG_VER = 1.0.0\nCHAN_VER = 2.0.1\nENTER = O\nSCREEN = 4:3\nOSDMenu = 1.3.0\n'
+                      if flags & 4 else 'OSDMenu = 1.3.0\nAPA_SIZE = 131072\nLANG = eng\n')
+            assert (work / 'ata/version.txt').read_text() == wanted, (flags, (work / 'ata/version.txt').read_text())
+        else: assert not (work / 'ata/version.txt').exists()
         if flags & 8:
             assert (work / '__system/p2lboot/ps2-linux-ntsc').read_bytes() == b'new NTSC kernel'
             assert (work / '__system/p2lboot/ps2-linux-vga').read_bytes() == b'new VGA kernel'

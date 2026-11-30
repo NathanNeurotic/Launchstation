@@ -6,6 +6,7 @@
 #include "filer_size_cache.h"
 #include "init.h"
 #include "dash_sound.h"
+#include "neutrino_gameid.h"
 
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
 #include "cloud_http.h"
@@ -19,9 +20,14 @@
 
 #define APP_TEMP "ata0:/LAUNCHSTATION_APP_TEMP"
 #define APP_MAX_ASSET (512 * 1024)
+#define GAME_STAGE APP_TEMP "/GAMES"
+/* Kept for one queue of games: repository versions and DP's icon template. */
+typedef struct { char commits[3][41]; int template_ready; } GameQueue;
 typedef struct {
     SaveArchive save;
     HddApp app;
+    HddGame game;
+    GameQueue *queue;
     HddAppJournal journal;
     HddInstall network;
     unsigned char *package;
@@ -437,40 +443,47 @@ static int removeTree(char *path, unsigned depth)
     int closed = fileXioDclose(fd);
     return ret < 0 ? ret : closed < 0 ? closed : genRmdir(path);
 }
-static void prepare(void *arg)
+/* The checks every launcher needs: an APA Jail drive with HOSDMenu and a
+ * sound partition chain. *space is the result of the 8 MiB allocation check. */
+static int driveReady(AppInstall *in, int *space)
 {
-    AppInstall *in = arg;
     context(in, "Releasing HDD mounts", "hdd0:");
     int ret = releasePfs();
-    if (ret < 0) { in->result = ret; return; }
+    if (ret < 0) return ret;
     uint32_t limit;
     context(in, "Reading APA Jail boundary", "hdd0:");
     ret = hddGetApaCapacity(&limit);
-    if (ret < 0) { in->result = ret; return; }
+    if (ret < 0) return ret;
     context(in, "Checking HDD status", "hdd0:");
     ret = fileXioDevctl("hdd0:", HDIOC_STATUS, NULL, 0, NULL, 0);
-    if (ret) { in->result = ret < 0 ? ret : -ENODEV; return; }
+    if (ret) return ret < 0 ? ret : -ENODEV;
     /* Only an APA Jail hybrid is suitable for a launcher targeting ata0. */
     int sectors = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0);
-    if (sectors >= -4095 && sectors <= 0) { in->result = sectors ? sectors : -ENODEV; return; }
+    if (sectors >= -4095 && sectors <= 0) return sectors ? sectors : -ENODEV;
     if (limit >= (uint32_t)sectors) {
         snprintf(in->network.error, sizeof(in->network.error), "This HDD has no APA Jail FAT/exFAT area for ata0:/APPS.");
-        in->result = -ENOTSUP; return;
+        return -ENOTSUP;
     }
     context(in, "Checking free APA space", "hdd0:");
-    ret = hddCheckAllocation(8u * 2048);
-    /* A full, valid chain can still update an existing managed launcher. */
-    if (ret < 0 && ret != -ENOSPC) { in->result = ret; return; }
+    *space = hddCheckAllocation(8u * 2048);
+    if (*space < 0 && *space != -ENOSPC) return *space;
     context(in, "Checking HOSDMenu installation", "hdd0:__system/osdmenu/hosdmenu.elf");
     ret = mountPartition(in, "__system");
     if (ret >= 0) ret = exists("pfs3:/osdmenu/hosdmenu.elf");
     ret = unmountPartition(in, ret == 1 ? 0 : ret < 0 ? ret : -ENOENT);
     if (ret < 0) {
         snprintf(in->network.error, sizeof(in->network.error), "Install HOSDMenu on this APA Jail HDD first.");
-        in->result = ret; return;
+        return ret;
     }
     context(in, "Preparing app download folder", APP_TEMP);
-    ret = mkdirChecked(APP_TEMP);
+    return mkdirChecked(APP_TEMP);
+}
+
+static void prepare(void *arg)
+{
+    AppInstall *in = arg;
+    /* A full, valid chain can still update an existing managed launcher. */
+    int space, ret = driveReady(in, &space);
     if (ret < 0) { in->result = ret; return; }
     char folded[33];
     for (unsigned i = 0; i <= strlen(in->app.folder); i++) folded[i] = toupper((unsigned char)in->app.folder[i]);
@@ -786,10 +799,152 @@ out:
     in->result = unmountPartition(in, ret);
 }
 
+/* ---- PS2 games: one 8 MiB launcher per image in ata0:/DVD or ata0:/CD.
+ * The partition name, its header and res/ files follow PSBBN DP's PC Game
+ * Installer, which starts every PS2 game through RiptOPL. ---- */
+static int gameDownload(AppInstall *in, unsigned which, const char *remote, const char *leaf)
+{
+    static const char *const repositories[] = {HDD_INSTALL_REPOSITORY, "CosmicScale/HDD-OSD-Icon-Database", "CosmicScale/psbbn-art-database"};
+    char *commit = in->queue->commits[which];
+    int ret = *commit ? 0 : apiCommit(in, repositories[which], commit);
+    if (ret < 0) { *commit = 0; return ret; }
+    return download(in, repositories[which], commit, remote, leaf);
+}
+static int gameAssets(AppInstall *in)
+{
+    char remote[64], path[MAX_PATH]; unsigned char *text = NULL; unsigned size = 0;
+    int ret = in->queue->template_ready ? 0 : gameDownload(in, 0, "scripts/Game-Installer.sh", "DP-TEMPLATE.TXT");
+    if (ret < 0) return ret;
+    in->queue->template_ready = 1;
+    join(path, in->stage, "DP-TEMPLATE.TXT");
+    ret = readFile(path, &text, &size, APP_MAX_ASSET);
+    if (ret >= 0) {
+        ret = hddGameIconSettings((char *)text, &in->game, in->settings);
+        if (ret < 0) snprintf(in->network.error, sizeof(in->network.error), "PSBBN DP's HDD icon metadata template was not recognized.");
+    }
+    free(text); if (ret < 0) return ret;
+    snprintf(remote, sizeof(remote), "ico/%s.ico", in->game.id);
+    ret = gameDownload(in, 1, remote, "LIST.ICO");
+    if (ret == -ENOENT) ret = gameDownload(in, 0, in->game.dvd ? "icons/ico/dvd.ico" : "icons/ico/cd.ico", "LIST.ICO");
+    if (ret >= 0) ret = gameDownload(in, 0, "icons/ico/APP_DEFAULT_DEL.ico", "DELETE.ICO");
+    if (ret < 0) return ret;
+    snprintf(remote, sizeof(remote), "art/%s.png", in->game.id);
+    ret = gameDownload(in, 2, remote, "JACKET.PNG");
+    if (ret == -ENOENT) ret = gameDownload(in, 0, "icons/art/ps2.png", "JACKET.PNG");
+    if (ret < 0) return ret;
+    /* Reject empty/error bodies before any partition is created. */
+    join(path, in->stage, "JACKET.PNG"); text = NULL; size = 0;
+    ret = readFile(path, &text, &size, APP_MAX_ASSET);
+    if (ret >= 0 && (size < 24 || memcmp(text, "\211PNG\r\n\032\n", 8))) {
+        ret = -EINVAL;
+        snprintf(in->network.error, sizeof(in->network.error), "Downloaded game artwork is not a PNG image.");
+    }
+    free(text); return ret;
+}
+static void gamePrepare(void *arg)
+{
+    AppInstall *in = arg;
+    char id[NEUTRINO_GAME_ID_SIZE] = "", path[48]; iox_stat_t stat;
+    int space, ret = driveReady(in, &space);
+    if (ret < 0) { in->result = ret; return; }
+    context(in, "Checking the game launcher", "hdd0:__system/launcher/RIPTOPL-RA-UNPAKT.ELF");
+    ret = mountPartition(in, "__system");
+    if (ret >= 0) ret = exists("pfs3:/launcher/RIPTOPL-RA-UNPAKT.ELF");
+    ret = unmountPartition(in, ret == 1 ? 0 : ret < 0 ? ret : -ENOENT);
+    if (ret < 0) {
+        snprintf(in->network.error, sizeof(in->network.error), "Game entries start the game with RiptOPL, which is not installed in hdd0:__system/launcher.");
+        in->result = ret; return;
+    }
+    context(in, "Reading the game ID", in->source);
+    ret = prepareNeutrinoGameID(in->source, id, sizeof(id)) ? hddGameInspect(in->source, id, &in->game) : -EINVAL;
+    if (ret < 0) {
+        snprintf(in->network.error, sizeof(in->network.error), ret == -ENOTDIR ? "Copy the game to ata0:/DVD or ata0:/CD first." :
+                 "This is not a PS2 game ISO with a readable game ID, or its file name is too long.");
+        in->result = ret; return;
+    }
+    snprintf(path, sizeof(path), "hdd0:%s", in->game.partition);
+    context(in, "Checking for an existing game entry", path);
+    ret = fileXioGetStat(path, &stat);
+    if (ret >= 0) {
+        snprintf(in->network.error, sizeof(in->network.error), "This game already has an entry.");
+        in->result = -EEXIST; return;
+    }
+    if (ret == -ENOENT) ret = space;
+    if (ret == -ENOSPC) snprintf(in->network.error, sizeof(in->network.error), "There is no suitable free APA space for an 8 MiB launcher.");
+    if (ret < 0) { in->result = ret; return; }
+    context(in, "Preparing download folder", in->stage);
+    /* The first game of a queue starts from an empty folder. */
+    if (in->index == 1 && (ret = exists(in->stage)) == 1) ret = removeTree(in->stage, 0);
+    if (ret >= 0) ret = mkdirChecked(in->stage);
+    if (ret >= 0) {
+        cloudHttpSetCaBundle(in->network.ca_data, in->network.ca_size);
+        cloudHttpDownloadBatchBegin();
+        ret = gameAssets(in);
+        cloudHttpDownloadBatchEnd();
+        cloudHttpSetCaBundle(NULL, 0);
+    }
+    if (ret >= 0) ret = flush();
+    if (ret >= 0) in->network.error[0] = 0;
+    in->result = ret;
+}
+/* The partition is built under a private name and renamed last, so a game
+ * entry appears only complete. An interrupted attempt leaves that private
+ * name, which the next attempt for the same game formats and reuses. */
+static void gameApply(void *arg)
+{
+    AppInstall *in = arg;
+    char path[48], final[48], file[MAX_PATH], name[40]; iox_stat_t stat;
+    unsigned char *list = NULL, *del = NULL; unsigned list_size = 0, del_size = 0;
+    int ret = releasePfs();
+    snprintf(path, sizeof(path), "hdd0:%s", in->game.pending);
+    snprintf(final, sizeof(final), "hdd0:%s", in->game.partition);
+    snprintf(name, sizeof(name), "%s", in->game.pending);
+    if (ret >= 0) ret = hddGameSystemCnf(&in->game, in->cnf);
+    if (ret >= 0) ret = hddGameInfo(&in->game, in->info);
+    if (ret >= 0) ret = fileXioGetStat(path, &stat);
+    if (ret == -ENOENT) {
+        context(in, "Creating 8 MiB launcher partition", path);
+        ret = hddCreatePfsExtent(8, in->game.pending);
+        in->metadata_error = ret == -EIO;
+        if (ret >= 0) ret = fileXioGetStat(path, &stat);
+    }
+    if (ret >= 0 && (stat.mode != 0x100 || stat.attr || stat.private_0 || stat.size != 8u * 2048 || stat.private_5 < 262144)) ret = -EEXIST;
+    if (ret >= 0) {
+        context(in, "Formatting launcher partition", path);
+        ret = hddFormatPfs(path);
+        in->metadata_error = ret == -EIO;
+    }
+    if (ret >= 0) ret = mountPartition(in, in->game.pending);
+    if (ret >= 0) ret = mkdirChecked("pfs3:/res");
+    if (ret >= 0) {
+        context(in, "Writing game metadata", "pfs3:/res/info.sys");
+        ret = writeFile("pfs3:/res/info.sys", in->info, strlen(in->info));
+    }
+    if (ret >= 0) {
+        context(in, "Installing game artwork", "pfs3:/res/jkt_001.png");
+        join(file, in->stage, "JACKET.PNG"); ret = copyFile(file, "pfs3:/res/jkt_001.png");
+    }
+    ret = unmountPartition(in, ret);
+    if (ret >= 0) { join(file, in->stage, "LIST.ICO"); ret = readFile(file, &list, &list_size, APP_MAX_ASSET); }
+    if (ret >= 0) { join(file, in->stage, "DELETE.ICO"); ret = readFile(file, &del, &del_size, APP_MAX_ASSET); }
+    if (ret >= 0) {
+        context(in, "Writing HDD launcher header", path);
+        ret = InjectHddAppAssets(name, in->cnf, in->settings, list, list_size, del, del_size);
+    }
+    free(list); free(del);
+    if (ret >= 0) {
+        context(in, "Publishing game entry", final);
+        ret = fileXioRename(path, final);
+    }
+    if (ret >= 0) ret = flush();
+    /* Downloads are disposable; a leftover folder is emptied by the next queue. */
+    if (ret >= 0 && in->index == in->count) removeTree(in->stage, 0);
+    in->result = ret;
+}
 static void appLoading(AppInstall *in, const char *title)
 {
     char label[96];
-    if (in->count > 1) snprintf(label, sizeof(label), "App %d of %d: %s", in->index, in->count, title);
+    if (in->count > 1) snprintf(label, sizeof(label), "%s %d of %d: %s", in->queue ? "Game" : "App", in->index, in->count, title);
     else snprintf(label, sizeof(label), "%s", title);
     dashLoadingBegin(label);
     dashLoadingFrame(in->source, 0, 0);
@@ -921,10 +1076,74 @@ void dashHddInstallApp(const char *psu_path)
     free(paths);
     dashSoundMaintain(); dashBgmStart();
 }
+static int installGame(const char *path, int index, int count, GameQueue *queue)
+{
+    int result = -1;
+    AppInstall *in = calloc(1, sizeof(*in));
+    if (!in) { dashModalMessage(DI_WARNING, "Game entries stopped", "Not enough memory for the next game.", path); return -1; }
+    in->index = index; in->count = count; in->queue = queue;
+    dashStrCopy(in->source, path, sizeof(in->source));
+    snprintf(in->stage, sizeof(in->stage), GAME_STAGE);
+    appLoading(in, "Reading HTTPS certificate");
+    if (!dashHttpsCaPath(in->network.ca_path, sizeof(in->network.ca_path)) || hddInstallLoadCa(&in->network) < 0) {
+        dashLoadingEnd();
+        dashModalMessage(DI_WARNING, "CA bundle unavailable", "Could not read WLE-UPDATE-CA.PEM beside Launchstation or in its settings folder.", NULL); goto cleanup;
+    }
+    in->network.jail = 1;
+    context(in, "Preparing network and HDD drivers", "hdd0: / ata0:");
+    dashLoadingFrame("Preparing network and HDD drivers", 0, 0);
+    if ((in->result = dashHddInstallPrepareStorage(&in->network)) < 0 ||
+        !run(in, "Downloading game icon and artwork", gamePrepare) || !run(in, "Adding game entry", gameApply)) {
+        char message[512];
+        dashLoadingEnd();
+        snprintf(message, sizeof(message), "%s (error %d). %s", in->operation ? in->operation : "Stopped", in->result,
+                 in->network.error[0] ? in->network.error : "The operation failed; see the affected device or path below.");
+        dashModalMessage(DI_WARNING, "Game entry not added", message, in->location[0] ? in->location : in->source);
+        goto cleanup;
+    }
+    result = 1;
+    filerSizeCacheInvalidate("hdd0:/");
+cleanup:
+    dashLoadingEnd();
+    hddInstallRelease(&in->network); free(in);
+    return result;
+}
+void dashHddInstallGame(void)
+{
+    char **paths = NULL, message[160];
+    GameQueue queue;
+    int count, added = 0;
+    if (!dashWorkerAwaitAll("Preparing game entries")) return;
+    if (console_is_PSX) {
+        dashModalMessage(DI_WARNING, "Game entries unavailable", "This requires a PS2 APA Jail HDD with HOSDMenu.", NULL); return;
+    }
+    if (vmcMounted[0] || vmcMounted[1] || isFtpServerRunning() || isSmbServerRunning()) {
+        dashModalMessage(DI_WARNING, "HDD busy", "Unmount VMCs and stop file servers before adding game entries.", NULL); return;
+    }
+    if (!dashModalConfirm("Add PS2 games to the HDD menu", "Choose game ISOs in ata0:/DVD or ata0:/CD. Each game gets its own entry in PSBBN and HOSDMenu that starts it with RiptOPL, using an 8 MiB APA partition. The title is the file name. Requires an Internet connection for icons and artwork from PSBBN DP.", "Continue", 0)) return;
+    count = dashPickFiles("Choose PS2 game ISOs", "ata0:/DVD/", "ISO", &paths);
+    if (!count) return;
+    memset(&queue, 0, sizeof(queue));
+    dashSoundShutdown();
+    for (int i = 0; i < count; i++) {
+        if (installGame(paths[i], i + 1, count, &queue) != 1) break;
+        added++;
+    }
+    snprintf(message, sizeof(message), "%d of %d game entries added.%s", added, count,
+             added == count ? "" : " The queue stopped; the remaining games were not added.");
+    dashModalMessage(added == count ? DI_CHECK : DI_WARNING, added == count ? "Game entries added" : "Game entries incomplete", message, NULL);
+    for (int i = 0; i < count; i++) free(paths[i]);
+    free(paths);
+    dashSoundMaintain(); dashBgmStart();
+}
 #else
 void dashHddInstallApp(const char *psu_path)
 {
     (void)psu_path;
     dashModalMessage(DI_WARNING, "App installer unavailable", "This build requires networking, HTTPS and ATA filesystem support.", NULL);
+}
+void dashHddInstallGame(void)
+{
+    dashModalMessage(DI_WARNING, "Game entries unavailable", "This build requires networking, HTTPS and ATA filesystem support.", NULL);
 }
 #endif

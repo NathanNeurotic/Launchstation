@@ -83,7 +83,7 @@ static int dashModalConfirmTable(const char *title,const DashTableRow *rows,int 
     if(selected!=HDD_FORMAT_EXFAT)assert(!strcmp(rows[2].label,"APA total space"));
     assert(!confirms);confirms++;
     assert(!strcmp(reviewValue(rows,count,"Format"),selected==0?"APA":selected==1?"exFAT":"APA Jail (APA + exFAT)"));
-    if(selected!=HDD_FORMAT_APA)assert(!strcmp(reviewValue(rows,count,"exFAT label / cluster"),"PS2 / 32 KiB"));
+    if(selected!=HDD_FORMAT_APA)assert(!strcmp(reviewValue(rows,count,"exFAT label / cluster"),selected==HDD_FORMAT_APA_JAIL?"OPL / 32 KiB":"PS2 / 32 KiB"));
     if(selected==HDD_FORMAT_APA_JAIL)assert(!strcmp(reviewValue(rows,count,"Recovery"),"32 MiB"));
     if(install_flags&HDD_INSTALL_PSBBN){
         assert(!strcmp(reviewValue(rows,count,"PSBBN language"),"French"));
@@ -191,6 +191,8 @@ browser = (root / "src/filer_browser.c").read_text()
 vmc_unmount = browser[browser.index("int filerUnmountVmc(int slot)\n{"):browser.index("/* Writes icon.sys", browser.index("int filerUnmountVmc(int slot)\n{"))]
 job_start = source.index("static void hddJobRun(void *arg)\n{")
 job = source[job_start:source.index("static void hddJobFree(HddJob *j)\n{", job_start)]
+release_start = source.index("static int releaseForRawWrite(void)\n{")
+release = source[release_start:source.index("\n}\n", release_start) + 3]
 job_types = source[source.index("enum {\n\tHOP_SCAN"):source.index("} HddJob;") + len("} HddJob;")]
 vmc_code = r'''
 #include <assert.h>
@@ -255,7 +257,8 @@ static int unmountForRename(const char *p){(void)p;return 0;}
 static void systemAppRun(HddJob*j){j->ret=-ENOENT;}
 static int pfsProbeMount(const char*p,char d[16],int*slot){(void)p;(void)d;(void)slot;return -ENOENT;}
 static int pfsProbeClose(int slot,int result){(void)slot;return result;}
-''' + vmc_unmount + "\n" + job + r'''
+static void dpRepairRun(HddJob*j){j->ret=-ENOENT;}
+''' + vmc_unmount + "\n" + release + job + r'''
 int main(void) {
     HddJob j = {0};
     j.op = HOP_FORMAT;
@@ -284,5 +287,6 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-vmc-") as temp:
 library = (root / "ee_libs/hdd/libhdd.c").read_text()
 assert library.count("hddCheckAllocation((u32)partSize * 2048)") == 3
 assert "ee_libs/hdd/libhdd.c" in (root / "ps2.yaml").read_text()
-assert source.index("filerUnmountVmc(i)", source.index("case HOP_FORMAT:")) < source.index("hddFormatDisk(&j->format_plan")
+assert "filerUnmountVmc(i)" in release
+assert source.index("releaseForRawWrite()", source.index("case HOP_FORMAT:")) < source.index("hddFormatDisk(&j->format_plan")
 print("PASS: shared create/expand guards in both builds; VMC unmount precedes formatting")

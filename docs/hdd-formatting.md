@@ -8,7 +8,7 @@ format and its capacity summary have been selected.
 | --- | --- |
 | APA | Existing APA formatter and PFS system partitions |
 | exFAT | MBR, one partition starting at 1 MiB, label `PS2`, 32 KiB clusters |
-| APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `PS2` with 32 KiB clusters |
+| APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `OPL` with 32 KiB clusters |
 
 The APA Jail size selector reserves **additional** space after the standard
 APA system partitions. It uses 128 MiB increments and permits zero additional
@@ -95,6 +95,28 @@ app until publication completes. With no valid journal, staging may restart
 if it contains only installer files. Unknown files and staged app or backup
 directories are kept. A pending launcher without durable ownership evidence
 is left untouched.
+
+## Add PS2 games to the HDD menu
+
+On an APA Jail HDD with HOSDMenu, **Add PS2 games to the HDD menu…** in HDD
+Manager picks one or more `.iso` files from `ata0:/DVD/` or `ata0:/CD/` and
+gives each an 8 MiB `PP.<game ID>.01.<TITLE>` launcher partition in the layout
+PSBBN DP's PC Game Installer writes, so the game shows in the HDD menu and
+starts through the RiptOPL launcher that the PSBBN DP install put in
+`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). The action stops when
+that launcher is not on the drive. The game file itself is not moved or
+changed.
+
+The game ID is read from the disc image. The title is taken from the file
+name (without the extension and an optional leading game ID); there is no
+title database on the console. Internet access is required: the icon comes
+from CosmicScale's HDD-OSD-Icon-Database and the cover from
+psbbn-art-database, with PSBBN DP's generic disc icon and cover used when a
+game has none. A game that already has a launcher is skipped. The partition
+is created under a temporary name and renamed once complete, so an
+interrupted run leaves no half-made entry in the menu; selecting the game
+again finishes it. `.zso` files are not offered. PSBBN DP's PC Game Installer
+rebuilds all launchers on its next run and replaces these with its own.
 
 APA header writes report their failures, and the HDD driver keeps its
 recovery journal until every header is written. After a create or format I/O
@@ -223,8 +245,33 @@ With Linux Off, its archive/kernels and both extra partitions are omitted.
 
 The system archive's Unix permissions, owners, hard links, symlinks and device
 nodes are preserved in ext2. The music volume is FAT32, matching DP's Linux
-layout; the external-facing APA-Jail partition remains exFAT with label `PS2`.
+layout; the external-facing APA-Jail partition is exFAT with label `OPL`, the
+label PSBBN DP's PC tools search for.
 Boot configuration is generated for the actual installed components and paths.
+
+APA-Jail installs with HOSDMenu also write `version.txt` to the exFAT root, in
+the format of PSBBN DP's own installers: the installed PSBBN DP, language and
+OSDMenu versions, `LANG`, and `APA_SIZE` (the APA area in MiB). PSBBN DP's PC
+Game Installer and updater read those values, use `APA_SIZE` to stay inside the
+APA area, and stop with an error when the file or its values are missing.
+Drives formatted by an earlier Launchstation build have the label `PS2` and no
+`version.txt`, so those PC tools do not detect them. On such a drive, with
+HOSDMenu installed, HDD Manager's Options show **Repair for PSBBN DP PC
+tools...**. It adds what is missing and changes nothing else:
+
+- `version.txt`, only when the exFAT root has none. `APA_SIZE` is read from
+  the drive's own partition table, `OSDMenu` from the installed HOSDMenu, and
+  `LANG` from the installed boot settings. The earlier build did not record
+  which PSBBN DP release it installed, so the first line is `4.0.0`, the oldest
+  release DP's PC Game Installer accepts, and the language and channel versions
+  are left empty. DP's own updater will therefore offer its update once, and
+  that update writes the real versions.
+- The exFAT label, rewritten from `PS2` to `OPL` as one directory sector that
+  is read back and compared. The IOP is then reset so every driver sees the
+  new label.
+
+Stop the FTP and SMB servers first. A drive that is already correct reports
+that there is nothing to repair.
 Pure APA boots HOSDMenu; PSBBN installs boot PSBBN with `-dev9=NICHDD` and offer
 HOSDMenu on Cross. Start/Select hotkeys launch the included apps when present.
 
