@@ -4,8 +4,12 @@
 #include <stdint.h>
 #include "hdd_filesystem.h"
 
-enum { HDD_FORMAT_APA, HDD_FORMAT_EXFAT, HDD_FORMAT_APA_JAIL };
+/* APA_JAIL is PSBBN DP's A2 layout, which its PC tools need. APA_JAIL_D is
+ * Berion's type D from the PS2 HDD Formatter of PS2 HDD Helper. */
+enum { HDD_FORMAT_APA, HDD_FORMAT_EXFAT, HDD_FORMAT_APA_JAIL, HDD_FORMAT_APA_JAIL_D };
 #define HDD_FORMAT_RECOVERY_MB 32u
+/* Type D: 128 MiB __.recovery and 128 MiB +OPL after the system partitions. */
+#define HDD_FORMAT_D_EXTRA_MB 256u
 #define HDD_FORMAT_CLUSTER_BYTES 32768u
 
 typedef struct {
@@ -21,7 +25,9 @@ typedef struct {
     int (*write)(void *, uint32_t, unsigned, const void *);
     int (*zero)(void *, uint32_t, uint32_t);
     int (*flush)(void *);
-    int (*apa)(void *);
+    /* Runs the existing APA formatter. For type D it also creates __.recovery
+     * (128 MiB, CFS) and +OPL (128 MiB, PFS) directly after __common. */
+    int (*apa)(void *, const HddFormatPlan *);
     void (*progress)(void *, const char *, uint32_t, uint32_t);
 } HddFormatIo;
 

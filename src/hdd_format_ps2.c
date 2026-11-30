@@ -79,8 +79,39 @@ static int zeroDisk(void *ctx, uint32_t lba, uint32_t count)
 }
 static int flushDisk(void *ctx)
 { (void)ctx; return call(HF_FLUSH, 0, 0, 64, 64); }
-static int apaDisk(void *ctx)
-{ (void)ctx; return hddFormat(); }
+static int apaDisk(void *ctx, const HddFormatPlan *plan)
+{
+    static const char config[] = "hdd_partition=__common\r\n";
+    int ret = hddFormat(), fd, closed;
+    (void)ctx;
+    if (ret < 0 || plan->kind != HDD_FORMAT_APA_JAIL_D) return ret;
+    /* Berion's type D. The driver appends each partition to the chain, so
+     * __.recovery lands directly after __common; the formatter verifies it.
+     * +OPL exists so that an old OPL does not create it on top of exFAT. */
+    fd = fileXioOpen("hdd0:__.recovery,,,128M,CFS", FIO_O_CREAT | FIO_O_EXCL | FIO_O_RDWR, 0);
+    hddInstallLog("FORMAT type D: __.recovery rc=%d", fd);
+    if (fd < 0) return fd;
+    ret = fileXioClose(fd);
+    if (ret < 0) return ret;
+    ret = hddMakeFilesystem(128, "OPL", FS_GROUP_COMMON);
+    hddInstallLog("FORMAT type D: +OPL rc=%d", ret);
+    if (ret < 0) return ret;
+    /* Points OPL at __common, as PS2 HDD Helper does. */
+    ret = fileXioMount("pfs2:", "hdd0:__common", FIO_MT_RDWR);
+    if (ret < 0) return ret;
+    ret = fileXioMkdir("pfs2:/OPL", 0777);
+    if (ret >= 0 || ret == -EEXIST) {
+        fd = ret = fileXioOpen("pfs2:/OPL/conf_hdd.cfg", FIO_O_CREAT | FIO_O_TRUNC | FIO_O_WRONLY, 0666);
+        if (fd >= 0) {
+            ret = fileXioWrite(fd, config, sizeof(config) - 1);
+            ret = ret == (int)sizeof(config) - 1 ? 0 : ret < 0 ? ret : -EIO;
+            closed = fileXioClose(fd); if (ret >= 0) ret = closed;
+        }
+    }
+    closed = fileXioUmount("pfs2:"); if (ret >= 0) ret = closed;
+    hddInstallLog("FORMAT type D: conf_hdd.cfg rc=%d", ret);
+    return ret < 0 ? ret : 0;
+}
 static void progress(void *ctx, const char *stage, uint32_t done, uint32_t total)
 {
     static const char *const stages[] = {"Clearing old disk metadata", "Clearing old GPT backup",

@@ -1,6 +1,6 @@
 # HDD formatting
 
-HDD Manager offers three destructive whole-drive formats. All formats erase
+HDD Manager offers four destructive whole-drive formats. All formats erase
 existing partitions and require the existing two confirmations, after the
 format and its capacity summary have been selected.
 
@@ -9,6 +9,39 @@ format and its capacity summary have been selected.
 | APA | Existing APA formatter and PFS system partitions |
 | exFAT | MBR, one partition starting at 1 MiB, label `PS2`, 32 KiB clusters |
 | APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `OPL` with 32 KiB clusters |
+| APA Jail type D (APA + exFAT) | `APAJ-D` marker, APA area, one MBR entry for exFAT `GAMES` with 32 KiB clusters, 124 MiB FAT16 `RECOVERY` inside the `__.recovery` partition |
+
+## APA Jail type D
+
+Type D is the current APA Jail layout by **Berion**, as written by the PS2 HDD
+Formatter of PS2 HDD Helper. Launchstation recreates it on the console:
+
+- The standard system partitions (2 GiB), then `__.recovery` (128 MiB, CFS) and
+  `+OPL` (128 MiB, PFS), then any additional APA space chosen in 128 MiB steps.
+  `+OPL` is there so that an old Open PS2 Loader does not create it on top of
+  the exFAT volume. `__common/OPL/conf_hdd.cfg` points OPL at `__common`.
+- Sector 0 carries `APAJ-D` at offset 0xE0 and **one** MBR entry, type `07`,
+  for the exFAT volume. There are no hidden entries for the APA area. The
+  eight bytes at 0xE8 are left zero; a reader should take the APA size from
+  the start of that entry or from the APA chain.
+- The recovery volume is FAT16 at byte offset 2,151,677,952 (2 GiB + 4 MiB),
+  inside `__.recovery` behind its 4 MiB attribute area. It holds
+  `apa_index.gz`, a gzip copy of the first 128 MiB taken at format time, and
+  `README.TXT`. PS2 HDD Helper writes `apa_index.xz`; the console has no xz
+  compressor.
+- It needs a drive larger than 32 GiB, because the layout assumes the full
+  2 GiB of system partitions. Formatting on the console is limited to 2 TiB.
+
+Type D is **format only**. The software installers, the PSBBN game installer
+and PSBBN Definitive Project's PC tools need the A2 layout above: those PC
+tools mount the third MBR partition, which a type D drive does not have.
+
+HDD Manager also recognises drives made by PS2 HDD Helper as type D or type E
+(protective MBR and GPT, for drives over 2 TiB on a PC) and keeps new APA
+partitions in front of the PC volume. Launchstation does not format type E.
+Any other partition map on an APA drive disables new APA allocations.
+
+Not tested on a PS2. Verified on disk images only.
 
 The APA Jail size selector reserves **additional** space after the standard
 APA system partitions. It uses 128 MiB increments and permits zero additional

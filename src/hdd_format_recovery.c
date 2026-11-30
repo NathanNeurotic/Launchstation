@@ -1,5 +1,6 @@
-/* Minimal, single-group 32 MiB ext2 recovery volume. No ext2 library or
- * filesystem driver is added to the resident application. */
+/* Minimal recovery volumes: a single-group 32 MiB ext2 for APA Jail A2, and
+ * a 124 MiB FAT16 inside the __.recovery partition for Berion's type D. No
+ * filesystem library or driver is added to the resident application. */
 #include "hdd_format.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -12,6 +13,17 @@
 #define BACKUP_BLOCK 8180u
 #define NOTE_BLOCK 8185u
 #define MAX_GZIP_BLOCKS (12u + 1024u)
+/* Type D FAT16, in 4 KiB blocks: boot, two FATs of 16, root directory of 4. */
+#define FAT_BLOCKS 31744u
+#define FAT_DATA_FIRST 37u
+
+static const char recovery_note_d[] =
+    "Launchstation APA Jail type D recovery (layout by Berion, PS2 HDD Helper)\r\n"
+    "apa_index.gz: gzip copy of the first 128 MiB of the drive, taken when it was formatted.\r\n"
+    "It holds the APA root header with the APA Jail marker and the MBR partition table.\r\n"
+    "It is not a backup of partitions made later.\r\n"
+    "PS2 HDD Helper writes apa_index.xz; a PS2 has no xz compressor, so this is gzip.\r\n"
+    "Restoring it overwrites disk metadata; make a full disk image first.\r\n";
 
 static const char recovery_note[] =
     "Launchstation APA Jail A2 recovery\n"
@@ -27,7 +39,7 @@ static void p32(unsigned char *p, uint32_t v) { p16(p, v); p16(p + 2, v >> 16); 
 
 static int writeBlock(const HddFormatPlan *p, const HddFormatIo *io, uint32_t block, const void *data)
 {
-    if (block >= BLOCKS) return -EINVAL;
+    if (block >= (p->kind == HDD_FORMAT_APA_JAIL_D ? FAT_BLOCKS : BLOCKS)) return -EINVAL;
     return io->write(io->context, p->recovery_start + block * 8, 8, data);
 }
 
@@ -35,7 +47,7 @@ typedef struct {
     const HddFormatPlan *plan;
     const HddFormatIo *io;
     unsigned char *block;
-    uint32_t length, blocks, fill;
+    uint32_t length, blocks, fill, first;
 } GzipFile;
 
 static int append(GzipFile *f, const unsigned char *data, unsigned size)
@@ -48,7 +60,7 @@ static int append(GzipFile *f, const unsigned char *data, unsigned size)
         memcpy(f->block + f->fill, data, n);
         f->fill += n; f->length += n; size -= n; data += n;
         if (f->fill == BLOCK) {
-            ret = writeBlock(f->plan, f->io, DATA_FIRST + f->blocks, f->block);
+            ret = writeBlock(f->plan, f->io, f->first + f->blocks, f->block);
             if (ret < 0) return ret;
             f->blocks++; f->fill = 0;
         }
@@ -88,7 +100,7 @@ static int backupIndex(GzipFile *f, unsigned char *input, unsigned char *output)
     deflateEnd(&stream);
     if (ret >= 0 && f->fill) {
         memset(f->block + f->fill, 0, BLOCK - f->fill);
-        ret = writeBlock(f->plan, f->io, DATA_FIRST + f->blocks, f->block);
+        ret = writeBlock(f->plan, f->io, f->first + f->blocks, f->block);
         if (ret >= 0) f->blocks++;
     }
     return ret;
@@ -114,6 +126,63 @@ static unsigned dirEntry(unsigned char *b, unsigned pos, unsigned ino, const cha
     return pos + length;
 }
 
+static void fatName(unsigned char *e, const char *name, uint32_t cluster, uint32_t size)
+{
+    memcpy(e, name, 11);
+    e[11] = 0x20; p16(e + 16, 0x21); p16(e + 24, 0x21); /* 1980-01-01 */
+    p16(e + 26, cluster); p32(e + 28, size);
+}
+
+/* Type D: the same snapshot as A2, in a FAT16 volume PCs mount at a fixed
+ * byte offset. The boot sector is written last, so a failed format leaves no
+ * mountable volume. Files are contiguous from cluster 2; a cluster is one
+ * 4 KiB block. */
+static int fat16(const HddFormatPlan *p, const HddFormatIo *io, GzipFile *file,
+                 unsigned char *input, unsigned char *out, unsigned char *block)
+{
+    static const char long_name[] = "apa_index.gz";
+    uint32_t note = sizeof(recovery_note_d) - 1, i;
+    unsigned char sum = 0;
+    int ret;
+    file->first = FAT_DATA_FIRST;
+    ret = io->zero(io->context, p->recovery_start, FAT_DATA_FIRST * 8);
+    if (ret >= 0) ret = backupIndex(file, input, out);
+    if (ret < 0) return ret;
+    memset(block, 0, BLOCK); memcpy(block, recovery_note_d, note);
+    ret = writeBlock(p, io, FAT_DATA_FIRST + file->blocks, block);
+    if (ret < 0) return ret;
+    memset(block, 0, BLOCK);
+    p16(block, 0xfff8); p16(block + 2, 0xffff);
+    for (i = 0; i < file->blocks; i++) p16(block + (2 + i) * 2, i + 1 < file->blocks ? 3 + i : 0xffff);
+    p16(block + (2 + file->blocks) * 2, 0xffff);
+    ret = writeBlock(p, io, 1, block);
+    if (ret >= 0) ret = writeBlock(p, io, 17, block);
+    if (ret < 0) return ret;
+    /* Root: volume label, one long-name entry for apa_index.gz, the note. */
+    memset(block, 0, BLOCK);
+    memcpy(block, "RECOVERY   ", 11); block[11] = 0x08;
+    fatName(block + 64, "APA_IN~1GZ ", 2, file->length);
+    for (i = 0; i < 11; i++) sum = (unsigned char)((sum >> 1 | sum << 7) + block[64 + i]);
+    block[32] = 0x41; block[32 + 11] = 0x0f; block[32 + 13] = sum;
+    for (i = 0; i < 13; i++) {
+        unsigned at = 32 + (i < 5 ? 1 + i * 2 : i < 11 ? 14 + (i - 5) * 2 : 28 + (i - 11) * 2);
+        p16(block + at, i < sizeof(long_name) ? (unsigned char)long_name[i] : 0xffff);
+    }
+    fatName(block + 96, "README  TXT", 2 + file->blocks, note);
+    ret = writeBlock(p, io, 33, block);
+    if (ret < 0) return ret;
+    memset(block, 0, BLOCK);
+    memcpy(block, "\xeb\x3c\x90" "MSDOS5.0", 11);
+    p16(block + 11, 512); block[13] = 8; p16(block + 14, 8); block[16] = 2;
+    p16(block + 17, 512); block[21] = 0xf8; p16(block + 22, 128);
+    p16(block + 24, 63); p16(block + 26, 255);
+    p32(block + 28, p->recovery_start); p32(block + 32, FAT_BLOCKS * 8);
+    block[36] = 0x80; block[38] = 0x29; p32(block + 39, p->serial);
+    memcpy(block + 43, "RECOVERY   FAT16   ", 19);
+    block[510] = 0x55; block[511] = 0xaa;
+    return writeBlock(p, io, 0, block);
+}
+
 int hddFormatRecovery(const HddFormatPlan *p, const HddFormatIo *io)
 {
     unsigned char *memory = calloc(1, 32768 + BLOCK * 2), *input, *out, *block, *table;
@@ -123,7 +192,8 @@ int hddFormatRecovery(const HddFormatPlan *p, const HddFormatIo *io)
     if (!memory) return -ENOMEM;
     input = memory; out = memory + 32768; block = out + BLOCK;
     memset(&file, 0, sizeof(file));
-    file.plan = p; file.io = io; file.block = block;
+    file.plan = p; file.io = io; file.block = block; file.first = DATA_FIRST;
+    if (p->kind == HDD_FORMAT_APA_JAIL_D) { ret = fat16(p, io, &file, input, out, block); goto done; }
     /* Start with invalid superblocks. Only publish a clean filesystem after
      * every recovery file and metadata block has been written. */
     ret = io->zero(io->context, p->recovery_start, 16 * 8);
