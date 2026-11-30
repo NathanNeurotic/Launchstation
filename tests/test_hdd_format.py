@@ -325,7 +325,11 @@ def e_limits(lib, directory):
     # The driver's journal at sector 8 does not disturb the two entries.
     os.pwrite(image.fd, struct.pack("<II", 0x4150414c, 0), 8 * 512)
     check(head, entries, 0)
-    for table in (gpt_entry(protection, 2048, 2048 + apa - 1) + gpt_entry(protection, apa + 2048, sectors - 2048),
+    # The limit is the end of the protection area, wherever the PC volume starts.
+    check(head, entries[:128] + gpt_entry(basic, apa + 1024 * MB, sectors - 2048), 0)
+    for table in (entries + gpt_entry(basic, apa + 2048, apa + 4096),
+                  entries + bytes(128) + gpt_entry(basic, sectors - 4096, sectors - 2048),
+                  gpt_entry(protection, 2048, 2048 + apa - 1) + gpt_entry(protection, apa + 2048, sectors - 2048),
                   gpt_entry(protection, 4096, 2048 + apa - 1) + entries[128:],
                   gpt_entry(protection, 2048, apa + 4096) + entries[128:],
                   entries[:128] + gpt_entry(basic, apa + 2048, sectors),
