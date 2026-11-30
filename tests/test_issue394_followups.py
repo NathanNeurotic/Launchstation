@@ -6,7 +6,7 @@ store = (Path(__file__).resolve().parents[1] / "src/dash_store.c").read_text(enc
 a = store.index("void dashStorePushRecent(")
 body = store[a:store.index("void dashStoreClearRecent(", a)]
 find = body.index("idx = listFind(dashLists.recent")
-skip = body.index("if (idx == 0)\n\t\treturn;")
+skip = body.index("if (idx == 0 && !save_failed[SAVE_LISTS])\n\t\treturn;")
 save = body.index("dashStoreSaveLists();")
 assert find < skip < save, "the unchanged-list return must come before the save"
 

@@ -45,6 +45,8 @@ code = r'''
 typedef struct{int icon;int state;char name[48];char mount[24];char browse[24];}DashDevice;
 static int present[MC_UNITS];
 static int filerRootMcPresent(int port, int *type, int *free_kb){(void)type;(void)free_kb;return present[port];}
+static int taps, listed_taps;
+static int mcUnitAvailable(int unit){return (taps >> (unit & 1)) & 1;}
 ''' + function(devices, "int dashDevicesMultitapChanged(") + r'''
 static DashDevice row(int icon, const char *mount){DashDevice d;memset(&d,0,sizeof(d));d.icon=icon;strcpy(d.mount,mount);return d;}
 int main(void){
@@ -60,6 +62,10 @@ int main(void){
  assert(!dashDevicesMultitapChanged(d,4));
  present[3]=0; /* and is taken out */
  assert(dashDevicesMultitapChanged(d,4));
+ present[3]=1; taps=1; /* a multitap appears on port 1: mc0's row is renamed */
+ assert(dashDevicesMultitapChanged(d,4));
+ listed_taps=1;
+ assert(!dashDevicesMultitapChanged(d,4));
  return 0;
 }
 '''

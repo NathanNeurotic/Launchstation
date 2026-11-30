@@ -425,11 +425,17 @@ void dashDevicesRefreshMemoryCards(DashDevice *devs, int count)
 	}
 }
 
+static int listed_taps; /* bit N: port N had a multitap when the list was built */
+
 /* Nonzero when the multitap rows in devs no longer match the cards that
  * answer behind a multitap: the list needs rebuilding. Cached, no I/O. */
 int dashDevicesMultitapChanged(const DashDevice *devs, int count)
 {
 	int i, unit, listed = 0, present = 0;
+
+	/* A multitap came or went: the port's own row changes its name. */
+	if (listed_taps != (mcUnitAvailable(2) | mcUnitAvailable(3) << 1))
+		return 1;
 
 	for (i = 0; i < count; i++)
 		if (devs[i].icon == DI_MC && (unit = mcPathUnit(devs[i].mount)) > 1 && devs[i].mount[4] == '\0')
@@ -466,6 +472,7 @@ int dashDevicesList(DashDevice *out, int max)
 
 	/* Picks up a multitap plugged in since the last list. */
 	mcMultitapRefresh();
+	listed_taps = mcUnitAvailable(2) | mcUnitAvailable(3) << 1;
 	for (port = 0; port < MC_UNITS; port++) {
 		char name[32], mount[8], browse[8];
 
