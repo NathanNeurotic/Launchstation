@@ -240,8 +240,11 @@ int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
     if (at >= length) return -ENOTSUP;
     *lba = exfat + (uint32_t)at;
     ret = read(context, *lba, sector); if (ret < 0) return ret;
-    /* The label entry, an unused label slot, or the first free entry. */
-    for (i = 0; i < 16 && sector[i * 32] != 0x83 && sector[i * 32] != 0x03 && sector[i * 32]; i++) {}
+    /* The label entry if this sector has one, else an unused label slot or
+     * the first free entry. Only one label entry may be in use. */
+    for (i = 0; i < 16 && sector[i * 32] != 0x83 && sector[i * 32]; i++) {}
+    if (i == 16 || !sector[i * 32])
+        for (i = 0; i < 16 && sector[i * 32] != 0x03 && sector[i * 32]; i++) {}
     if (i >= 15 && (i == 16 || !sector[i * 32])) return -ENOSPC;
     if (!memcmp(sector + i * 32, opl, sizeof(opl))) return 0;
     memset(sector + i * 32, 0, 32); memcpy(sector + i * 32, opl, sizeof(opl));

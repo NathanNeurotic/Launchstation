@@ -2,7 +2,8 @@
 
 The [visual gallery](https://nathanneurotic.github.io/Launchstation/ui-captures.html)
 shows all 18 built-in theme presets using the same populated sample library. These are
-real captures of released build 974 in RIPPCSX2, not drawn UI mockups.
+real captures in RIPPCSX2, not drawn UI mockups: the default theme image below is from
+development commit `db1f6ce`, the others from released build 974.
 
 ![Default theme (Crystal): floating application icons on a dark blue starfield, thin Emotion Engine lettering and a light-blue selected tab](../docs-site/static/assets/ui/theme-crystal.png)
 

@@ -39,7 +39,7 @@ typedef struct {
     const char *operation;
     char location[MAX_PATH];
     int result, resumed, mounted, cleanup_error, committed, metadata_error;
-    int index, count;
+    int index, count, skipped;
 } AppInstall;
 
 static void context(AppInstall *in, const char *operation, const char *path)
@@ -867,9 +867,14 @@ static void gamePrepare(void *arg)
     ret = fileXioGetStat(path, &stat);
     if (ret >= 0) {
         snprintf(in->network.error, sizeof(in->network.error), "This game already has an entry.");
-        in->result = -EEXIST; return;
+        in->skipped = 1; in->result = -EEXIST; return;
     }
-    if (ret == -ENOENT) ret = space;
+    /* A launcher left by an interrupted attempt is reused and needs no free space. */
+    if (ret == -ENOENT) {
+        snprintf(path, sizeof(path), "hdd0:%s", in->game.pending);
+        ret = fileXioGetStat(path, &stat);
+        if (ret == -ENOENT) ret = space;
+    }
     if (ret == -ENOSPC) snprintf(in->network.error, sizeof(in->network.error), "There is no suitable free APA space for an 8 MiB launcher.");
     if (ret < 0) { in->result = ret; return; }
     context(in, "Preparing download folder", in->stage);
@@ -935,8 +940,9 @@ static void gameApply(void *arg)
     if (ret >= 0) {
         context(in, "Publishing game entry", final);
         ret = fileXioRename(path, final);
+        if (ret >= 0 && (ret = flush()) < 0)
+            snprintf(in->network.error, sizeof(in->network.error), "The game entry was created, but the drive did not confirm the write. Check that it appears in the HDD menu.");
     }
-    if (ret >= 0) ret = flush();
     /* Downloads are disposable; a leftover folder is emptied by the next queue. */
     if (ret >= 0 && in->index == in->count) removeTree(in->stage, 0);
     in->result = ret;
@@ -1096,6 +1102,7 @@ static int installGame(const char *path, int index, int count, GameQueue *queue)
         !run(in, "Downloading game icon and artwork", gamePrepare) || !run(in, "Adding game entry", gameApply)) {
         char message[512];
         dashLoadingEnd();
+        if (in->skipped) { result = 0; goto cleanup; }
         snprintf(message, sizeof(message), "%s (error %d). %s", in->operation ? in->operation : "Stopped", in->result,
                  in->network.error[0] ? in->network.error : "The operation failed; see the affected device or path below.");
         dashModalMessage(DI_WARNING, "Game entry not added", message, in->location[0] ? in->location : in->source);
@@ -1112,7 +1119,7 @@ void dashHddInstallGame(void)
 {
     char **paths = NULL, message[160];
     GameQueue queue;
-    int count, added = 0;
+    int count, added = 0, skipped = 0, done = 0;
     if (!dashWorkerAwaitAll("Preparing game entries")) return;
     if (console_is_PSX) {
         dashModalMessage(DI_WARNING, "Game entries unavailable", "This requires a PS2 APA Jail HDD with HOSDMenu.", NULL); return;
@@ -1126,12 +1133,14 @@ void dashHddInstallGame(void)
     memset(&queue, 0, sizeof(queue));
     dashSoundShutdown();
     for (int i = 0; i < count; i++) {
-        if (installGame(paths[i], i + 1, count, &queue) != 1) break;
-        added++;
+        int ret = installGame(paths[i], i + 1, count, &queue);
+        if (ret < 0) break;
+        if (ret) added++; else skipped++;
+        done++;
     }
-    snprintf(message, sizeof(message), "%d of %d game entries added.%s", added, count,
-             added == count ? "" : " The queue stopped; the remaining games were not added.");
-    dashModalMessage(added == count ? DI_CHECK : DI_WARNING, added == count ? "Game entries added" : "Game entries incomplete", message, NULL);
+    snprintf(message, sizeof(message), "%d of %d game entries added, %d already had an entry.%s", added, count, skipped,
+             done == count ? "" : " The queue stopped; the remaining games were not added.");
+    dashModalMessage(done == count ? DI_CHECK : DI_WARNING, done == count ? "Game entries added" : "Game entries incomplete", message, NULL);
     for (int i = 0; i < count; i++) free(paths[i]);
     free(paths);
     dashSoundMaintain(); dashBgmStart();

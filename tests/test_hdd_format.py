@@ -309,6 +309,12 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
             os.pwrite(image.fd, b"\x85" + bytes(31), root_lba * 512)
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 1
             assert fixed.raw[:32] == b"\x85" + bytes(31) and fixed.raw[96:104] == root_data[:8]
+            # An unused label slot ahead of the label in use is not filled:
+            # a volume may have only one label entry in use.
+            saved = os.pread(image.fd, 96, root_lba * 512)
+            os.pwrite(image.fd, b"\x03" + bytes(31) + b"\x85" + bytes(31) + root_data[:32], root_lba * 512)
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 0
+            os.pwrite(image.fd, saved, root_lba * 512)
             image.fail_at = image.calls + 3
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == -errno.EIO
             image.fail_at = None
