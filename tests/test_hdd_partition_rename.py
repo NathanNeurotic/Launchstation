@@ -154,6 +154,7 @@ static int runBootFlagJob(int op,int *result){(void)op;(void)result;assert(0);re
 static void actEnableBootFlag(void){assert(0);}
 static void actDpRepair(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}
+static void dashHddInstallGame(void){assert(0);}
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int n,int initial){
     assert(title&&subtitle&&!initial);
     for(int i=0;i<n;i++){

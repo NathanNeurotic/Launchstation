@@ -96,6 +96,28 @@ if it contains only installer files. Unknown files and staged app or backup
 directories are kept. A pending launcher without durable ownership evidence
 is left untouched.
 
+## Add PS2 games to the HDD menu
+
+On an APA Jail HDD with HOSDMenu, **Add PS2 games to the HDD menu…** in HDD
+Manager picks one or more `.iso` files from `ata0:/DVD/` or `ata0:/CD/` and
+gives each an 8 MiB `PP.<game ID>.01.<TITLE>` launcher partition in the layout
+PSBBN DP's PC Game Installer writes, so the game shows in the HDD menu and
+starts through the RiptOPL launcher that the PSBBN DP install put in
+`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). The action stops when
+that launcher is not on the drive. The game file itself is not moved or
+changed.
+
+The game ID is read from the disc image. The title is taken from the file
+name (without the extension and an optional leading game ID); there is no
+title database on the console. Internet access is required: the icon comes
+from CosmicScale's HDD-OSD-Icon-Database and the cover from
+psbbn-art-database, with PSBBN DP's generic disc icon and cover used when a
+game has none. A game that already has a launcher is skipped. The partition
+is created under a temporary name and renamed once complete, so an
+interrupted run leaves no half-made entry in the menu; selecting the game
+again finishes it. `.zso` files are not offered. PSBBN DP's PC Game Installer
+rebuilds all launchers on its next run and replaces these with its own.
+
 APA header writes report their failures, and the HDD driver keeps its
 recovery journal until every header is written. After a create or format I/O
 error, the installer reloads the IOP and storage drivers so that journal is

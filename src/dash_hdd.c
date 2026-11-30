@@ -1808,8 +1808,8 @@ static void actEnableBootFlag(void)
 static void partitionMenu(void)
 {
 	HddPart *p = (hm.n > 0 && sel < hm.n) ? &hm.parts[sel] : NULL;
-	DashMenuItem items[15];
-	int ids[15], n = 0, r, has_cnf = 0;
+	DashMenuItem items[16];
+	int ids[16], n = 0, r, has_cnf = 0;
 	int system = (p == NULL || p->type == HP_SYSTEM);
 	int reserved = (p != NULL && !strncmp(p->name, "__", 2));
 	enum {
@@ -1826,7 +1826,8 @@ static void partitionMenu(void)
 		A_INSTALL_APP,
 		A_VISIBILITY,
 		A_ENABLE_BOOT_FLAG,
-		A_DP_REPAIR
+		A_DP_REPAIR,
+		A_INSTALL_GAME
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
@@ -1858,6 +1859,8 @@ static void partitionMenu(void)
 	if (can_install && hosdmenu)
 		ADD(DI_ARCHIVE_EXTRACT, "Install apps from PSU...", hosd_detail ? hosd_detail : "8 MiB launcher; Internet required",
 		    hosdmenu < 0, A_INSTALL_APP);
+	if (can_install && hosdmenu > 0)
+		ADD(DI_DISC, "Add PS2 games to the HDD menu...", "8 MiB launcher; Internet required", 0, A_INSTALL_GAME);
 #endif
 	if (p != NULL) {
 		if (p->type == HP_HDL)
@@ -1889,6 +1892,10 @@ static void partitionMenu(void)
 	switch (ids[r]) {
 		case A_INSTALL_APP:
 			dashHddInstallApp(NULL);
+			afterChange();
+			break;
+		case A_INSTALL_GAME:
+			dashHddInstallGame();
 			afterChange();
 			break;
 		case A_CREATE:
