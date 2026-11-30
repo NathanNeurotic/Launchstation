@@ -42,7 +42,7 @@ A matching user-facing guide is on the [documentation site](https://nathanneurot
 | Monochrome | Solid colour | Black, white and grey; only the selection has colour |
 | CRT | Gradient + scanlines | Understated scanlines over the background only |
 | PSX | Ribbons | Charcoal with silver ribbons |
-| **Crystal** (default) | Crystal | The previous dashboard look (crystal towers, stars, glow, initials tiles) |
+| **Crystal** (default) | Crystal | The previous dashboard look (crystal towers, stars, glow) with floating tiles, text-colour selection, the Emotion Engine font at 115% and device icons |
 | Disc Error Red | Disc error red | Dark red clouds streaming past, a pulsing flare and rotating glass cubes |
 
 ### The OSD orbs

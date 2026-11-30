@@ -28,4 +28,18 @@ int hddAppJournalEncode(const HddAppJournal *journal, unsigned char bytes[HDD_AP
 int hddAppJournalDecode(HddAppJournal *journal, const unsigned char bytes[HDD_APP_JOURNAL_SIZE]);
 void dashHddInstallApp(const char *psu_path);
 
+/* A PS2 game image in ata0:/DVD or ata0:/CD and its 8 MiB launcher partition,
+ * in the layout of PSBBN DP's PC Game Installer. */
+typedef struct {
+    char id[12], title_id[12], title[65], file[100], partition[33], pending[33];
+    int dvd;
+} HddGame;
+/* id is the boot file name from the image's SYSTEM.CNF, such as SLUS_203.12.
+ * The title comes from the file name. */
+int hddGameInspect(const char *path, const char *id, HddGame *game);
+int hddGameIconSettings(const char *script, const HddGame *game, char out[1024]);
+int hddGameInfo(const HddGame *game, char out[1024]);
+int hddGameSystemCnf(const HddGame *game, char out[512]);
+void dashHddInstallGame(void);
+
 #endif

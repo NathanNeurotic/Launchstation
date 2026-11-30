@@ -181,6 +181,7 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
     lib.hddApaLimit.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.POINTER(c.c_uint32)]
     lib.hddApaCanAllocate.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.c_uint32]
     lib.hddFormatUpper.argtypes = [c.c_uint32]
+    lib.hddFormatLabelFix.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.c_char_p, c.POINTER(c.c_uint32), c.POINTER(c.c_uint32)]
     lib.hddFormatUpper.restype = c.c_uint32
 
     p = Plan()
@@ -289,8 +290,35 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
         assert heap + clusters * 64 <= p.exfat_sectors
         assert fatsize * 128 >= clusters + 2
         root_data = image.bytes(p.exfat_start + heap + (root - 2) * 64, 64)
-        assert root_data[0:2] == b"\x83\x03" and root_data[2:8].decode("utf-16-le") == "PS2"
+        assert root_data[0:2] == b"\x83\x03" and root_data[2:8].decode("utf-16-le") == ("OPL" if kind == JAIL else "PS2")
         assert root_data[32] == 0x81 and root_data[64] == 0x82
+        # Repair for drives an older build labelled PS2: only an APA-Jail
+        # drive qualifies, an OPL label is left alone, and the fix is the one
+        # root directory sector with nothing but the label entry changed.
+        fixed, at, apa = c.create_string_buffer(512), c.c_uint32(), c.c_uint32()
+        if kind == EXFAT:
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == -errno.ENOTSUP
+        else:
+            root_lba = p.exfat_start + heap + (root - 2) * 64
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 0
+            old = b"\x83\x03" + "PS2".encode("utf-16-le") + bytes(24)
+            os.pwrite(image.fd, old, root_lba * 512)
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 1
+            assert at.value == root_lba and fixed.raw == root_data[:512] and apa.value == p.apa_sectors
+            # A drive with no label entry gets one in the first free slot.
+            os.pwrite(image.fd, b"\x85" + bytes(31), root_lba * 512)
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 1
+            assert fixed.raw[:32] == b"\x85" + bytes(31) and fixed.raw[96:104] == root_data[:8]
+            # An unused label slot ahead of the label in use is not filled:
+            # a volume may have only one label entry in use.
+            saved = os.pread(image.fd, 96, root_lba * 512)
+            os.pwrite(image.fd, b"\x03" + bytes(31) + b"\x85" + bytes(31) + root_data[:32], root_lba * 512)
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 0
+            os.pwrite(image.fd, saved, root_lba * 512)
+            image.fail_at = image.calls + 3
+            assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == -errno.EIO
+            image.fail_at = None
+            os.pwrite(image.fd, root_data[:32], root_lba * 512)
         bitmap_first = get32(root_data, 52)
         bitmap_size = struct.unpack_from("<Q", root_data, 56)[0]
         bitmap = image.bytes(p.exfat_start + heap + (bitmap_first - 2) * 64, (bitmap_size + 511) // 512)[:bitmap_size]
@@ -361,4 +389,4 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
     assert not image.errors
     image.close()
 
-print("PASS: APA/exFAT/A2 layouts, PS2 label, 32 KiB clusters, boot/upcase checksums, recovery backup, allocation boundary and I/O failures")
+print("PASS: APA/exFAT/A2 layouts, PS2/OPL labels, 32 KiB clusters, boot/upcase checksums, recovery backup, allocation boundary and I/O failures")

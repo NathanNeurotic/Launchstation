@@ -129,6 +129,7 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
     uint32_t fat_size, heap, clusters, bitmap_size, bitmap_clusters, upcase_clusters;
     uint32_t upcase_first, root, allocated, i, j, sum = 0, lba;
     uint32_t max_clusters = p->exfat_sectors / CLUSTER;
+    const char *label;
     int ret;
     /* A conservative FAT size avoids geometry oscillations at alignment boundaries. */
     fat_size = (uint32_t)(((uint64_t)max_clusters + 2) * 4 + 511) / 512;
@@ -175,8 +176,10 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
         if (ret < 0) return ret;
     }
     memset(work, 0, 32768);
+    /* PSBBN DP's PC tools find an APA-Jail drive by its exFAT label "OPL". */
+    label = p->kind == HDD_FORMAT_APA_JAIL ? "OPL" : "PS2";
     work[0] = 0x83; work[1] = 3;
-    put16(work + 2, 'P'); put16(work + 4, 'S'); put16(work + 6, '2');
+    for (i = 0; i < 3; i++) put16(work + 2 + i * 2, label[i]);
     work[32] = 0x81; put32(work + 52, 2); put64(work + 56, bitmap_size);
     work[64] = 0x82; put32(work + 68, upcase_sum);
     put32(work + 84, upcase_first); put64(work + 88, upcase_size);
@@ -210,6 +213,42 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
         if (memcmp(actual, work + (lba % 12) * 512, 512)) return -EIO;
     }
     return 0;
+}
+
+/* An APA-Jail drive formatted by an older build carries the label PS2, which
+ * PSBBN DP's PC tools do not look for. Returns 0 when the label is OPL, or 1
+ * with the root directory sector to write at *lba to make it so. *apa is the
+ * size of the APA area, the first MBR partition. */
+int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
+                      unsigned char sector[512], uint32_t *lba, uint32_t *apa)
+{
+    static const unsigned char opl[8] = {0x83, 3, 'O', 0, 'P', 0, 'L', 0};
+    uint32_t exfat, length, heap, count, root, shift;
+    uint64_t at;
+    int ret, i;
+    if (!read || !sector || !lba || !apa) return -EINVAL;
+    ret = read(context, 0, sector); if (ret < 0) return ret;
+    exfat = get32(sector + 486); length = get32(sector + 490);
+    if (sector[510] != 0x55 || sector[511] != 0xaa || memcmp(sector + 224, "APAJ-A2", 7) ||
+        sector[450] != 0x17 || sector[466] != 0x17 || sector[482] != 0x07 ||
+        !exfat || !length || exfat >= sectors || length > sectors - exfat) return -ENOTSUP;
+    *apa = get32(sector + 458);
+    ret = read(context, exfat, sector); if (ret < 0) return ret;
+    heap = get32(sector + 88); count = get32(sector + 92); root = get32(sector + 96); shift = sector[109];
+    if (memcmp(sector + 3, "EXFAT   ", 8) || sector[108] != 9 || shift > 16 || root < 2 || root - 2 >= count) return -ENOTSUP;
+    at = (uint64_t)heap + ((uint64_t)(root - 2) << shift);
+    if (at >= length) return -ENOTSUP;
+    *lba = exfat + (uint32_t)at;
+    ret = read(context, *lba, sector); if (ret < 0) return ret;
+    /* The label entry if this sector has one, else an unused label slot or
+     * the first free entry. Only one label entry may be in use. */
+    for (i = 0; i < 16 && sector[i * 32] != 0x83 && sector[i * 32]; i++) {}
+    if (i == 16 || !sector[i * 32])
+        for (i = 0; i < 16 && sector[i * 32] != 0x03 && sector[i * 32]; i++) {}
+    if (i >= 15 && (i == 16 || !sector[i * 32])) return -ENOSPC;
+    if (!memcmp(sector + i * 32, opl, sizeof(opl))) return 0;
+    memset(sector + i * 32, 0, 32); memcpy(sector + i * 32, opl, sizeof(opl));
+    return 1;
 }
 
 int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)

@@ -2,9 +2,10 @@
 
 The [visual gallery](https://nathanneurotic.github.io/Launchstation/ui-captures.html)
 shows all 18 built-in theme presets using the same populated sample library. These are
-real captures of released build 974 in RIPPCSX2, not drawn UI mockups.
+real captures in RIPPCSX2, not drawn UI mockups: the default theme image below is from
+development commit `db1f6ce`, the others from released build 974.
 
-![OSD Classic dashboard with sample applications](../docs-site/static/assets/ui/theme-osd.png)
+![Default theme (Crystal): floating application icons on a dark blue starfield, thin Emotion Engine lettering and a light-blue selected tab](../docs-site/static/assets/ui/theme-crystal.png)
 
 ## Read by task
 
@@ -26,6 +27,12 @@ from each real recording with straight cuts. Videos are delivered at 640 x 480,
 20 fps; the highlights GIF is 480 x 360, 6 fps. No gameplay, BIOS, card image,
 application binary, personal data or credentials are included. Screenshots show
 emulated UI behavior, not acceptance of real storage/network/console operations.
+
+The Crystal capture (the default theme) was refreshed on 2026-11-30 from development
+commit `db1f6ce295d1243fcddb08c57a16f84da6c5c484` with no `Theme_` lines in
+`DASHBOARD.CNF`, in the same emulator build and lab. Its entry in the capture
+manifest carries its own ELF hash. The theme tour and highlights videos were not
+re-cut and still show the earlier Crystal look.
 
 ## Refresh workflow
 

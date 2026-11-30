@@ -64,17 +64,31 @@ static void reload(char *buf, int store) {
 }
 int main(void) {
     char buf[16384];
-    DashTheme saved;
+    DashTheme saved, preset;
     for (int p = 0; p < dashThemePresetCount(); p++) {
         dashThemeLoadPreset(p, &dashTheme);
-        assert(dashTheme.tile_style == DASH_TILE_MEMORY_CARD);
+        assert(dashTheme.tile_style == (p == dashThemeFindPreset("crystal") ? DASH_TILE_FLOATING : DASH_TILE_MEMORY_CARD));
     }
-    /* Old custom config, with no tile key, gets the new default. */
+    /* The no-settings theme: Crystal with floating tiles, text-colour
+     * selection, Emotion Engine at 115%, accent icons, device app icons. */
+    dashThemeStoreBegin();
+    dashThemeStoreEnd();
+    assert(dashThemePresetIndex() == dashThemeFindPreset("crystal") && !dashThemeIsCustom());
+    assert(dashTheme.bg == DASH_BG_CRYSTAL && dashTheme.glow == 1);
+    assert(dashTheme.tile_style == DASH_TILE_FLOATING && dashTheme.corner == DASH_CORNER_SOFT);
+    assert(dashTheme.highlight == DASH_HL_TEXT);
+    assert(dashTheme.font == DASH_FONT_EMOTION_ENGINE && dashTheme.font_scale == 115 && dashTheme.bold == 1);
+    assert(dashTheme.icon_tint == DASH_ICONS_ACCENT && dashTheme.app_icon_style == DASH_APPICON_DEVICE);
+    assert(dashTheme.sel_text.r == 0x76 && dashTheme.sel_text.g == 0xD6 && dashTheme.sel_text.b == 0xFF);
+    assert(dashTheme.select.r == 60 && dashTheme.select.g == 120 && dashTheme.select.b == 210 && dashTheme.select.a == 40);
+    assert(dashTheme.panel.r == 0 && dashTheme.panel.g == 15 && dashTheme.panel.b == 30 && dashTheme.panel.a == 0);
+    assert(dashTheme.border.r == 239 && dashTheme.border.a == 0);
+    /* Old custom config with no preset or tile key starts from the default. */
     dashThemeStoreBegin();
     dashThemeStoreKey("Theme_custom", "1");
     dashThemeStoreKey("Theme_corners", "square");
     dashThemeStoreEnd();
-    assert(dashTheme.tile_style == DASH_TILE_MEMORY_CARD);
+    assert(dashTheme.tile_style == DASH_TILE_FLOATING);
     assert(dashTheme.corner == DASH_CORNER_SQUARE);
     for (int style = 0; style < DASH_TILE_COUNT; style++) {
         dashTheme.tile_style = style;
@@ -92,8 +106,9 @@ int main(void) {
         dashThemeParseKey(&dashTheme, "tile_style", "255");
         assert(dashTheme.tile_style == style);
         dashTheme.panel.a = 73;
+        dashThemeLoadPreset(theme_preset, &preset);
         dashThemeResetGroup(DASH_TG_STYLE);
-        assert(dashTheme.tile_style == DASH_TILE_MEMORY_CARD);
+        assert(dashTheme.tile_style == preset.tile_style); /* the active preset's value */
         assert(dashTheme.panel.a == 73); /* Opacity belongs to Colours. */
         dashThemeRestore(&saved, 0, 1);
         assert(dashTheme.tile_style == style);

@@ -97,18 +97,18 @@ int hddAppInspect(const SaveArchive *save, HddApp *app)
     return app->elf_count == 1 ? hddAppChooseBoot(save, app, 0) : 1;
 }
 
-int hddAppIconSettings(const char *script, const HddApp *app, char out[1024])
+static int iconSettings(const char *script, const char *title, const char *publisher, char out[1024])
 {
     const char *p, *end, *function_end;
     unsigned used = 0;
-    if (!script || !app || !(p = strstr(script, "create_icon_sys() {")) ||
+    if (!script || !(p = strstr(script, "create_icon_sys() {")) ||
         !(function_end = strstr(p, "\n}")) || !(p = strstr(p, "<<EOL\nPS2X\n")) || p >= function_end) return -EINVAL;
     p += strlen("<<EOL\n");
     end = strstr(p, "\nEOL\n"); if (!end || end >= function_end || end - p > 1023) return -EINVAL;
     while (p <= end) {
         const char *text = NULL;
-        if (!strncmp(p, "$title", 6)) { text = app->title; p += 6; }
-        else if (!strncmp(p, "$publisher", 10)) { text = "Homebrew"; p += 10; }
+        if (!strncmp(p, "$title", 6)) { text = title; p += 6; }
+        else if (!strncmp(p, "$publisher", 10)) { text = publisher; p += 10; }
         if (text) {
             size_t n = strlen(text); if (used + n >= 1024) return -EOVERFLOW;
             memcpy(out + used, text, n); used += n;
@@ -123,6 +123,20 @@ int hddAppIconSettings(const char *script, const HddApp *app, char out[1024])
     return used;
 }
 
+int hddAppIconSettings(const char *script, const HddApp *app, char out[1024])
+{ return app ? iconSettings(script, app->title, "Homebrew", out) : -EINVAL; }
+
+static int info(const char *title, const char *title_id, const char *publisher, char out[1024])
+{
+    int n = snprintf(out, 1024,
+        "title = %s\ntitle_id = %s\ntitle_sub_id = 0\nrelease_date = \ndeveloper_id = \n"
+        "publisher_id = %s\nnote = \ncontent_web = \nimage_topviewflag = 0\nimage_type = 0\n"
+        "image_count = 1\nimage_viewsec = 600\ncopyright_viewflag = 0\ncopyright_imgcount = 0\ngenre = \n"
+        "parental_lock = 1\neffective_date = 0\nexpire_date = 0\nviolence_flag = 0\ncontent_type = 255\ncontent_subtype = 0\n",
+        title, title_id, publisher);
+    return n > 0 && n < 1024 ? n : -EOVERFLOW;
+}
+
 int hddAppInfo(const HddApp *app, char out[1024])
 {
     char title_id[48], category[4] = "APP";
@@ -132,19 +146,74 @@ int hddAppInfo(const HddApp *app, char out[1024])
         for (unsigned i = 0; i + 3 <= sizeof(categories) - 1; i += 4)
             if (!memcmp(app->asset, categories + i, 3)) { memcpy(category, app->asset, 3); break; }
     }
-    int n = snprintf(out, 1024,
-        "title = [%s] %s\ntitle_id = %s\ntitle_sub_id = 0\nrelease_date = \ndeveloper_id = \n"
-        "publisher_id = Homebrew\nnote = \ncontent_web = \nimage_topviewflag = 0\nimage_type = 0\n"
-        "image_count = 1\nimage_viewsec = 600\ncopyright_viewflag = 0\ncopyright_imgcount = 0\ngenre = \n"
-        "parental_lock = 1\neffective_date = 0\nexpire_date = 0\nviolence_flag = 0\ncontent_type = 255\ncontent_subtype = 0\n",
-        category, app->title, title_id);
-    return n > 0 && n < 1024 ? n : -EOVERFLOW;
+    char title[80];
+    snprintf(title, sizeof(title), "[%s] %s", category, app->title);
+    return info(title, title_id, "Homebrew", out);
 }
 
 int hddAppSystemCnf(const HddApp *app, char out[512])
 {
     int n = snprintf(out, 512, "BOOT2 = PATINFO\nHDDUNITPOWER = NICHDD\npath = ata0:/APPS/%s/%s\ntitleid = %s\n",
                      app->folder, app->boot, app->asset);
+    return n > 0 && n < 512 ? n : -EOVERFLOW;
+}
+
+/* Same names as PSBBN DP's PC Game Installer: PP.<SLUS-20312>.<nn>.<TITLE>,
+ * where nn counts images sharing one ID. Here it is always 01; a second image
+ * with the same ID and the same shortened title is refused as present. */
+int hddGameInspect(const char *path, const char *id, HddGame *game)
+{
+    const char *leaf;
+    size_t n, used;
+    int dvd;
+    if (!path || !id || !game) return -EINVAL;
+    if (!strncasecmp(path, "ata0:/DVD/", 10)) { dvd = 1; leaf = path + 10; }
+    else if (!strncasecmp(path, "ata0:/CD/", 9)) { dvd = 0; leaf = path + 9; }
+    else return -ENOTDIR;
+    n = strlen(leaf);
+    if (n < 5 || n >= sizeof(game->file) || strchr(leaf, '/') || strcasecmp(leaf + n - 4, ".iso")) return -EINVAL;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)leaf[i] < 32 || leaf[i] == 127) return -EINVAL;
+    if (strlen(id) != 11 || id[4] != '_' || id[8] != '.') return -EINVAL;
+    for (unsigned i = 0; i < 11; i++)
+        if (i != 4 && i != 8 && !(i < 4 ? isalpha((unsigned char)id[i]) : isdigit((unsigned char)id[i]))) return -EINVAL;
+    memset(game, 0, sizeof(*game));
+    game->dvd = dvd; strcpy(game->file, leaf);
+    for (unsigned i = 0; i < 11; i++) game->id[i] = toupper((unsigned char)id[i]);
+    id = game->id;
+    snprintf(game->title_id, sizeof(game->title_id), "%.4s-%.3s%.2s", id, id + 5, id + 9);
+    /* "SLUS_203.12.Title.iso" is the older OPL naming of the same image. */
+    n -= 4;
+    if (n > 12 && !strncasecmp(leaf, id, 11) && leaf[11] == '.') { leaf += 12; n -= 12; }
+    used = 0;
+    for (size_t i = 0; i < n && used < 64; i++) if ((unsigned char)leaf[i] < 127) game->title[used++] = leaf[i];
+    while (used && game->title[used - 1] == ' ') used--;
+    game->title[used] = 0;
+    if (!used) strcpy(game->title, game->title_id);
+    used = snprintf(game->partition, sizeof(game->partition), "PP.%s.01.", game->title_id);
+    for (const char *p = game->title; *p && used < 31; p++) {
+        if (isalnum((unsigned char)*p)) game->partition[used++] = toupper((unsigned char)*p);
+        else if (game->partition[used - 1] != '_' && game->partition[used - 1] != '.') game->partition[used++] = '_';
+    }
+    while (game->partition[used - 1] == '_') used--;
+    game->partition[used] = 0;
+    snprintf(game->pending, sizeof(game->pending), "+LSGAME.%08lx",
+             (unsigned long)crc32(0, (const unsigned char *)game->partition, used));
+    return 0;
+}
+
+int hddGameIconSettings(const char *script, const HddGame *game, char out[1024])
+{ return game ? iconSettings(script, game->title, "", out) : -EINVAL; }
+
+int hddGameInfo(const HddGame *game, char out[1024])
+{ return info(game->title, game->title_id, "", out); }
+
+/* The launcher and its arguments are the ones PSBBN DP writes for a PS2 game. */
+int hddGameSystemCnf(const HddGame *game, char out[512])
+{
+    int n = snprintf(out, 512, "BOOT2 = PATINFO\nHDDUNITPOWER = NICHDD\n"
+                     "path = hdd0:__system:pfs:/launcher/RIPTOPL-RA-UNPAKT.ELF\ntitleid = %s\nnohistory = 1\n"
+                     "arg = %s\narg = %s\narg = %s\narg = ata\nskip_argv0 = 0\n",
+                     game->id, game->file, game->id, game->dvd ? "DVD" : "CD");
     return n > 0 && n < 512 ? n : -EOVERFLOW;
 }
 
