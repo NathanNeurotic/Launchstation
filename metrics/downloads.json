@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-11-30T15:46:07+00:00",
+  "updated_at": "2026-11-30T17:50:27+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4238,
+  "total_downloads": 4255,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -11704,6 +11704,96 @@
       "downloads": 0,
       "name": "BOOT2.ELF",
       "release": "build-1294"
+    },
+    "813335316": {
+      "downloads": 5,
+      "name": "APP_LAUNCHSTATION-1294.zip",
+      "release": "latest"
+    },
+    "813335323": {
+      "downloads": 3,
+      "name": "APP_LAUNCHSTATION-DS-1294.zip",
+      "release": "latest"
+    },
+    "813335333": {
+      "downloads": 1,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "latest"
+    },
+    "813335337": {
+      "downloads": 3,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "latest"
+    },
+    "813335338": {
+      "downloads": 1,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "latest"
+    },
+    "813335380": {
+      "downloads": 1,
+      "name": "LAUNCHSTATION-1294.zip",
+      "release": "latest"
+    },
+    "813335397": {
+      "downloads": 2,
+      "name": "BOOT2.ELF",
+      "release": "latest"
+    },
+    "813335404": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "latest"
+    },
+    "813335405": {
+      "downloads": 1,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "latest"
+    },
+    "813776764": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1295.zip",
+      "release": "build-1295"
+    },
+    "813776767": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1295"
+    },
+    "813776772": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1295.zip",
+      "release": "build-1295"
+    },
+    "813776774": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1295"
+    },
+    "813776775": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1295"
+    },
+    "813776846": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1295"
+    },
+    "813776849": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1295"
+    },
+    "813776850": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1295"
+    },
+    "813776869": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1295.zip",
+      "release": "build-1295"
     }
   }
 }
