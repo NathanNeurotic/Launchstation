@@ -1172,7 +1172,7 @@ static void actRenameGame(HddPart *p)
 static void actFormat(void)
 {
 #ifndef NO_IOP_RESET
-	static const char *const formats[] = {"APA", "exFAT", "APA Jail (APA + exFAT)"};
+	static const char *const formats[] = {"APA", "exFAT", "APA Jail (APA + exFAT)", "APA Jail type D (APA + exFAT)"};
 	HddFormatPlan plan;
 	HddInstall install;
 	HddJob *j;
@@ -1202,10 +1202,20 @@ static void actFormat(void)
 		dashModalMessage(DI_WARNING, "Not available", "The drive capacity could not be determined within the supported 2 TiB range.", NULL);
 		return;
 	}
-	kind = dashModalSelect("Format HDD", formats, 3, 0);
+	kind = dashModalSelect("Format HDD", formats, 4, 0);
 	if (kind < 0) return;
 	memset(&install, 0, sizeof(install));
-	if (kind != HDD_FORMAT_EXFAT && !dashHddInstallChoose(&install, kind == HDD_FORMAT_APA_JAIL)) return;
+	/* Type D is format only: the software installers and PSBBN DP's PC tools need the A2 layout. */
+	if (kind != HDD_FORMAT_EXFAT && kind != HDD_FORMAT_APA_JAIL_D && !dashHddInstallChoose(&install, kind == HDD_FORMAT_APA_JAIL)) return;
+	if (kind == HDD_FORMAT_APA_JAIL_D) {
+		int max = (int)hddFormatMaxReserve((u32)total) - (int)HDD_FORMAT_D_EXTRA_MB;
+		if (max < 0 || hddFormatPlan(&plan, kind, (u32)total, 0, 0) < 0) {
+			dashModalMessage(DI_WARNING, "Not available", "APA Jail type D needs a drive larger than 32 GiB.", NULL);
+			return;
+		}
+		reserve = pickSize("Additional APA space", 0, max, max < 8192 ? max : 8192);
+		if (reserve < 0) return;
+	}
 	if (kind == HDD_FORMAT_APA_JAIL) {
 		int max = (int)hddFormatMaxReserve((u32)total);
 		int minimum = install.flags & HDD_INSTALL_PSBBN ? 6400 : install.flags & HDD_INSTALL_APPS ? 256 : 0;
@@ -1260,7 +1270,7 @@ static void actFormat(void)
 		if (kind != HDD_FORMAT_EXFAT) REVIEW("APA total space", "%u MiB", (unsigned)(plan.apa_sectors / 2048));
 		if (kind != HDD_FORMAT_APA) {
 			REVIEW("exFAT space", "%u MiB", (unsigned)(plan.exfat_sectors / 2048));
-			REVIEW("exFAT label / cluster", "%s / 32 KiB", kind == HDD_FORMAT_APA_JAIL ? "OPL" : "PS2");
+			REVIEW("exFAT label / cluster", "%s / 32 KiB", kind == HDD_FORMAT_APA_JAIL ? "OPL" : kind == HDD_FORMAT_APA_JAIL_D ? "GAMES" : "PS2");
 		}
 		REVIEW("Software", "%s", install.flags & HDD_INSTALL_PSBBN ? "PSBBN DP, HOSDMenu (EXPERIMENTAL)" :
 		       install.flags == (HDD_INSTALL_HOSD | HDD_INSTALL_APPS) ? "MBR, HOSDMenu and apps" :
@@ -1273,8 +1283,9 @@ static void actFormat(void)
 			REVIEW("Standalone PS2 Linux", "%s", install.flags & HDD_INSTALL_PS2LINUX ? "On (2 GiB system)" : "Off");
 			if (install.flags & HDD_INSTALL_PS2LINUX) REVIEW("PS2 Linux home", "%u MiB", install.linux_home_mb);
 			REVIEW("APA future reserve", "%u MiB", install.reserved_mb);
-		} else if (kind == HDD_FORMAT_APA_JAIL) REVIEW("Additional APA space", "%u MiB", (unsigned)plan.reserve_mb);
+		} else if (kind == HDD_FORMAT_APA_JAIL || kind == HDD_FORMAT_APA_JAIL_D) REVIEW("Additional APA space", "%u MiB", (unsigned)plan.reserve_mb);
 		if (kind == HDD_FORMAT_APA_JAIL) REVIEW("Recovery", "32 MiB");
+		if (kind == HDD_FORMAT_APA_JAIL_D) REVIEW("Recovery", "124 MiB FAT16 in __.recovery");
 		if (install.flags) REVIEW("Downloads", "To the internal HDD after erase");
 		if (install.flags & HDD_INSTALL_HOSD) REVIEW("Console HDD boot", "Enable");
 #undef REVIEW

@@ -1,6 +1,7 @@
 /* MBR/exFAT writer. Geometry follows Microsoft's exFAT specification:
  * https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification
- * APA Jail A2 layout follows PSBBN Definitive Project's installer. */
+ * APA Jail A2 layout follows PSBBN Definitive Project's installer.
+ * APA Jail type D follows Berion's PS2 HDD Formatter (PS2 HDD Helper). */
 #include "hdd_format.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 #define ALIGN 2048u
 #define MIN_EXFAT_MB 64u
 #define APA_MAX_SECTORS 0xfffc2000u
+#define JAIL(kind) ((kind) == HDD_FORMAT_APA_JAIL || (kind) == HDD_FORMAT_APA_JAIL_D)
 
 static void put16(unsigned char *p, unsigned v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
 static void put32(unsigned char *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
@@ -51,13 +53,16 @@ int hddFormatPlan(HddFormatPlan *p, unsigned kind, uint32_t sectors,
     uint32_t end, base = apaBaseMb(sectors);
     if (!p) return -EINVAL;
     memset(p, 0, sizeof(*p));
-    if (kind > HDD_FORMAT_APA_JAIL || sectors == UINT32_MAX || sectors < MIN_EXFAT_MB * MB + ALIGN)
+    if (kind > HDD_FORMAT_APA_JAIL_D || sectors == UINT32_MAX || sectors < MIN_EXFAT_MB * MB + ALIGN)
         return -EINVAL;
     if (kind != HDD_FORMAT_EXFAT && sectors > APA_MAX_SECTORS) return -EOVERFLOW;
-    if (kind != HDD_FORMAT_APA_JAIL && reserve_mb) return -EINVAL;
+    if (!JAIL(kind) && reserve_mb) return -EINVAL;
     if (kind != HDD_FORMAT_EXFAT && !base) return -ENOSPC;
-    if (kind == HDD_FORMAT_APA_JAIL &&
-        ((reserve_mb & 127) || reserve_mb > hddFormatMaxReserve(sectors))) return -EINVAL;
+    if (JAIL(kind) && ((reserve_mb & 127) || reserve_mb > hddFormatMaxReserve(sectors))) return -EINVAL;
+    /* Type D has one fixed front: 2 GiB of system partitions, __.recovery
+     * and +OPL. Its recovery volume sits at an address PC tools rely on. */
+    if (kind == HDD_FORMAT_APA_JAIL_D &&
+        (base != 2048 || reserve_mb + HDD_FORMAT_D_EXTRA_MB > hddFormatMaxReserve(sectors))) return -ENOSPC;
     p->kind = kind; p->sectors = sectors; p->serial = serial;
     p->reserve_mb = reserve_mb;
     if (kind == HDD_FORMAT_APA) return 0;
@@ -66,6 +71,12 @@ int hddFormatPlan(HddFormatPlan *p, unsigned kind, uint32_t sectors,
         p->apa_sectors = (base + reserve_mb) * MB;
         p->recovery_start = ALIGN + p->apa_sectors;
         p->exfat_start = p->recovery_start + HDD_FORMAT_RECOVERY_MB * MB;
+    }
+    if (kind == HDD_FORMAT_APA_JAIL_D) {
+        p->apa_sectors = (base + HDD_FORMAT_D_EXTRA_MB + reserve_mb) * MB;
+        /* Past the 4 MiB attribute area of the __.recovery partition. */
+        p->recovery_start = base * MB + 4 * MB;
+        p->exfat_start = p->apa_sectors;
     }
     end = sectors & ~(ALIGN - 1);
     if (end <= p->exfat_start || end - p->exfat_start < MIN_EXFAT_MB * MB) return -ENOSPC;
@@ -130,6 +141,7 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
     uint32_t upcase_first, root, allocated, i, j, sum = 0, lba;
     uint32_t max_clusters = p->exfat_sectors / CLUSTER;
     const char *label;
+    unsigned label_length;
     int ret;
     /* A conservative FAT size avoids geometry oscillations at alignment boundaries. */
     fat_size = (uint32_t)(((uint64_t)max_clusters + 2) * 4 + 511) / 512;
@@ -177,9 +189,10 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
     }
     memset(work, 0, 32768);
     /* PSBBN DP's PC tools find an APA-Jail drive by its exFAT label "OPL". */
-    label = p->kind == HDD_FORMAT_APA_JAIL ? "OPL" : "PS2";
-    work[0] = 0x83; work[1] = 3;
-    for (i = 0; i < 3; i++) put16(work + 2 + i * 2, label[i]);
+    label = p->kind == HDD_FORMAT_APA_JAIL ? "OPL" : p->kind == HDD_FORMAT_APA_JAIL_D ? "GAMES" : "PS2";
+    label_length = strlen(label);
+    work[0] = 0x83; work[1] = (unsigned char)label_length;
+    for (i = 0; i < label_length; i++) put16(work + 2 + i * 2, label[i]);
     work[32] = 0x81; put32(work + 52, 2); put64(work + 56, bitmap_size);
     work[64] = 0x82; put32(work + 68, upcase_sum);
     put32(work + 84, upcase_first); put64(work + 88, upcase_size);
@@ -257,10 +270,11 @@ int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
     unsigned char *work = NULL, *upcase = NULL, header[1024];
     unsigned upcase_size = 0, i;
     uint32_t upcase_sum = 0, sum = 0;
-    int ret;
+    int ret, jail;
     if (!p || !io || !io->read || !io->write || !io->zero || !io->flush || !io->apa) return -EINVAL;
     ret = hddFormatPlan(&expected, p->kind, p->sectors, p->reserve_mb, p->serial);
     if (ret < 0 || memcmp(&expected, p, sizeof(expected))) return ret < 0 ? ret : -EINVAL;
+    jail = JAIL(p->kind);
     work = malloc(32768);
     if (!work) return -ENOMEM;
     if (p->kind != HDD_FORMAT_APA) {
@@ -270,12 +284,13 @@ int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
     }
     /* Clear the boot/journal area and old GPT backup. For A2, clear the
      * complete __mbr area so its 128 MiB recovery snapshot compresses well. */
-    ret = zero(io, 0, p->kind == HDD_FORMAT_APA_JAIL ? 128u * MB : ALIGN, "Clearing old disk metadata");
-    if (ret >= 0) ret = zero(io, p->sectors - 34, 34, "Clearing old GPT backup");
+    ret = zero(io, 0, jail ? 128u * MB : ALIGN, "Clearing old disk metadata");
+    i = p->kind == HDD_FORMAT_APA_JAIL_D ? 2048 : 34;
+    if (ret >= 0) ret = zero(io, p->sectors - i, i, "Clearing old GPT backup");
     if (ret < 0) goto done;
     if (p->kind != HDD_FORMAT_EXFAT) {
         if (io->progress) io->progress(io->context, "Formatting APA system partitions", 0, 0);
-        ret = io->apa(io->context);
+        ret = io->apa(io->context, p);
         if (ret < 0) goto done;
         ret = io->read(io->context, 0, 2, work);
         if (ret < 0) goto done;
@@ -284,37 +299,59 @@ int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
         ret = io->read(io->context, get32(work + 12), 2, header);
         if (ret < 0) goto done;
         if (!validApa(header) || get32(header + 64) != get32(work + 12) || get32(header + 8) ||
-            (uint64_t)get32(header + 64) + get32(header + 68) != (uint64_t)apaBaseMb(p->sectors) * MB) {
+            (uint64_t)get32(header + 64) + get32(header + 68) != (uint64_t)apaBaseMb(p->sectors) * MB +
+            (p->kind == HDD_FORMAT_APA_JAIL_D ? HDD_FORMAT_D_EXTRA_MB * MB : 0)) {
             ret = -EIO; goto done;
+        }
+        if (p->kind == HDD_FORMAT_APA_JAIL_D) {
+            /* The chain must end with +OPL, and __.recovery must be the
+             * 128 MiB partition whose data area the recovery volume uses. */
+            if (strcmp((char *)header + 16, "+OPL")) { ret = -EIO; goto done; }
+            ret = io->read(io->context, p->recovery_start - 4 * MB, 2, header);
+            if (ret < 0) goto done;
+            if (!validApa(header) || get32(header + 64) != p->recovery_start - 4 * MB ||
+                get32(header + 68) != 128u * MB || strcmp((char *)header + 16, "__.recovery")) {
+                ret = -EIO; goto done;
+            }
         }
         if (p->kind == HDD_FORMAT_APA) goto done;
     }
     ret = exfat(p, io, work, upcase, upcase_size, upcase_sum);
     if (ret < 0) goto done;
     memset(header, 0, sizeof(header));
-    if (p->kind == HDD_FORMAT_APA_JAIL) {
+    if (jail) {
         ret = io->read(io->context, 0, 2, header);
         if (ret < 0) goto done;
         for (i = 4; i < 1024; i += 4) sum += get32(header + i);
         if (get32(header + 4) != 0x00415041 || get32(header) != sum) { ret = -EIO; goto done; }
-        memcpy(header + 224, "APAJ-A2\0", 8);
         memset(header + 446, 0, 64);
-        mbrEntry(header, 0, 0x17, ALIGN, p->apa_sectors);
-        mbrEntry(header, 1, 0x17, p->recovery_start, HDD_FORMAT_RECOVERY_MB * MB);
-        mbrEntry(header, 2, 0x07, p->exfat_start, p->exfat_sectors);
+        if (p->kind == HDD_FORMAT_APA_JAIL_D) {
+            /* One entry only: Windows 11 ignores hidden partition types.
+             * Like sfdisk in PS2 HDD Helper, set a disk signature: a PC
+             * that finds none may write its own into this sector, and the
+             * APA checksum covers it. */
+            memcpy(header + 224, "APAJ-D\0\0", 8);
+            put32(header + 440, p->serial ? p->serial : 1);
+            mbrEntry(header, 0, 0x07, p->exfat_start, p->exfat_sectors);
+        } else {
+            memcpy(header + 224, "APAJ-A2\0", 8);
+            mbrEntry(header, 0, 0x17, ALIGN, p->apa_sectors);
+            mbrEntry(header, 1, 0x17, p->recovery_start, HDD_FORMAT_RECOVERY_MB * MB);
+            mbrEntry(header, 2, 0x07, p->exfat_start, p->exfat_sectors);
+        }
     } else mbrEntry(header, 0, 0x07, p->exfat_start, p->exfat_sectors);
     header[510] = 0x55; header[511] = 0xaa;
-    if (p->kind == HDD_FORMAT_APA_JAIL) {
+    if (jail) {
         sum = 0;
         for (i = 4; i < 1024; i += 4) sum += get32(header + i);
         put32(header, sum);
     }
-    ret = io->write(io->context, 0, p->kind == HDD_FORMAT_APA_JAIL ? 2 : 1, header);
+    ret = io->write(io->context, 0, jail ? 2 : 1, header);
     if (ret < 0) goto done;
-    if (p->kind == HDD_FORMAT_APA_JAIL) ret = hddFormatRecovery(p, io);
+    if (jail) ret = hddFormatRecovery(p, io);
     if (ret >= 0) {
-        ret = io->read(io->context, 0, p->kind == HDD_FORMAT_APA_JAIL ? 2 : 1, work);
-        if (ret >= 0 && memcmp(work, header, p->kind == HDD_FORMAT_APA_JAIL ? 1024 : 512)) ret = -EIO;
+        ret = io->read(io->context, 0, jail ? 2 : 1, work);
+        if (ret >= 0 && memcmp(work, header, jail ? 1024 : 512)) ret = -EIO;
     }
 done:
     /* Flush on failures too: the caller must reload the storage stack before

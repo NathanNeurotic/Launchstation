@@ -65,7 +65,7 @@ static int writeDisk(void *ctx, uint32_t lba, unsigned count, const void *data) 
 }
 
 static int flushDisk(void *ctx) { (void)ctx; assert(session); flushed++; if(!bad_flush)flushed_writes=writes; return bad_flush ? -EIO : 0; }
-static int apaDisk(void *ctx) { (void)ctx; assert(0); return 0; }
+static int apaDisk(void *ctx, const HddFormatPlan *plan) { (void)ctx; (void)plan; assert(0); return 0; }
 static void progress(void *ctx, const char *s, uint32_t n, uint32_t total) { (void)ctx; (void)s; (void)n; (void)total; }
 static void dashWorkerStatus(const char *s, uint32_t n, uint32_t total) { assert(s && n <= total); }
 static int readPhysicalSector(void *ctx, uint32_t lba, void *data) { return readDisk(ctx, lba, 1, data); }
