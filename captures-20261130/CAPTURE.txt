@@ -1,0 +1,41 @@
+Launchstation default theme, Home: raw emulator capture
+=======================================================
+
+Date: 2026-11-30 09:26 local (capture timestamps 20261130092635 PNG, 20261130092637 MP4)
+Method: documentation capture lab (copy of reports/launchstation-doc-media-20261103),
+  take script ps2bg-docs.ps1 -NoPanel, run once on the lab's hidden desktop. No retries.
+Exit code: 0
+
+ELF
+  Source: GitHub Actions run 46467695958, workflow Automated-Build,
+          branch claude/project-thread-cecsdh, commit db1f6ce (db1f6ce295d1243fcddb08c57a16f84da6c5c484)
+  Artifact: Launchstation (file Launchstation/LAUNCHSTATION.ELF, the non-DS build,
+            same variant the 20261103 lab used)
+  Size: 2015504 bytes
+  SHA-256: 84d01cd39470faf6e886f937227a64a6e47974f96148961ade8111308b11f732
+  Booted unchanged as programs/SYS-CONF.ELF (see docs/UI-CAPTURES.md)
+
+Emulator
+  PCSX2 v2.9.96-rippcsx2.2 (RIPPCSX2 portable lab build), BIOS SCPH-39001 (lab copy)
+  pcsx2-qt.exe SHA-256: 10caa1405cb4b18495ff765a92693a9b26dcc7221335635ade38b4c83e6a6b85
+
+Display settings (lab PCSX2.ini, unchanged from 20261103)
+  Renderer = -1 (automatic; D3D12 on this PC), upscale_multiplier = 1 (native),
+  AspectRatio = 4:3, deinterlace_mode = 0, pcrtc_antiblur = true,
+  pcrtc_offsets = false, pcrtc_overscan = false, ScreenshotSize = 1 (internal resolution)
+  Video capture: 1280x720 fixed (VideoCaptureAutoResolution = false), 6000 kbps, H.264 + AAC
+
+Steps: wait:17,shot,rec,wait:4,rec,wait:2
+
+DASHBOARD.CNF (no Theme_ lines, so the built-in default theme is used):
+Dash_IntroDone = 1
+Dash_AutoScan = 0
+Dash_Artwork = 1
+Dash_StartSection = 0
+Dash_Sound = 0
+Dash_BGM = 0
+
+Files
+  theme-default-home.png  640x480, 126665 bytes, SHA-256 db2ed968bed637c7da3995062943b1a927b27fcc6936333559b166ff57eec180
+  theme-default-home.mp4  1280x720 H.264, 3.90 s, 1888134 bytes, SHA-256 bfe0149f57c0d8d1aae156d09d9bc74a96fc44ea618269ba140f0703039c3d14
+Both are the emulator's own output, byte-for-byte; not edited, scaled or re-encoded.
