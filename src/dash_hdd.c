@@ -456,11 +456,14 @@ static void dpRepairRun(HddJob *j)
 	static char path[] = "ata0:/version.txt";
 	char cnf[2048], osd[16], version[256];
 	const char *language = NULL;
+	iox_stat_t stat;
 	uint32_t apa = 0;
 	int n, fd, label = hddFormatRelabel(0, &j->format_started, &apa);
 
 	if ((j->ret = label) < 0) return;
-	n = readText(path, version, sizeof(version));
+	/* genGetStat reports a missing file as -ENOENT on every filesystem; the
+	 * FAT driver's open returns its own code for it. */
+	n = genGetStat(path, &stat);
 	if (n < 0 && n != -ENOENT) { j->ret = n; return; }
 	if (n < 0) {
 		if ((j->ret = readPfsText("hdd0:__system", "/osdmenu/version.txt", osd, sizeof(osd))) < 0) return;
