@@ -934,6 +934,9 @@ void dashStorePushRecent(const char *path)
 	    genCmpFileExt(path, "VCD") || genCmpFileExt(path, "ISO"))
 		return;
 	idx = listFind(dashLists.recent, dashLists.nrecent, path);
+	/* Already the newest entry: nothing changes, so no list save holds the launch up. */
+	if (idx == 0)
+		return;
 	if (idx < 0) {
 		idx = (dashLists.nrecent < DASH_MAX_RECENT) ? dashLists.nrecent++ : DASH_MAX_RECENT - 1;
 	}

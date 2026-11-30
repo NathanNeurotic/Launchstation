@@ -37,7 +37,8 @@ int main(void) {
     assert(dashLists.nrecent == 0 && saves == 0);
     dashStorePushRecent("mass:/APPS/OPL.ELF");
     dashStorePushRecent("mass:/APPS/OPL.ELF");
-    assert(dashLists.nrecent == 1 && saves == 2 && !strcmp(dashLists.recent[0], "mass:/APPS/OPL.ELF"));
+    /* The repeat changes nothing, so it must not queue a second save (issue 394). */
+    assert(dashLists.nrecent == 1 && saves == 1 && !strcmp(dashLists.recent[0], "mass:/APPS/OPL.ELF"));
     dashStorePushRecent("mass:/ISO.ELF"); /* extension, not substring */
     assert(dashLists.nrecent == 2);
     puts("ok");
