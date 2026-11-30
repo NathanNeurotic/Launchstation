@@ -129,6 +129,7 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
     uint32_t fat_size, heap, clusters, bitmap_size, bitmap_clusters, upcase_clusters;
     uint32_t upcase_first, root, allocated, i, j, sum = 0, lba;
     uint32_t max_clusters = p->exfat_sectors / CLUSTER;
+    const char *label;
     int ret;
     /* A conservative FAT size avoids geometry oscillations at alignment boundaries. */
     fat_size = (uint32_t)(((uint64_t)max_clusters + 2) * 4 + 511) / 512;
@@ -175,8 +176,10 @@ static int exfat(const HddFormatPlan *p, const HddFormatIo *io, unsigned char *w
         if (ret < 0) return ret;
     }
     memset(work, 0, 32768);
+    /* PSBBN DP's PC tools find an APA-Jail drive by its exFAT label "OPL". */
+    label = p->kind == HDD_FORMAT_APA_JAIL ? "OPL" : "PS2";
     work[0] = 0x83; work[1] = 3;
-    put16(work + 2, 'P'); put16(work + 4, 'S'); put16(work + 6, '2');
+    for (i = 0; i < 3; i++) put16(work + 2 + i * 2, label[i]);
     work[32] = 0x81; put32(work + 52, 2); put64(work + 56, bitmap_size);
     work[64] = 0x82; put32(work + 68, upcase_sum);
     put32(work + 84, upcase_first); put64(work + 88, upcase_size);

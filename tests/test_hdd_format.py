@@ -289,7 +289,7 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
         assert heap + clusters * 64 <= p.exfat_sectors
         assert fatsize * 128 >= clusters + 2
         root_data = image.bytes(p.exfat_start + heap + (root - 2) * 64, 64)
-        assert root_data[0:2] == b"\x83\x03" and root_data[2:8].decode("utf-16-le") == "PS2"
+        assert root_data[0:2] == b"\x83\x03" and root_data[2:8].decode("utf-16-le") == ("OPL" if kind == JAIL else "PS2")
         assert root_data[32] == 0x81 and root_data[64] == 0x82
         bitmap_first = get32(root_data, 52)
         bitmap_size = struct.unpack_from("<Q", root_data, 56)[0]
@@ -361,4 +361,4 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
     assert not image.errors
     image.close()
 
-print("PASS: APA/exFAT/A2 layouts, PS2 label, 32 KiB clusters, boot/upcase checksums, recovery backup, allocation boundary and I/O failures")
+print("PASS: APA/exFAT/A2 layouts, PS2/OPL labels, 32 KiB clusters, boot/upcase checksums, recovery backup, allocation boundary and I/O failures")

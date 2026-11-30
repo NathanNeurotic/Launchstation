@@ -8,7 +8,7 @@ format and its capacity summary have been selected.
 | --- | --- |
 | APA | Existing APA formatter and PFS system partitions |
 | exFAT | MBR, one partition starting at 1 MiB, label `PS2`, 32 KiB clusters |
-| APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `PS2` with 32 KiB clusters |
+| APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `OPL` with 32 KiB clusters |
 
 The APA Jail size selector reserves **additional** space after the standard
 APA system partitions. It uses 128 MiB increments and permits zero additional
@@ -223,7 +223,8 @@ With Linux Off, its archive/kernels and both extra partitions are omitted.
 
 The system archive's Unix permissions, owners, hard links, symlinks and device
 nodes are preserved in ext2. The music volume is FAT32, matching DP's Linux
-layout; the external-facing APA-Jail partition remains exFAT with label `PS2`.
+layout; the external-facing APA-Jail partition is exFAT with label `OPL`, the
+label PSBBN DP's PC tools search for.
 Boot configuration is generated for the actual installed components and paths.
 Pure APA boots HOSDMenu; PSBBN installs boot PSBBN with `-dev9=NICHDD` and offer
 HOSDMenu on Cross. Start/Select hotkeys launch the included apps when present.
