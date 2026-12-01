@@ -715,6 +715,17 @@ void dashTexTri(GSTEXTURE *tex, const float xy[6], const float uv[6], const u8 r
 	                                      GS_SETREG_RGBAQ(rgb[6], rgb[7], rgb[8], a, 0x00));
 }
 
+/* Bytes left in this frame's gsKit queue (1 MB). gsKit never checks its end
+ * itself: a packet past it overwrites the heap. A caller that queues as many
+ * primitives as a file asks for (a dashTexTri takes 144 bytes) stops well
+ * before it. */
+int dashGfxQueueLeft(void)
+{
+	GSQUEUE *q = gsGlobal->CurQueue;
+
+	return (int)((u8 *)q->pool_max[q->dbuf] - (u8 *)q->pool_cur);
+}
+
 void dashTexDraw(GSTEXTURE *tex, float x, float y, float w, float h, DashColor tint)
 {
 	if (tex == NULL)
