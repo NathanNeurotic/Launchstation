@@ -13,7 +13,6 @@ enum { FIO_O_RDONLY = 1, FIO_O_WRONLY = 2, FIO_O_CREAT = 0x200, FIO_O_TRUNC = 0x
 extern int fileMode;
 
 int genOpen(const char *path, int mode);
-int genOpenOnce(const char *path, int mode);
 s64 genLseek(int fd, s64 where, int how);
 int genRead(int fd, void *buf, int size);
 int genWrite(int fd, void *buf, int size);

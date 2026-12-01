@@ -100,10 +100,11 @@ static void unzipMakeFolders(char *path, size_t base)
 /* One file entry into dest: opened by unzipWrite, or here for an empty file
  * once its entry has passed, and removed if it fails after being opened. A
  * file already at dest (an earlier entry's too, where names match without
- * case) is touched only after a first pass. */
+ * case) is touched only after a first pass. It is looked for with genOpen, as
+ * it is written: on MMCE a 255-byte name opens only in genOpen's second try. */
 static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest)
 {
-	int r, opened, fd = genOpenOnce(dest, FIO_O_RDONLY);
+	int r, opened, fd = genOpen(dest, FIO_O_RDONLY);
 
 	z->output = -1;
 	if (fd >= 0) {

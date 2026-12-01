@@ -101,10 +101,7 @@ try:
     assert msg[2] == "1000 files extracted.", msg
     assert all((dev / "pack" / n).read_bytes() == d for n, d in many[::97])
     assert int(counts["reads"]) < 10 * len(many), counts
-    # each new file is looked for once (a miss costs a whole folder scan on FAT)
-    assert int(counts["missed"]) == len(many), counts
-    print("PASS: 1,000 entries with a 190 KB name list extract without re-reading the list for each,"
-          " and each new file is looked for once")
+    print("PASS: 1,000 entries with a 190 KB name list extract without re-reading the list for each")
 
     # a name over 255 bytes is skipped; the rest still extract
     dev, msg = run("longname", bytes(archive(("a.txt", b"a"), ("d/" + "x" * 300 + ".txt", b"long"), ("b.txt", b"b"))))
@@ -136,6 +133,9 @@ try:
     assert (dev / "pack/one.txt").read_bytes() == b"old good one" and (dev / "pack/two.txt").read_bytes() == b"two" * 100
     assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
     print("PASS: a damaged entry does not replace a file already there")
+    # the file already there is looked for as it is written, with genOpen's
+    # second try: on MMCE a 255-byte name opens only without its leading '/'
+    assert "fd = genOpen(dest, FIO_O_RDONLY);" in (root / "src/dash_unzip.c").read_text()
 
     # where mkdir answers 0 for a name already there and a file opens as a
     # folder (MMCE; smb: and nfs: in part), a file already there is still kept
