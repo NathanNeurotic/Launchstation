@@ -2,9 +2,8 @@
 src/install_archive.c against POSIX stand-ins for the PS2 file calls
 (tests/dash_unzip_host.c). Checks what lands on the device: every file with
 its bytes, folders, empty files, names that would leave the folder skipped, a
-file that fails its CRC removed, a same-named file left alone when its entry
-is refused before any byte is written, and a non-zip refused with nothing
-written.
+file that fails its CRC removed, a same-named file already there left alone
+when its entry fails any check, and a non-zip refused with nothing written.
 """
 from pathlib import Path
 import io
@@ -100,6 +99,15 @@ try:
     assert not (dev / "pack/one.txt").exists() and (dev / "pack/two.txt").read_bytes() == b"two" * 100
     assert "1 file extracted." in msg[2] and "1 failed. First: one.txt" in msg[2], msg
     print("PASS: a file whose checksum does not match is removed and named")
+
+    # the same damaged entry over a file already there: the old file stays
+    dev, msg = run("recrc", clean)
+    (dev / "pack/one.txt").write_bytes(b"old good one")
+    (dev / "pack.zip").write_bytes(bad)
+    msg = subprocess.run([str(tool), str(dev), "pack.zip"], check=True, capture_output=True, text=True).stdout.split("|")
+    assert (dev / "pack/one.txt").read_bytes() == b"old good one" and (dev / "pack/two.txt").read_bytes() == b"two" * 100
+    assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
+    print("PASS: a damaged entry does not replace a file already there")
 
     # entries refused before their first byte leave a same-named file alone
     def old_files(dev):

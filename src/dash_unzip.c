@@ -5,8 +5,9 @@
 //(install_archive.c): stored and deflate entries, CRC checked, no ZIP64, no
 //encryption, at most 1024 entries. Names that would leave the folder are
 //skipped. A file is opened only when its first bytes arrive, after the
-//reader's checks of its entry, so an entry refused before that leaves a
-//same-named file as it was; a file that fails after it was opened is removed.
+//reader's checks of its entry; one that fails after that is removed. In a
+//folder that was already there, a same-named file is replaced only after a
+//first pass over the entry, writing nothing, has passed every check, CRC too.
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "filer_shared.h"
@@ -19,7 +20,7 @@ typedef struct {
 	int input, output;
 	u32 tail_start, tail_size; /* the end of the archive (its name list), kept in memory */
 	unsigned char *tail;
-	char *dest; /* the file being written, opened at its first bytes */
+	char *dest; /* the file being written, opened at its first bytes; NULL: drop them */
 } Unzip;
 
 static int unzipRead(void *ctx, uint32_t offset, void *data, unsigned size)
@@ -48,6 +49,8 @@ static int unzipWrite(void *ctx, const void *data, unsigned size)
 	Unzip *z = ctx;
 	unsigned done = 0;
 
+	if (z->dest == NULL)
+		return 0;
 	if (z->output < 0) {
 		z->output = genOpen(z->dest, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
 		if (z->output < 0)
@@ -92,13 +95,25 @@ static int unzipMakeFolders(char *path, size_t base)
 }
 
 /* One file entry into dest: opened by unzipWrite, or here for an empty file
- * once its entry has passed, and removed if it fails after being opened. */
-static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest)
+ * once its entry has passed, and removed if it fails after being opened.
+ * With check, a file already at dest is touched only after a first pass. */
+static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest, int check)
 {
 	int r, opened;
 
-	z->dest = dest;
 	z->output = -1;
+	if (check) {
+		int fd = genOpen(dest, FIO_O_RDONLY);
+
+		if (fd >= 0) {
+			genClose(fd);
+			z->dest = NULL;
+			r = installZipExtract(io, size, entry, 0xFFFFFFFEu, NULL);
+			if (r < 0)
+				return r;
+		}
+	}
+	z->dest = dest;
 	r = installZipExtract(io, size, entry, 0xFFFFFFFEu, NULL);
 	if (r == 0 && z->output < 0) {
 		z->output = genOpen(dest, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
@@ -123,7 +138,7 @@ void dashZipExtractHere(const char *dir, const char *name)
 	const char *dot = strrchr(name, '.'), *refuse = NULL;
 	size_t base;
 	s64 size;
-	int total, kind, at = 0, done = 0, failed = 0, skipped = 0, r;
+	int total, kind, existed = 0, at = 0, done = 0, failed = 0, skipped = 0, r;
 
 	/* the folder is the name without its extension: never empty, "." or ".."
 	 * (strncmp matches ".." only for a stem of "." or "..") */
@@ -160,11 +175,15 @@ void dashZipExtractHere(const char *dir, const char *name)
 		if (total == 0)
 			total = installZipFirst(&io, (u32)size, &cursor);
 	}
-	/* the folder is made without its last '/', as every folder below it is */
-	if (total <= 0)
+	/* the folder is made without its last '/', as every folder below it is;
+	 * when it was already there, its files may be replaced */
+	if (total <= 0) {
 		refuse = "Not a .zip this can read. ZIP64, split and empty archives are not supported.";
-	else if (unzipMakeFolders(dest, strlen(dir)) < 0 && !unzipIsFolder(dest))
-		refuse = "The folder to extract into could not be made.";
+	} else {
+		existed = unzipMakeFolders(dest, strlen(dir)) < 0;
+		if (existed && !unzipIsFolder(dest))
+			refuse = "The folder to extract into could not be made.";
+	}
 	if (refuse != NULL) {
 		if (z.input >= 0)
 			genClose(z.input);
@@ -185,7 +204,7 @@ void dashZipExtractHere(const char *dir, const char *name)
 		if (kind == 2) { /* a folder: it has to be there now */
 			if (r >= 0 || unzipIsFolder(dest))
 				continue;
-		} else if (unzipFile(&io, &z, (u32)size, entry, dest) == 0) {
+		} else if (unzipFile(&io, &z, (u32)size, entry, dest, existed) == 0) {
 			done++;
 			continue;
 		}
