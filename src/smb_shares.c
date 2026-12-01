@@ -42,7 +42,7 @@ int smbSharesNeutrino(const char *path, SmbShare *share, char *dvd,
 {
 	if (!smb_cfg_loaded || smb_cfg_mc1_pending)
 		smbReadConfig();
-	return neutrinoSmbResolve(&smb_cfg, path, share, dvd, dvd_size, problem);
+	return neutrinoShareResolve(&smb_cfg, path, share, dvd, dvd_size, problem);
 }
 
 static char *smb_blocks; /* LAUNCHSTATION.CNF's share blocks; NULL: none */

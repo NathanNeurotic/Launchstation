@@ -128,8 +128,10 @@ static const char *neutrinoBsdForPath(const char *path)
 	if (!strncmp(path, "udpfs", 5))
 		return "udpfs";
 #ifdef SMB
-	/* nfs: is not handed to Neutrino (yet): it reads as not supported */
-	if (smbPathKind(path) == SMB_PATH_V1 || smbPathKind(path) == SMB_PATH_V2)
+	int kind = smbPathKind(path);
+	if (kind == SMB_PATH_NFS)
+		return "nfs";
+	if (kind == SMB_PATH_V1 || kind == SMB_PATH_V2)
 		return "smb";
 #endif
 	return NULL;
@@ -141,17 +143,22 @@ int IsNeutrinoGameDevice(const char *path)
 	return neutrinoBsdForPath(path) != NULL;
 }
 
+static int neutrinoShareBsd(const char *bsd)
+{
+	return !strcmp(bsd, "smb") || !strcmp(bsd, "nfs");
+}
+
 #ifdef SMB
-static int smbCoreLocal(const char *path)
+static int shareCoreLocal(const char *path)
 {
 	const char *bsd = neutrinoBsdForPath(path);
 	return !strncmp(path,"mc0:",4) || !strncmp(path,"mc1:",4) ||
-	       (bsd != NULL && strcmp(bsd,"smb") && strcmp(bsd,"udpfs"));
+	       (bsd != NULL && !neutrinoShareBsd(bsd) && strcmp(bsd, "udpfs"));
 }
 
 /* 1: written in full; 0: the file was opened (and truncated) but the write
  * came up short; -1: the file could not be opened, so it is untouched. */
-static int smbConfigWrite(const char *path, char *data, int size)
+static int shareConfigWrite(const char *path, char *data, int size)
 {
 	int fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
 	int written, closed;
@@ -161,21 +168,25 @@ static int smbConfigWrite(const char *path, char *data, int size)
 	return written == size && closed >= 0;
 }
 
-static int prepareSmbConfig(const char *core, const SmbShare *share, char *message, size_t size)
+static int prepareShareConfig(const char *core, const char *bsd, const SmbShare *share,
+                              char *message, size_t size)
 {
 	static char original[4096], updated[4608], verify[4608];
-	static const char *files[] = {"modules/smb_ioman.irx","modules/smb_fhi.irx","config/bsd-smb.toml"};
+	static const char *const modules[] = {"ioman", "fhi"};
 	char path[MAX_PATH];
 	const char *slash = strrchr(core,'/');
 	int prefix, i, fd, length, next, ok = 0;
-	if (!smbCoreLocal(core) || !slash) {
-		setMessage(message,size,"Keep the Neutrino installation on a local device for SMB",NULL);
+	if (!shareCoreLocal(core) || !slash) {
+		setMessage(message, size, "Keep the Neutrino installation on a local device for SMB or NFS", NULL);
 		return 0;
 	}
 	prefix = (int)(slash-core)+1;
 	for (i = 0; i < 3; i++) {
-		if (snprintf(path,sizeof(path),"%.*s%s",prefix,core,files[i]) >= (int)sizeof(path) || !fileExists(path)) {
-			setMessage(message,size,"Install the complete latest Neutrino nightly with SMB modules",NULL);
+		int length = i < 2 ? snprintf(path, sizeof(path), "%.*smodules/%s_%s.irx", prefix, core, bsd, modules[i]) :
+		                     snprintf(path, sizeof(path), "%.*sconfig/bsd-%s.toml", prefix, core, bsd);
+		if (length < 0 || length >= (int)sizeof(path) || !fileExists(path)) {
+			setMessage(message, size, "Install the complete Neutrino release with the required modules",
+			           !strcmp(bsd, "nfs") ? "NFS" : "SMB");
 			return 0;
 		}
 	}
@@ -191,10 +202,10 @@ static int prepareSmbConfig(const char *core, const SmbShare *share, char *messa
 	original[length] = 0;
 	if (memchr(original,0,length) != NULL) goto failed;
 	/* IPCONFIG.DAT is the static configuration used by the live browser stack. */
-	next = neutrinoSmbConfig(original,share,ip,netmask,gw,updated,sizeof(updated));
+	next = neutrinoShareConfig(original, share, ip, netmask, gw, updated, sizeof(updated));
 	if (next < 0) goto failed;
 	if (next == length && !memcmp(original,updated,length)) { ok = 1; goto done; }
-	i = smbConfigWrite(path,updated,next);
+	i = shareConfigWrite(path, updated, next);
 	if (i > 0) {
 		fd = genOpen(path,FIO_O_RDONLY);
 		if (fd >= 0) {
@@ -208,12 +219,12 @@ static int prepareSmbConfig(const char *core, const SmbShare *share, char *messa
 	/* A short write aborts the launch and attempts to restore the original.
 	 * The file was truncated before the write, so a failed restore leaves it
 	 * empty or partial: say so, instead of the generic message. */
-	if (smbConfigWrite(path,original,length) <= 0) {
-		setMessage(message,size,"Neutrino SMB config could not be restored: copy config/bsd-smb.toml from the nightly again",NULL);
+	if (shareConfigWrite(path, original, length) <= 0) {
+		setMessage(message, size, "Neutrino config could not be restored. Replace this file from the release", path);
 		goto done;
 	}
 failed:
-	setMessage(message,size,"Neutrino SMB config must be writable and use the stock module args",NULL);
+	setMessage(message, size, "Neutrino config must be writable and use the stock module args", path);
 done:
 	memset(original,0,sizeof(original)); memset(updated,0,sizeof(updated)); memset(verify,0,sizeof(verify));
 	return ok;
@@ -322,7 +333,7 @@ static int buildArgs(const char *bsd, const char *dvd_path, const char *neutrino
 	slash[1] = '\0';
 
 	n = snprintf(buffer, buffer_size, "-bsd=%s\n-dvd=%s\n%s-cwd=%s\n", bsd, dvd_path,
-	             !strcmp(bsd,"smb") ? "" : "-qb\n", cwd);
+	             neutrinoShareBsd(bsd) ? "" : "-qb\n", cwd);
 	if (n <= 0 || n >= (int)buffer_size) {
 		setMessage(message, message_size, "Neutrino launch arguments are too long", dvd_path);
 		return 0;
@@ -353,7 +364,7 @@ static int buildArgs(const char *bsd, const char *dvd_path, const char *neutrino
 		if (!options->vmc[i][0])
 			continue;
 		colon = strstr(dvd_path, ":/");
-		if (!strcmp(bsd, "smb") || colon == NULL) {
+		if (neutrinoShareBsd(bsd) || colon == NULL) {
 			setMessage(message, message_size, "A VMC card needs a game on USB, MX4SIO, MMCE, iLink, exFAT HDD or UDPFS", options->vmc[i]);
 			return 0;
 		}
@@ -386,9 +397,9 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 	char selected[MAX_PATH], fullpath[MAX_PATH], party[MAX_PATH];
 	char opened_iso[MAX_PATH], args[1400];
 #ifdef SMB
-	SmbShare smb_share;
-	char smb_dvd[132], active_path[MAX_PATH];
-	const char *smb_problem;
+	SmbShare share;
+	char share_dvd[132], active_path[MAX_PATH];
+	const char *share_problem;
 #endif
 	const char *bsd;
 	int exec_kind, ret;
@@ -423,9 +434,11 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 		return 0;
 	}
 #ifdef SMB
-	if (!strcmp(bsd,"smb") && !smbSharesNeutrino(path,&smb_share,smb_dvd,sizeof(smb_dvd),&smb_problem)) {
-		setMessage(message,message_size,smb_problem,NULL);
-		return 0;
+	if (neutrinoShareBsd(bsd)) {
+		if (!smbSharesNeutrino(path, &share, share_dvd, sizeof(share_dvd), &share_problem)) {
+			setMessage(message, message_size, share_problem, NULL);
+			return 0;
+		}
 	}
 #endif
 
@@ -459,11 +472,11 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 	 * then the two memory-card slots. Only complete Neutrino installs qualify. */
 	if (setting != NULL && setting->neutrino_file[0] != '\0'
 #ifdef SMB
-	    && (strcmp(bsd,"smb") || smbCoreLocal(setting->neutrino_file))
+	    && (!neutrinoShareBsd(bsd) || shareCoreLocal(setting->neutrino_file))
 #endif
 	)
 		addCompleteCandidate(&candidates, setting->neutrino_file);
-	if (strcmp(bsd,"smb") && deviceRootCandidate(path, candidate, sizeof(candidate)))
+	if (!neutrinoShareBsd(bsd) && deviceRootCandidate(path, candidate, sizeof(candidate)))
 		addPopstarterCandidate(&candidates, candidate);
 	if (findCompleteOnRoot("mc0:", candidate, sizeof(candidate)))
 		addPopstarterCandidate(&candidates, candidate);
@@ -486,20 +499,20 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 	}
 	if (!buildArgs(bsd,
 #ifdef SMB
-	               !strcmp(bsd,"smb") ? smb_dvd :
+	               neutrinoShareBsd(bsd) ? share_dvd :
 #endif
 	               opened_iso, fullpath, &options, args, sizeof(args), message, message_size))
 		return 0;
 #ifdef SMB
-	if (!strcmp(bsd,"smb")) {
-		ret = prepareSmbConfig(fullpath,&smb_share,message,message_size);
-		memset(&smb_share,0,sizeof(smb_share));
+	if (neutrinoShareBsd(bsd)) {
+		ret = prepareShareConfig(fullpath, bsd, &share, message, message_size);
+		memset(&share, 0, sizeof(share));
 		if (!ret) { LaunchArgsClear(); return 0; }
 	}
 #endif
 
-	/* Keep the core's device mounted for ELF loading. For SMB, omit -qb so
-	 * Neutrino resets the IOP and starts its own ministack/usmb2 session. */
+	/* Keep the core's device mounted for ELF loading. SMB and NFS launches
+	 * omit -qb so Neutrino resets the IOP and opens its own network session. */
 #ifdef MMCE
 	/* Manager-only control preserves mounts and protects source slots. */
 	if (have_gameid)

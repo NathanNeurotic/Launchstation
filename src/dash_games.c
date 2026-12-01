@@ -195,19 +195,23 @@ static int scanEmber(GameScan *s, const char *root)
 static void scanRoot(GameScan *s, const char *root, int shares)
 {
 	char dir[DASH_PATH_MAX], names[GAME_SHARES][MAX_NAME];
-	int found, n, i, k = 0, more = 0;
+	int nfs = !strncmp(root, "nfs:", 4);
+	int found = 0, n, i, k = 0, more = 0;
 
-	snprintf(dir, sizeof(dir), "%sDVD/", root);
-	found = scanFolder(s, dir);
-	snprintf(dir, sizeof(dir), "%sCD/", root);
-	found |= scanFolder(s, dir);
-	if (!shares) { /* smb:/ itself lists shares: an EMBER share must not stop that */
+	/* NFS puts every game folder under a named export. */
+	if (!shares || !nfs) {
+		snprintf(dir, sizeof(dir), "%sDVD/", root);
+		found = scanFolder(s, dir);
+		snprintf(dir, sizeof(dir), "%sCD/", root);
+		found |= scanFolder(s, dir);
+	}
+	if (!shares && !nfs) {
 		found |= scanPops(s, root);
 		found |= scanEmber(s, root);
 	}
 	if (found || !shares)
 		return;
-	/* smb:/ lists the shares; each one is an OPL root. */
+	/* SMB and NFS give each share its own OPL root. */
 	n = getDirComplete(root, s->files, &more);
 	for (i = 0; i < n && i < MAX_ENTRY - 2 && k < GAME_SHARES; i++)
 		if ((s->files[i].stats.AttrFile & sceMcFileAttrSubdir) && s->files[i].name[0] != '.')
@@ -224,7 +228,7 @@ static void scanRun(void *arg)
 
 	for (i = 0; i < s->nroots; i++)
 		if (isPathDeviceStackLoaded(s->roots[i]))
-			scanRoot(s, s->roots[i], !strncmp(s->roots[i], "smb", 3));
+			scanRoot(s, s->roots[i], !strncmp(s->roots[i], "smb", 3) || !strncmp(s->roots[i], "nfs:", 4));
 	if (s->n > 1)
 		qsort(s->games, s->n, sizeof(DashApp), titleCmp);
 }

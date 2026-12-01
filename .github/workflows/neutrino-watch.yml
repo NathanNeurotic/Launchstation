@@ -1,9 +1,8 @@
 name: Neutrino Watch
 
-# Keeps the full kit (LAUNCHSTATION-<build>.zip) level with the upstream Neutrino development build.
+# Keeps the full kit (LAUNCHSTATION-<build>.zip) level with the newest published Neutrino build.
 #
-# Automated-Build already downloads the newest build of the ps2max32/neutrino "latest" pre-release (the
-# development build, not the stable v1.x tag) every time it runs, but it only runs on a push to master. This
+# Automated-Build selects the newest published upstream archive on each push to master. This
 # watch covers the other half: when upstream publishes a newer Neutrino than the one inside the kit on our
 # "latest" release, it starts Automated-Build on master so the kit is rebuilt without waiting for a commit.
 #
@@ -32,18 +31,17 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      NEUTRINO_REPO: ps2max32/neutrino
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Compare upstream Neutrino against the kit; rebuild if newer
         run: |
           set -eu
           R="$GITHUB_REPOSITORY"
-          # Upstream: the .7z of Neutrino's "latest" development pre-release.
-          UP="$(gh api "repos/$NEUTRINO_REPO/releases/tags/latest" \
-            --jq '[.assets[] | select(.name | test("^neutrino_.*[.]7z$"))][0] | [.name, (.digest // "")] | @tsv' 2>/dev/null || true)"
-          UP_NAME="$(printf '%s' "$UP" | cut -f1)"
-          UP_SHA="$(printf '%s' "$UP" | cut -f2)"
-          UP_SHA="${UP_SHA#sha256:}"
+          UP="$(timeout 120s bash scripts/neutrino_release.sh || true)"
+          UP_NAME="$(printf '%s' "$UP" | cut -f2)"
+          UP_SHA="$(printf '%s' "$UP" | cut -f3)"
           echo "upstream Neutrino = [$UP_NAME] [$UP_SHA]"
           if [ -z "$UP_NAME" ] || [ -z "$UP_SHA" ]; then
             echo "Could not read upstream Neutrino's build and SHA-256 (transient?); nothing to do."
