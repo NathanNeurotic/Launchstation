@@ -2052,7 +2052,8 @@ static int ctAllCandidate(const iox_dirent_t *ent)
 	    ent->stat.size == PS1_CARD_SIZE) /* PS1 cards open from Card contents, not here */
 		return 0;
 	return genCmpFileExt(ent->name, "MCD") || genCmpFileExt(ent->name, "PS2") || genCmpFileExt(ent->name, "VMC") ||
-	       genCmpFileExt(ent->name, "MC2") || genCmpFileExt(ent->name, "BIN");
+	       genCmpFileExt(ent->name, "MC2") || genCmpFileExt(ent->name, "BIN") || genCmpFileExt(ent->name, "VM2") ||
+	       genCmpFileExt(ent->name, "CARD");
 }
 
 /* Candidate images in folder (ending in '/') and one level below it, except

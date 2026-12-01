@@ -1,0 +1,50 @@
+/* Host driver for src/dash_unzip.c: "mass:/" is the directory in argv[1];
+ * argv[2] is the .zip name there. Prints the result dialog. */
+#include "dash_internal.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+void dashZipExtractHere(const char *dir, const char *name);
+
+int fileMode = 0777;
+static const char *root;
+static int open_files, max_open;
+
+static const char *host(const char *path, char *out, size_t size)
+{
+	if (strncmp(path, "mass:/", 6)) abort();
+	snprintf(out, size, "%s/%s", root, path + 6);
+	return out;
+}
+int genOpen(const char *path, int mode)
+{
+	char p[2200];
+	int fd = open(host(path, p, sizeof(p)), mode & FIO_O_WRONLY ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0644);
+	if (fd >= 0 && ++open_files > max_open) max_open = open_files;
+	return fd < 0 ? -1 : fd;
+}
+s64 genLseek(int fd, s64 where, int how) { return lseek(fd, where, how); }
+int genRead(int fd, void *buf, int size) { return (int)read(fd, buf, size); }
+int genWrite(int fd, void *buf, int size) { return (int)write(fd, buf, size); }
+int genClose(int fd) { open_files--; return close(fd); }
+int genMkdir(const char *path, int mode) { char p[2200]; return mkdir(host(path, p, sizeof(p)), mode); }
+int genRemove(char *path) { char p[2200]; return unlink(host(path, p, sizeof(p))); }
+void dashStrCopy(char *dst, const char *src, int n) { snprintf(dst, n, "%s", src); }
+int dashModalConfirm(const char *t, const char *b, const char *o, int d) { (void)t; (void)b; (void)o; (void)d; return 1; }
+void dashModalMessage(int icon, const char *title, const char *body, const char *detail)
+{
+	printf("%d|%s|%s|%s\n", icon, title, body, detail ? detail : "");
+}
+void dashFileLoadingBegin(const char *t) { (void)t; }
+void dashLoadingStatus(const char *s, int d, int t) { (void)s; if (d < 0 || d >= t) abort(); }
+void dashLoadingEnd(void) {}
+
+int main(int argc, char **argv)
+{
+	if (argc != 3) return 2;
+	root = argv[1];
+	dashZipExtractHere("mass:/", argv[2]);
+	if (open_files != 0 || max_open > 2) { printf("handles: %d open, %d at once\n", open_files, max_open); return 1; }
+	return 0;
+}

@@ -81,4 +81,7 @@ void dashCardProtectSave(const char *path);
 void dashMmceShowActive(int unit);
 void dashMmceSwitch(const char *path);
 
+/* dash_unzip.c: every file of dir+name (.zip) into a folder named after it, there */
+void dashZipExtractHere(const char *dir, const char *name);
+
 #endif
