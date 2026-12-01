@@ -9,7 +9,8 @@
 # existing name refused, a non-empty folder kept, a replacing move to another folder refused, several files
 # open at once with the card's descriptor limit modelled, ".." kept inside the share, a full card (the
 # write fails and the client is told), a third client refused, and Stop (SIGTERM ->
-# smbd_stop()) returning within a second with nothing leaked.
+# smbd_stop()) returning within a second with nothing leaked, and a UTF-16 name read at an odd
+# address (Windows' login).
 #
 # Built with AddressSanitizer and UBSan; a sanitizer report, a leak included, fails the run.
 # Needs a C compiler, cmake, git and smbclient:  sh tests/smbd_live/run.sh
@@ -40,10 +41,14 @@ cc $san -Wall -Wextra -Werror -DHAVE_CONFIG_H -I"$work/lib" -I"$root/iop/smbd" -
     -I"$lib/include/smb2" -I"$lib/lib" "$here/host.c" "$root/iop/smbd/smbd_fs.c" "$work/lib/lib/libsmb2.a" \
     -o "$work/host"
 cc $san -Wall -Wextra -Werror -I"$lib/include" "$here/client.c" "$work/lib/lib/libsmb2.a" -o "$work/client"
+cc $san -Wall -Wextra -Werror -I"$lib/include" "$here/utf16.c" "$work/lib/lib/libsmb2.a" -o "$work/utf16"
 
 fail=0
 pass() { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
+
+"$work/utf16" 2>"$work/utf16.log" && pass "UTF-16 name at an odd address (Windows' login)" ||
+    { cat "$work/utf16.log"; bad "UTF-16 name at an odd address"; }
 
 start() { # $1 free KB (optional)
     rm -rf "$work/root" && mkdir -p "$work/root/mc0/BESLES-12345" "$work/root/mc1"
