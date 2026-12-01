@@ -138,7 +138,8 @@ try:
     assert "fd = genOpen(dest, FIO_O_RDONLY);" in (root / "src/dash_unzip.c").read_text()
 
     # where mkdir answers 0 for a name already there and a file opens as a
-    # folder (MMCE; smb: and nfs: in part), a file already there is still kept
+    # folder (MMCE; smb: and nfs: in part), a file already there is still kept,
+    # and a file where a folder should be is a folder that failed
     mkdir_ok = {"UNZIP_MKDIR_OK": "1"}
     dev, msg = run("mkdirok", bad, env=mkdir_ok,
                    prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/one.txt").write_bytes(b"old good one")))
@@ -146,12 +147,22 @@ try:
     assert (dev / "pack/two.txt").read_bytes() == b"two" * 100
     assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
     dev, msg = run("mkdirok-root", clean, env=mkdir_ok, prepare=lambda dev: (dev / "pack").write_bytes(b"a file"))
+    assert msg[1:3] == ["Not extracted", "The folder to extract into could not be made."], msg
     assert (dev / "pack").read_bytes() == b"a file", msg
     assert sorted(p.name for p in dev.iterdir()) == ["pack", "pack.zip"], msg
     dev, msg = run("mkdirok-sub", bytes(archive(("sub/", b""), ("ok.txt", b"ok"))), env=mkdir_ok,
                    prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/sub").write_bytes(b"a file")))
+    assert msg[1:3] == ["Not everything extracted", "1 file extracted. 1 failed. First: sub/"], msg
     assert (dev / "pack/sub").read_bytes() == b"a file" and (dev / "pack/ok.txt").read_bytes() == b"ok", msg
-    print("PASS: where mkdir answers 0 for a name already there, a damaged entry still leaves the old file alone")
+    print("PASS: where mkdir answers 0 for a name already there, a damaged entry still leaves the old file alone,"
+          " and a file where a folder should be is not taken as one")
+
+    # where every stat fails (host:), a folder that opens is still taken
+    dev, msg = run("statfail", bytes(archive(("sub/", b""), ("sub/a.txt", b"a"), ("b.txt", b"b"))),
+                   env={"UNZIP_STAT_FAIL": "1"})
+    assert msg[1:3] == ["Extracted", "2 files extracted."], msg
+    assert (dev / "pack/sub/a.txt").read_bytes() == b"a" and (dev / "pack/b.txt").read_bytes() == b"b"
+    print("PASS: where every stat fails, as on host:, a folder that opens still takes its files")
 
     # names that match without case (FAT): a damaged later entry does not take
     # an earlier entry's file with it, in a folder this extraction made

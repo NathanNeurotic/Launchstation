@@ -9,8 +9,8 @@
 //removed. A file already there with the same name is replaced only after a
 //first pass over the entry, writing nothing, has passed every check, CRC too.
 //What mkdir answers is not trusted (smb:, nfs: and MMCE answer 0 for a name
-//already there): a folder is checked by opening it as one. nfs: and MMCE open
-//a file that way too; nothing is written under a file, as every open fails.
+//already there): a folder is checked by opening it as one and, as nfs: and
+//MMCE open a file that way too, by what the device calls it.
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "filer_shared.h"
@@ -71,15 +71,17 @@ static int unzipWrite(void *ctx, const void *data, unsigned size)
 	return 0;
 }
 
-/* 1 when path opens as a folder (on nfs: and MMCE a file does too). */
+/* 1 when path opens as a folder and the device does not call it a file (nfs:
+ * and MMCE open a file as a folder too). */
 static int unzipIsFolder(char *path)
 {
+	iox_stat_t st;
 	int fd = genDopen(path);
 
 	if (fd < 0)
 		return 0;
 	genDclose(fd);
-	return 1;
+	return genGetStat(path, &st) < 0 || !FIO_S_ISREG(st.mode);
 }
 
 /* Makes each folder of path up to its last '/', from byte base on (the

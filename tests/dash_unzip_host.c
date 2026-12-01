@@ -7,8 +7,9 @@
  * refuses it. With UNZIP_MKDIR_OK set, the device acts as MMCE (sd2psXtd):
  * mkdir of any name already there answers 0, and a file opens as a folder
  * (smb: and nfs: answer 0 only for a folder; nfs: opens a file as a folder
- * too). With UNZIP_CASEFOLD set, names are matched without case, as on FAT
- * (they are kept in lower case here). */
+ * too); its stat still says it is a file. With UNZIP_STAT_FAIL set, every stat
+ * fails, as on host:. With UNZIP_CASEFOLD set, names are matched without case,
+ * as on FAT (they are kept in lower case here). */
 #include "dash_internal.h"
 #include <ctype.h>
 #include <errno.h>
@@ -77,6 +78,21 @@ int genDopen(char *path)
 	return fd < 0 ? -1 : fd;
 }
 int genDclose(int fd) { open_files--; return close(fd); }
+int genGetStat(const char *path, iox_stat_t *stat)
+{
+	char p[2200];
+	size_t n = strlen(host(path, p, sizeof(p)));
+	struct stat st;
+
+	if (getenv("UNZIP_STAT_FAIL")) /* as host:, whose getstat always fails */
+		return -5;
+	if (n > 1 && p[n - 1] == '/') /* as MMCE and nfs: take it, a file too */
+		p[n - 1] = '\0';
+	if (lstat(p, &st) < 0)
+		return -1;
+	stat->mode = S_ISDIR(st.st_mode) ? FIO_S_IFDIR : S_ISREG(st.st_mode) ? FIO_S_IFREG : 0;
+	return 0;
+}
 void dashStrCopy(char *dst, const char *src, int n) { snprintf(dst, n, "%s", src); }
 int dashModalConfirm(const char *t, const char *b, const char *o, int d) { (void)t; (void)b; (void)o; (void)d; return 1; }
 void dashModalMessage(int icon, const char *title, const char *body, const char *detail)
