@@ -3,22 +3,24 @@
 //"Extract .zip here..." in the File Browser: every file of a .zip goes into
 //a folder named after it, next to it. Reuses the installer's reader
 //(install_archive.c): stored and deflate entries, CRC checked, no ZIP64, no
-//encryption, at most 1024 entries. Names that would leave the folder are
-//skipped. A file is opened only when its first bytes arrive, after the
-//reader's checks of its entry; one that fails after that is removed. In a
-//folder that was already there, a same-named file is replaced only after a
-//first pass over the entry, writing nothing, has passed every check, CRC too.
+//encryption, at most 1024 entries. Names that would leave the folder, or are
+//over 255 bytes, are skipped. A file is opened only when its first bytes
+//arrive, after the reader's checks of its entry; one that fails after that is
+//removed. In a folder that was already there, a same-named file is replaced
+//only after a first pass over the entry, writing nothing, has passed every
+//check, CRC too.
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "filer_shared.h"
 #include "install_archive.h"
 #include <errno.h>
 
-#define UNZIP_TAIL (128u * 1024u)
+#define UNZIP_TAIL (128u * 1024u)     /* the end of the archive kept in memory */
+#define UNZIP_LIST_MAX (512u * 1024u) /* a longer name list is kept too, up to this */
 
 typedef struct {
-	int input, output;
-	u32 tail_start, tail_size; /* the end of the archive (its name list), kept in memory */
+	int input, output, at, total; /* at: the entry being extracted, of total */
+	u32 tail_start, tail_size;    /* the end of the archive (its name list), kept in memory */
 	unsigned char *tail;
 	char *dest; /* the file being written, opened at its first bytes; NULL: drop them */
 } Unzip;
@@ -49,6 +51,7 @@ static int unzipWrite(void *ctx, const void *data, unsigned size)
 	Unzip *z = ctx;
 	unsigned done = 0;
 
+	dashLoadingStatus(NULL, z->at, z->total); /* keeps the screen moving through a large file */
 	if (z->dest == NULL)
 		return 0;
 	if (z->output < 0) {
@@ -131,27 +134,32 @@ static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char 
 
 void dashZipExtractHere(const char *dir, const char *name)
 {
-	Unzip z = {-1, -1, 0, 0, NULL, NULL};
+	Unzip z = {-1, -1, 0, 0, 0, 0, NULL, NULL};
 	InstallArchiveIo io = {&z, unzipRead, unzipWrite};
 	InstallZipCursor cursor;
-	char path[MAX_PATH], dest[MAX_PATH], entry[256], first[256] = "", body[MAX_PATH + 160];
+	char fixed[MAX_PATH], path[MAX_PATH], dest[MAX_PATH], entry[256], first[256] = "", body[MAX_PATH + 160];
 	const char *dot = strrchr(name, '.'), *refuse = NULL;
 	size_t base;
 	s64 size;
-	int total, kind, existed = 0, at = 0, done = 0, failed = 0, skipped = 0, r;
+	int kind, existed = 0, done = 0, failed = 0, skipped = 0, r;
 
-	/* the folder is the name without its extension: never empty, "." or ".."
-	 * (strncmp matches ".." only for a stem of "." or "..") */
-	if (dot == NULL || dot == name || !strncmp(name, "..", (size_t)(dot - name))) {
+	/* the folder is the name without its extension: never empty, nor only
+	 * dots and spaces, which a device may take as this folder or the one above */
+	if (dot == NULL || strspn(name, ". ") >= (size_t)(dot - name)) {
 		dashModalMessage(DI_WARNING, "Not extracted", "A folder cannot have this name. Rename the .zip first.", name);
 		return;
 	}
-	if (snprintf(path, sizeof(path), "%s%s", dir, name) >= (int)sizeof(path) ||
-	    snprintf(dest, sizeof(dest), "%s%.*s/", dir, (int)(dot - name), name) >= (int)sizeof(dest) - 256) {
+	/* the device's own name for the folder: hdd0:/PART/x/ is pfsN:/x/ */
+	if (genFixPath(dir, fixed) < 0) {
+		dashModalMessage(DI_WARNING, "Not extracted", "This folder's device could not be reached.", name);
+		return;
+	}
+	if (snprintf(path, sizeof(path), "%s%s", fixed, name) >= (int)sizeof(path) ||
+	    snprintf(dest, sizeof(dest), "%s%.*s/", fixed, (int)(dot - name), name) >= (int)sizeof(dest) - 256) {
 		dashModalMessage(DI_WARNING, "Not extracted", "The path is too long.", name);
 		return;
 	}
-	base = strlen(dest);
+	base = strlen(dest); /* with any entry name (at most 255 bytes), dest still fits */
 	snprintf(body, sizeof(body), "Into the folder %.*s/ here. Files already in it with the same names are replaced.",
 	         (int)(dot - name), name);
 	if (!dashModalConfirm("Extract this .zip?", body, "Extract", 0))
@@ -165,22 +173,36 @@ void dashZipExtractHere(const char *dir, const char *name)
 		z.tail_start = (u32)size - z.tail_size;
 		z.tail = malloc(z.tail_size);
 	}
-	total = -EINVAL;
+	z.total = -EINVAL;
 	if (z.tail != NULL) {
 		u32 keep = z.tail_size;
 
 		z.tail_size = 0; /* read from the file this once */
-		total = unzipRead(&z, z.tail_start, z.tail, keep);
+		z.total = unzipRead(&z, z.tail_start, z.tail, keep);
 		z.tail_size = keep;
-		if (total == 0)
-			total = installZipFirst(&io, (u32)size, &cursor);
+		if (z.total == 0)
+			z.total = installZipFirst(&io, (u32)size, &cursor);
+	}
+	/* a name list that starts before the end kept in memory is kept whole, or
+	 * every entry's lookup would read it from the device again */
+	if (z.total > 0 && cursor.pos < z.tail_start && (u32)size - cursor.pos <= UNZIP_LIST_MAX) {
+		unsigned char *list = malloc((u32)size - cursor.pos);
+
+		if (list != NULL && unzipRead(&z, cursor.pos, list, (u32)size - cursor.pos) == 0) {
+			free(z.tail);
+			z.tail = list;
+			z.tail_start = cursor.pos;
+			z.tail_size = (u32)size - cursor.pos;
+		} else {
+			free(list);
+		}
 	}
 	/* the folder is made without its last '/', as every folder below it is;
 	 * when it was already there, its files may be replaced */
-	if (total <= 0) {
+	if (z.total <= 0) {
 		refuse = "Not a .zip this can read. ZIP64, split and empty archives are not supported.";
 	} else {
-		existed = unzipMakeFolders(dest, strlen(dir)) < 0;
+		existed = unzipMakeFolders(dest, strlen(fixed)) < 0;
 		if (existed && !unzipIsFolder(dest))
 			refuse = "The folder to extract into could not be made.";
 	}
@@ -193,12 +215,12 @@ void dashZipExtractHere(const char *dir, const char *name)
 		return;
 	}
 
-	while ((kind = installZipNext(&io, &cursor, entry, NULL)) > 0) {
-		dashLoadingStatus(entry, at++, total);
-		if (!installZipNameSafe(entry) || base + strlen(entry) >= sizeof(dest)) {
+	for (z.at = 0; (kind = installZipNext(&io, &cursor, entry, NULL)) > 0; z.at++) {
+		if (kind == 3 || !installZipNameSafe(entry)) { /* 3: a name over 255 bytes */
 			skipped++;
 			continue;
 		}
+		dashLoadingStatus(entry, z.at, z.total);
 		strcpy(dest + base, entry);
 		r = unzipMakeFolders(dest, base);
 		if (kind == 2) { /* a folder: it has to be there now */
@@ -211,7 +233,6 @@ void dashZipExtractHere(const char *dir, const char *name)
 		if (!failed++)
 			dashStrCopy(first, entry, sizeof(first));
 	}
-	dest[base] = '\0';
 	genClose(z.input);
 	free(z.tail);
 	dashLoadingEnd();
@@ -223,6 +244,8 @@ void dashZipExtractHere(const char *dir, const char *name)
 		r += snprintf(body + r, sizeof(body) - r, " %d failed. First: %s", failed, first);
 	if (kind < 0)
 		snprintf(body + r, sizeof(body) - r, " The archive's file list is damaged; stopped early.");
+	/* the folder as the File Browser shows it */
+	snprintf(path, sizeof(path), "%s%.*s/", dir, (int)(dot - name), name);
 	dashModalMessage(failed || skipped || kind < 0 ? DI_WARNING : DI_ARCHIVE_EXTRACT,
-	                 failed || skipped || kind < 0 ? "Not everything extracted" : "Extracted", body, dest);
+	                 failed || skipped || kind < 0 ? "Not everything extracted" : "Extracted", body, path);
 }

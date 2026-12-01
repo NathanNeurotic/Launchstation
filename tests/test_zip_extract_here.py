@@ -1,9 +1,12 @@
 """File Browser "Extract .zip here...": the real src/dash_unzip.c and
 src/install_archive.c against POSIX stand-ins for the PS2 file calls
-(tests/dash_unzip_host.c). Checks what lands on the device: every file with
-its bytes, folders, empty files, names that would leave the folder skipped, a
-file that fails its CRC removed, a same-named file already there left alone
-when its entry fails any check, and a non-zip refused with nothing written.
+(tests/dash_unzip_host.c), from an APA HDD folder whose path the device only
+knows once translated. Checks what lands on the device: every file with its
+bytes, folders, empty files, names that would leave the folder or are over 255
+bytes skipped, a file that fails its CRC removed, a same-named file already
+there left alone when its entry fails any check, and a non-zip refused with
+nothing written; also that a long name list is read once and that the screen
+keeps updating while a large file is written.
 """
 from pathlib import Path
 import io
@@ -30,14 +33,18 @@ try:
                     str(root / "tests/dash_unzip_host.c"), str(root / "src/dash_unzip.c"),
                     str(root / "src/install_archive.c"), "-lz", "-o", str(tool)], check=True)
 
-    def run(name, data, zip_name="pack.zip", prepare=None):
+    counts = {}
+
+    def run(name, data, zip_name="pack.zip", prepare=None, folder=None):
         dev = tmp / name
         dev.mkdir()
         (dev / zip_name).write_bytes(data)
         if prepare:
             prepare(dev)
-        out = subprocess.run([str(tool), str(dev), zip_name], check=True, capture_output=True, text=True).stdout
-        return dev, out.strip().split("|")
+        done = subprocess.run([str(tool), str(dev), zip_name] + ([folder] if folder else []),
+                              check=True, capture_output=True, text=True)
+        counts.update(item.split("=") for item in done.stderr.split())
+        return dev, done.stdout.strip().split("|")
 
     def archive(*entries):
         buf = io.BytesIO()
@@ -74,7 +81,7 @@ try:
     assert sorted(p.name for p in dev.iterdir()) == ["pack", "pack.zip"], "nothing outside the folder"
     assert not (out / "b.txt").exists() and not (out / "absolute.txt").exists()
     assert msg[1] == "Not everything extracted" and msg[2].startswith("4 files extracted. 4 skipped"), msg
-    assert msg[3] == "mass:/pack/"
+    assert msg[3] == "hdd0:/PART/pack/", "the folder as the File Browser shows it"
     print("PASS: files, folders, an empty file and a stored file extract; four unsafe names are skipped")
 
     # past the 128 KB end of the archive kept in memory: read from the file
@@ -82,7 +89,22 @@ try:
     dev, msg = run("large", bytes(archive(("first.bin", stored, zipfile.ZIP_STORED), ("packed.bin", big))))
     assert (dev / "pack/first.bin").read_bytes() == stored and (dev / "pack/packed.bin").read_bytes() == big
     assert msg[1] == "Extracted" and msg[2] == "2 files extracted.", msg
-    print("PASS: a 300 KB stored file before the archive's last 128 KB extracts whole")
+    assert int(counts["updates"]) >= 10, counts
+    print("PASS: a 300 KB stored file before the archive's last 128 KB extracts whole; the screen updates as it goes")
+
+    # a name list longer than the 128 KB kept at first is kept whole: read once
+    many = [(f"dir/{i:04d}-" + "n" * 140 + ".txt", str(i).encode()) for i in range(1000)]
+    dev, msg = run("list", bytes(archive(*many)))
+    assert msg[2] == "1000 files extracted.", msg
+    assert all((dev / "pack" / n).read_bytes() == d for n, d in many[::97])
+    assert int(counts["reads"]) < 10 * len(many), counts
+    print("PASS: 1,000 entries with a 190 KB name list extract without re-reading the list for each")
+
+    # a name over 255 bytes is skipped; the rest still extract
+    dev, msg = run("longname", bytes(archive(("a.txt", b"a"), ("d/" + "x" * 300 + ".txt", b"long"), ("b.txt", b"b"))))
+    assert sorted(p.name for p in (dev / "pack").iterdir()) == ["a.txt", "b.txt"]
+    assert msg[1] == "Not everything extracted" and msg[2] == "2 files extracted. 1 skipped: unsafe or too long a name.", msg
+    print("PASS: a name over 255 bytes is skipped and the other files extract")
 
     clean = bytes(archive(("one.txt", b"one" * 100), ("two.txt", b"two" * 100)))
     dev, msg = run("clean", clean)
@@ -144,13 +166,20 @@ try:
     assert (dev / "pack").read_bytes() == b"a file"
     print("PASS: a folder that cannot be made is counted as failed, and none for the archive stops it")
 
-    # the folder is the name without .zip: never "." or ".." (from "..zip" or "...zip")
-    for name, zip_name in (("dot1", "..zip"), ("dot2", "...zip")):
+    # the folder is the name without .zip: never only dots and spaces ("." from
+    # "..zip", ".." from "...zip")
+    for name, zip_name in (("dot1", "..zip"), ("dot2", "...zip"), ("dot3", "....zip"), ("space", " .zip")):
         dev, msg = run(name, clean, zip_name)
         assert msg[1] == "Not extracted" and msg[2].startswith("A folder cannot have this name"), msg
         assert sorted(p.name for p in dev.iterdir()) == [zip_name], "nothing written here"
         assert not (tmp / "one.txt").exists() and not (tmp / "two.txt").exists(), "nothing written above it"
-    print("PASS: a .zip named ..zip or ...zip is refused before anything is written")
+    print("PASS: a .zip named ..zip, ...zip, ....zip or ' .zip' is refused before anything is written")
+
+    # a folder whose device cannot be reached
+    dev, msg = run("gone", clean, folder="hdd1:/GONE/")
+    assert msg[1:3] == ["Not extracted", "This folder's device could not be reached."], msg
+    assert sorted(p.name for p in dev.iterdir()) == ["pack.zip"]
+    print("PASS: a folder whose device cannot be reached is refused before anything is written")
 
     for name, data in (("text", b"this is not a zip file at all"), ("tiny", b"PK"),
                        ("empty-archive", struct.pack("<I4H2IH", 0x06054b50, 0, 0, 0, 0, 0, 0, 0))):

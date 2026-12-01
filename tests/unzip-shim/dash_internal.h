@@ -21,6 +21,7 @@ int genMkdir(const char *path, int mode);
 int genRemove(char *path);
 int genDopen(char *path);
 int genDclose(int fd);
+int genFixPath(const char *inp_path, char *gen_path);
 
 void dashStrCopy(char *dst, const char *src, int dst_size);
 int dashModalConfirm(const char *title, const char *body, const char *ok_label, int danger);
