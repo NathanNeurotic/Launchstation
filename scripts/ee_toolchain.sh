@@ -41,7 +41,9 @@ llvm)
         exit 1
     fi
     # The SDK's EE clang driver is clang plus this config file.
-    target_flags="--config=$(native_path "${cfg}") "
+    # -mllvm -mips-mmi-align-disable: the 2026.11 R5900 MMI-align pass can send a
+    # loop's lq/sq alignment check to the wrong block (seen in libjpeg-turbo).
+    target_flags="--config=$(native_path "${cfg}") -mllvm -mips-mmi-align-disable "
     ;;
 *)
     echo "Unsupported ps2build toolchain: ${toolchain}" >&2

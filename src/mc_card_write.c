@@ -1307,6 +1307,10 @@ int mcCardFormat(const uint8_t like_sb[512], const uint8_t like_root[1024], uint
 			} else if (cl >= first_ifc + ind && cl < alloc_offset) {
 				uint32_t base = (cl - first_ifc - ind) * 256u;
 
+#if defined(__clang__)
+				/* LLVM 2026.11 R5900 bug: the lq/sq alignment check on this loop jumps to the wrong block. */
+#pragma clang loop vectorize(disable)
+#endif
 				for (i = 0; i < 256u; i++) {
 					uint32_t e = base + i;
 					wr32(p + i * 4u, e == 0 || e >= alloc_end ? C_END : C_FREE);

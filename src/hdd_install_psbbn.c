@@ -339,6 +339,10 @@ int hddInstallPsbbnPayload(void *context, const HddFormatIo *io)
         /* Revalidate each exact extent through raw I/O before writing it. */
         if (sectors != hddInstallPartitionMb(in, i) * 2048u || start < 2048 || start > 131072u * 2048 - sectors) { ret = -EINVAL; goto done; }
         ret = io->read(io->context, start, 2, header); if (ret < 0) goto done;
+#if defined(__clang__)
+        /* LLVM 2026.11 R5900 bug: the lq/sq alignment check on this loop jumps to the wrong block. */
+#pragma clang loop vectorize(disable)
+#endif
         for (unsigned w = 1; w < 256; w++) sum += le32(header + 4 * w);
         hddInstallLog("APA header %s: checksum=0x%08x calculated=0x%08x start=%u length=%u type/flags=0x%x subs=%u",
                       linux_names[i], (unsigned)le32(header), (unsigned)sum, (unsigned)le32(header + 64),

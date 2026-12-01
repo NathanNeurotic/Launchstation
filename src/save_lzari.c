@@ -205,6 +205,10 @@ static void StartModel(void)  /* Initialize model */
 	int ch, sym, i;
 
 	sym_cum[N_CHAR] = 0;
+#if defined(__clang__)
+	/* LLVM 2026.11 R5900 bug: the lq/sq alignment check on this loop jumps to the wrong block. */
+#pragma clang loop vectorize(disable)
+#endif
 	for (sym = N_CHAR; sym >= 1; sym--) {
 		ch = sym - 1;
 		char_to_sym[ch] = sym;  sym_to_char[sym] = ch;
