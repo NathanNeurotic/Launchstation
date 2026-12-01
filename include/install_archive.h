@@ -12,6 +12,7 @@ typedef struct {
     int (*write)(void *, const void *, unsigned size);
 } InstallArchiveIo;
 
+/* An empty entry is checked like any other and writes nothing. */
 int installZipExtract(const InstallArchiveIo *io, uint32_t archive_size,
                         const char *entry_name, uint32_t maximum, uint32_t *written);
 

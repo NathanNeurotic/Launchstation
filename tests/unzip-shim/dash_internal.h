@@ -19,6 +19,8 @@ int genWrite(int fd, void *buf, int size);
 int genClose(int fd);
 int genMkdir(const char *path, int mode);
 int genRemove(char *path);
+int genDopen(char *path);
+int genDclose(int fd);
 
 void dashStrCopy(char *dst, const char *src, int dst_size);
 int dashModalConfirm(const char *title, const char *body, const char *ok_label, int danger);

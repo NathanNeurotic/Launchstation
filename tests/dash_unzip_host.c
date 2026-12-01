@@ -1,5 +1,7 @@
 /* Host driver for src/dash_unzip.c: "mass:/" is the directory in argv[1];
- * argv[2] is the .zip name there. Prints the result dialog. */
+ * argv[2] is the .zip name there. Prints the result dialog. A file whose name
+ * starts with "locked" cannot be opened for writing, as on a device that
+ * refuses it. */
 #include "dash_internal.h"
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -20,7 +22,12 @@ static const char *host(const char *path, char *out, size_t size)
 int genOpen(const char *path, int mode)
 {
 	char p[2200];
-	int fd = open(host(path, p, sizeof(p)), mode & FIO_O_WRONLY ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0644);
+	const char *leaf = strrchr(path, '/');
+	int fd;
+
+	if ((mode & FIO_O_WRONLY) && !strncmp(leaf != NULL ? leaf + 1 : path, "locked", 6))
+		return -13;
+	fd = open(host(path, p, sizeof(p)), mode & FIO_O_WRONLY ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0644);
 	if (fd >= 0 && ++open_files > max_open) max_open = open_files;
 	return fd < 0 ? -1 : fd;
 }
@@ -30,6 +37,15 @@ int genWrite(int fd, void *buf, int size) { return (int)write(fd, buf, size); }
 int genClose(int fd) { open_files--; return close(fd); }
 int genMkdir(const char *path, int mode) { char p[2200]; return mkdir(host(path, p, sizeof(p)), mode); }
 int genRemove(char *path) { char p[2200]; return unlink(host(path, p, sizeof(p))); }
+int genDopen(char *path)
+{
+	char p[2200];
+	int fd = open(host(path, p, sizeof(p)), O_RDONLY | O_DIRECTORY);
+
+	if (fd >= 0 && ++open_files > max_open) max_open = open_files;
+	return fd < 0 ? -1 : fd;
+}
+int genDclose(int fd) { open_files--; return close(fd); }
 void dashStrCopy(char *dst, const char *src, int n) { snprintf(dst, n, "%s", src); }
 int dashModalConfirm(const char *t, const char *b, const char *o, int d) { (void)t; (void)b; (void)o; (void)d; return 1; }
 void dashModalMessage(int icon, const char *title, const char *body, const char *detail)

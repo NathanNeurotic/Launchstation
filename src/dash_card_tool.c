@@ -2652,7 +2652,7 @@ void dashCardAllSaves(const char *folder)
 		if (ncards <= 0 || n == 0) {
 			dashModalMessage(DI_WARNING, "No saves found",
 			                 more ? "None of the card images read holds a save, but this folder has more folders or cards than this view reads (256 folders, 64 cards). Open a folder further down." :
-			                 ncards <= 0 ? "No memory card image (.mcd, .ps2, .vmc, .mc2, .bin) is in this folder or the folders directly inside it." :
+			                 ncards <= 0 ? "No memory card image (.mcd, .ps2, .vmc, .mc2, .bin, .vm2, .card) is in this folder or the folders directly inside it." :
 			                               "None of the card images here holds a save.",
 			                 dir);
 			break;

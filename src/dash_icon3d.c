@@ -131,6 +131,8 @@ int dashIcon3dView(const unsigned char *icn, unsigned size, const char *title)
 				}
 				dashTexTri(&tex, xy, uv, rgb);
 			}
+		} else if (oe > 0.0f) { /* no room for its texture this frame; tried again on the next */
+			dashTextCenter(mx, my, "The icon cannot be drawn right now.", DASH_FS_CAPTION, DASH_C_TEXT2);
 		}
 		dashGfxPopAlpha();
 		dashGfxPresent();

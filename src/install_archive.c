@@ -122,7 +122,7 @@ int installZipExtract(const InstallArchiveIo *io, uint32_t bytes, const char *na
             if (++matches > 1) goto done;
             flags = u16(fixed + 8); method = u16(fixed + 10); crc = u32(fixed + 16);
             compressed = u32(fixed + 20); size = u32(fixed + 24); local_offset = u32(fixed + 42);
-            if ((flags & ~0x80eu) || (method != 0 && method != 8) || !size || size > maximum ||
+            if ((flags & ~0x80eu) || (method != 0 && method != 8) || size > maximum ||
                 size == UINT32_MAX || compressed == UINT32_MAX ||
                 ((u32(fixed + 38) >> 16) & 0170000) == 0120000 || local_offset >= directory) goto done;
         }
