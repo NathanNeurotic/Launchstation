@@ -1294,6 +1294,8 @@ static void dashNetConfigWarmDone(void *arg)
 	dashBrowserRefreshRoot();
 }
 
+static int net_warm_job; /* the start-up "net config" job, 0 if it was never queued */
+
 static void dashIpConfigJob(void *arg)
 {
 	(void)arg;
@@ -1319,6 +1321,13 @@ void dashEnsureIpConfig(void)
 		return;
 	}
 	if (dashWorkerIoBusy()) {
+		/* The start-up read is queued ahead of the library scan: wait for
+		 * that one, not for a new read queued behind the scan. */
+		dashWorkerAwait(net_warm_job, NULL, 0);
+		if (ipConfigCached()) {
+			getIpConfig();
+			return;
+		}
 		job = dashWorkerSubmit("ip config", DASH_JOB_DEVICE, dashIpConfigJob, NULL, NULL);
 		if (job > 0)
 			dashWorkerAwait(job, NULL, 0);
@@ -1355,7 +1364,7 @@ static void firstInit(void)
 	/* Queued after the auto-start driver loads above: those run on the UI
 	 * thread and must not overlap worker IO. Ahead of the scan, so Settings
 	 * never waits for the scan to learn the network settings (issue 394). */
-	dashWorkerSubmit("net config", DASH_JOB_DEVICE, dashNetConfigWarmJob, dashNetConfigWarmDone, NULL);
+	net_warm_job = dashWorkerSubmit("net config", DASH_JOB_DEVICE, dashNetConfigWarmJob, dashNetConfigWarmDone, NULL);
 	if (rescan)
 		dashRescanLibrary(0);
 #ifdef DASH_AUTOTEST

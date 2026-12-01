@@ -25,5 +25,10 @@ ensure = main[a:main.index("static void firstInit(void)", a)]
 assert ensure.index("if (ipConfigCached())") < ensure.index("if (dashWorkerIoBusy())")
 init = main[main.index("static void firstInit(void)"):]
 assert init.index('dashWorkerSubmit("net config"') < init.index("dashRescanLibrary(0);")
+# A cold cache while the worker is busy (Settings as the start-up screen):
+# wait for the start-up read, queued ahead of the scan, before queuing another.
+busy = ensure[ensure.index("if (dashWorkerIoBusy())"):]
+assert busy.index("dashWorkerAwait(net_warm_job, NULL, 0);") < busy.index("if (ipConfigCached())") < busy.index('dashWorkerSubmit("ip config"')
+assert 'net_warm_job = dashWorkerSubmit("net config"' in init
 assert init.index("dashDevicesAutoStart();") < init.index('dashWorkerSubmit("net config"')
 print("ok")
