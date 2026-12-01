@@ -123,6 +123,10 @@ int mcIcon3dParse(const uint8_t *d, uint32_t size, McIcon3d *out)
 		for (i = 0; i < texels; i++)
 			out->texture[i] = pixel(rd16(d + pos + i * 2));
 	} else {
+#if defined(__clang__)
+		/* LLVM 2026.11 R5900 bug: the lq/sq alignment check on this loop jumps to the wrong block. */
+#pragma clang loop vectorize(disable)
+#endif
 		for (i = 0; i < texels; i++)
 			out->texture[i] = 0x80FFFFFFu;
 	}
