@@ -60,6 +60,7 @@ typedef struct
 	char server[SMB_SERVER_LEN];
 	int port;
 	char share[SMB_URL_LEN];
+	unsigned int nfs_uid, nfs_gid; /* AUTH_SYS IDs, zero when omitted */
 	/* Where it stands; problem says why when INVALID or FAILED. */
 	int state;
 	int error;

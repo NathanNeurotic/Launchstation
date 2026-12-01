@@ -296,17 +296,25 @@ static const char *splitNfsUrl(SmbShare *sh)
 	/* uid=N and gid=N, the AUTH_SYS credentials, as nfsman reads them */
 	for (p = query; p != NULL && (*p == '?' || *p == '&');) {
 		int digits = 0;
+		unsigned int value = 0, *id;
 
 		p++;
-		if (strncmp(p, "uid=", 4) && strncmp(p, "gid=", 4))
+		if (!strncmp(p, "uid=", 4))
+			id = &sh->nfs_uid;
+		else if (!strncmp(p, "gid=", 4))
+			id = &sh->nfs_gid;
+		else
 			return "URL options are uid=N and gid=N only";
-		for (p += 4; *p >= '0' && *p <= '9'; p++)
+		for (p += 4; *p >= '0' && *p <= '9'; p++) {
 			if (++digits > 9)
 				return "URL uid or gid is too large";
+			value = value * 10 + (*p - '0');
+		}
 		if (digits == 0)
 			return "URL uid or gid is not a number";
 		if (*p != '\0' && *p != '&')
 			return "URL uid or gid is not a number";
+		*id = value;
 	}
 	return NULL;
 }
