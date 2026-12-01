@@ -1301,7 +1301,7 @@ static void opTitleCfg(void)
 static int isVmcImage(const char *name)
 {
 	return genCmpFileExt(name, "BIN") || genCmpFileExt(name, "VMC") || genCmpFileExt(name, "MC2") ||
-	       genCmpFileExt(name, "PS2");
+	       genCmpFileExt(name, "PS2") || genCmpFileExt(name, "VM2") || genCmpFileExt(name, "CARD");
 }
 
 static void opMountVmc(int slot)
@@ -2928,6 +2928,7 @@ static void actionsMenu(void)
 		F_EXPORT_ACTIVE_MMCE_PS2,
 		F_CARD_CONTENTS,
 		F_CONVERT_SAVE,
+		F_UNZIP,
 		F_CONVERT_PS1,
 		F_MMCE_ACTIVE,
 		F_MMCE_SWITCH,
@@ -3070,6 +3071,9 @@ static void actionsMenu(void)
 		     genCmpFileExt(f->name, "GME") || genCmpFileExt(f->name, "VGS") || genCmpFileExt(f->name, "MEM") ||
 		     genCmpFileExt(f->name, "VMP") || genCmpFileExt(f->name, "MCX") || genCmpFileExt(f->name, "SRM")))
 			ADD(DI_MC, "Card contents...", "PS2 and PS1 saves: copy, import, export, delete", 0, F_CARD_CONTENTS);
+		if (f != NULL && !isDir(f) && fb.nmarked == 0 && en[NEWDIR] && genCmpFileExt(f->name, "ZIP") &&
+		    strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3))
+			ADD(DI_ARCHIVE_EXTRACT, "Extract .zip here...", "into a folder named after it", 0, F_UNZIP);
 		if (f != NULL && isDir(f) && fb.nmarked == 0 && strncmp(fb.dir, "mc", 2) == 0 && fb.dir[2] >= '0' &&
 		    fb.dir[2] <= '7' && fb.dir[3] == ':' && fb.dir[4] == '/' && fb.dir[5] == 0 && strcmp(f->name, "..") != 0)
 			ADD(DI_KEY, "Copy protection...", "set or remove it on this save (real card)", 0, F_PROTECT_SAVE);
@@ -3299,6 +3303,11 @@ static void actionsMenu(void)
 			refresh();
 			break;
 		}
+		case F_UNZIP:
+			if (prepareOp())
+				dashZipExtractHere(fb.dir, f->name);
+			refresh();
+			break;
 		case F_CONVERT_SAVE:
 		case F_CONVERT_PS1:
 			if (fb.nmarked > 0) {

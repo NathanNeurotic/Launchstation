@@ -612,6 +612,7 @@ targets:
       - src/hdd_install_psbbn.c
       - src/dash_hdd_install.c
       - src/install_archive.c
+      - src/dash_unzip.c
       - src/install_tar.c
       - src/install_ext2.c
       - src/install_psbbn_media.c
