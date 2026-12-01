@@ -325,13 +325,13 @@ int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
         for (i = 4; i < 1024; i += 4) sum += get32(header + i);
         if (get32(header + 4) != 0x00415041 || get32(header) != sum) { ret = -EIO; goto done; }
         memset(header + 446, 0, 64);
+        /* Like sfdisk in PS2 HDD Helper and PSBBN DP, set a disk signature
+         * on both jail types: a PC that finds none may write its own into
+         * this sector, and the APA checksum covers it. */
+        put32(header + 440, p->serial ? p->serial : 1);
         if (p->kind == HDD_FORMAT_APA_JAIL_D) {
-            /* One entry only: Windows 11 ignores hidden partition types.
-             * Like sfdisk in PS2 HDD Helper, set a disk signature: a PC
-             * that finds none may write its own into this sector, and the
-             * APA checksum covers it. */
+            /* One entry only: Windows 11 ignores hidden partition types. */
             memcpy(header + 224, "APAJ-D\0\0", 8);
-            put32(header + 440, p->serial ? p->serial : 1);
             mbrEntry(header, 0, 0x07, p->exfat_start, p->exfat_sectors);
         } else {
             memcpy(header + 224, "APAJ-A2\0", 8);

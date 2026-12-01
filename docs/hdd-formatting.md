@@ -11,6 +11,11 @@ format and its capacity summary have been selected.
 | APA Jail (APA + exFAT) | A2 marker, MBR APA area, 32 MiB ext2 `RECOVERY`, then exFAT `OPL` with 32 KiB clusters |
 | APA Jail type D (APA + exFAT) | `APAJ-D` marker, APA area, one MBR entry for exFAT `GAMES` with 32 KiB clusters, 124 MiB FAT16 `RECOVERY` inside the `__.recovery` partition |
 
+Both APA Jail formats write a non-zero MBR disk signature (offset 0x1B8, from
+the format time), as sfdisk does for PS2 HDD Helper and PSBBN Definitive
+Project. Sector 0 is also the APA header and its checksum covers those four
+bytes, so a PC must not need to write its own signature there.
+
 ## APA Jail type D
 
 Type D is the current APA Jail layout by **Berion**, as written by the PS2 HDD

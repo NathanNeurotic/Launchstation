@@ -420,6 +420,8 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
             d_checks(lib, image, p, mbr, entries, sectors)
         else:
             assert mbr[224:232] == b"APAJ-A2\0"
+            # A non-zero disk signature, as sfdisk writes for PSBBN DP.
+            assert get32(mbr, 440) == p.serial
             assert get32(mbr) == sum(struct.unpack_from("<255I", mbr, 4)) & 0xffffffff
             assert entries[:3] == [(0x17, 2048, p.apa_sectors),
                                     (0x17, p.recovery_start, 32 * MB), (7, p.exfat_start, p.exfat_sectors)]
