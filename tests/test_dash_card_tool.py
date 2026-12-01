@@ -583,7 +583,7 @@ P = "mass:/P.ps2"
 put(P, fx.standard_card(8, True)[0])
 p_snap = sha(P)
 lines = run(mix, "p" + P)                                                # batch import refuses it before asking
-assert kind(lines, "MESSAGE|1|Cannot use this card|Saves with sub-folders, and PCSX2 .ps2 cards, can only be read here.") \
+assert kind(lines, "MESSAGE|1|Cannot use this card|Saves with sub-folders, and cards with ECC (.ps2, .vm2), can only be read here.") \
     and not kind(lines, "CONFIRM|") and sha(P) == p_snap, lines
 lines = run(P, "m3")
 menu = kind(lines, "MENU|P.ps2|")[0].split("|")

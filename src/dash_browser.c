@@ -3304,8 +3304,15 @@ static void actionsMenu(void)
 			break;
 		}
 		case F_UNZIP:
-			if (prepareOp())
-				dashZipExtractHere(fb.dir, f->name);
+			if (prepareOp()) {
+				/* inside an HDD partition the files open through its pfs mount */
+				if (strncmp(fb.dir, "hdd", 3) && strncmp(fb.dir, "dvr_hdd", 7))
+					dashZipExtractHere(fb.dir, f->name);
+				else if (genFixPath(fb.dir, path) >= 0)
+					dashZipExtractHere(path, f->name);
+				else
+					dashModalMessage(DI_WARNING, "Not extracted", "This partition could not be opened.", f->name);
+			}
 			refresh();
 			break;
 		case F_CONVERT_SAVE:

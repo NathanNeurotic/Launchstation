@@ -173,7 +173,7 @@ static const char *ctError(int r)
 		case MCW_ERR_FULL:
 			return "There is not enough free space on that card. Nothing was written.";
 		case MCW_ERR_UNSUPPORTED:
-			return "Saves with sub-folders, and PCSX2 .ps2 cards, can only be read here.";
+			return "Saves with sub-folders, and cards with ECC (.ps2, .vm2), can only be read here.";
 		case MCW_ERR_VERIFY:
 			return "The card did not read back as written. Restore the safety copy.";
 		case MCW_ERR_NOMEM:
@@ -1931,7 +1931,7 @@ static void ctViewIcon(const char *image, const char *name)
 
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
-	static const char *const ro = "PCSX2 .ps2 cards are read-only here";
+	static const char *const ro = "cards with ECC (.ps2, .vm2) are read-only here";
 	DashMenuItem items[7];
 	char name[33];
 	int r;
@@ -2017,7 +2017,7 @@ void dashCardTool(const char *image)
 
 		ct_items[0].icon = DI_PLUS;
 		ct_items[0].label = "Import save...";
-		ct_items[0].detail = writable ? "the card gets a safety copy first" : "PCSX2 .ps2 cards are read-only here";
+		ct_items[0].detail = writable ? "the card gets a safety copy first" : "cards with ECC (.ps2, .vm2) are read-only here";
 		ct_items[0].disabled = !writable;
 		ct_items[1].icon = DI_MC;
 		ct_items[1].label = "Copy to a new card of another size...";
@@ -2457,7 +2457,7 @@ static int ctAllBatch(const char *folder, const CtAnyCard *cards, int ncards, co
 				from = list[i].card;
 			nmarked++;
 			if (!cards[list[i].card].writable)
-				ro = "a marked save is on a PCSX2 .ps2 card, which is read-only here";
+				ro = "a marked save is on a card with ECC (.ps2, .vm2), which is read-only here";
 		}
 	snprintf(title, sizeof(title), all ? "All %d saves" : "%d marked save%s", nmarked, nmarked == 1 ? "" : "s");
 	if (all)

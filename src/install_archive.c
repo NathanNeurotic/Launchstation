@@ -73,16 +73,19 @@ int installZipNext(const InstallArchiveIo *io, InstallZipCursor *cursor, char na
     ret = io->read(io->context, cursor->pos, fixed, sizeof(fixed));
     if (ret < 0) return ret;
     n = u16(fixed + 28); extra = u16(fixed + 30); comment = u16(fixed + 32);
-    if (u32(fixed) != 0x02014b50 || !n || n > 255 ||
+    if (u32(fixed) != 0x02014b50 || !n ||
         (uint64_t)cursor->pos + 46 + n + extra + comment > cursor->end) return -EINVAL;
-    ret = io->read(io->context, cursor->pos + 46, name, n);
-    if (ret < 0) return ret;
-    if (memchr(name, 0, n)) return -EINVAL;
-    name[n] = 0;
+    name[0] = 0; /* a name longer than 255 bytes comes back empty, which is never safe */
+    if (n <= 255) {
+        ret = io->read(io->context, cursor->pos + 46, name, n);
+        if (ret < 0) return ret;
+        if (memchr(name, 0, n)) return -EINVAL;
+        name[n] = 0;
+    }
     if (size) *size = u32(fixed + 24);
     cursor->pos += 46 + n + extra + comment;
     cursor->left--;
-    return name[n - 1] == '/' ? 2 : 1;
+    return n <= 255 && name[n - 1] == '/' ? 2 : 1;
 }
 
 int installZipExtract(const InstallArchiveIo *io, uint32_t bytes, const char *name,
@@ -111,13 +114,16 @@ int installZipExtract(const InstallArchiveIo *io, uint32_t bytes, const char *na
         if (ret < 0) goto done;
         ret = -EINVAL;
         n = u16(fixed + 28); extra = u16(fixed + 30); comment = u16(fixed + 32);
-        if (u32(fixed) != 0x02014b50 || !n || n > 255 || u16(fixed + 34) ||
+        if (u32(fixed) != 0x02014b50 || !n || u16(fixed + 34) ||
             (uint64_t)pos + 46 + n + extra + comment > (uint64_t)directory + directory_size) goto done;
-        ret = io->read(io->context, pos + 46, stored_name, n);
-        if (ret < 0) goto done;
-        ret = -EINVAL;
-        if (memchr(stored_name, 0, n)) goto done;
-        stored_name[n] = 0;
+        stored_name[0] = 0; /* a name longer than 255 bytes is never the one asked for */
+        if (n <= 255) {
+            ret = io->read(io->context, pos + 46, stored_name, n);
+            if (ret < 0) goto done;
+            ret = -EINVAL;
+            if (memchr(stored_name, 0, n)) goto done;
+            stored_name[n] = 0;
+        }
         if (!strcmp((char *)stored_name, name)) {
             if (++matches > 1) goto done;
             flags = u16(fixed + 8); method = u16(fixed + 10); crc = u32(fixed + 16);

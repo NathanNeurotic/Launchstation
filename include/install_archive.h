@@ -17,7 +17,8 @@ int installZipExtract(const InstallArchiveIo *io, uint32_t archive_size,
 
 /* Walks the names in an archive, in stored order. installZipFirst returns the
  * entry count or a negative errno; installZipNext returns 1 for a file, 2 for
- * a folder (name ends in '/'), 0 after the last one, or a negative errno. */
+ * a folder (name ends in '/'), 0 after the last one, or a negative errno. A
+ * name longer than 255 bytes comes back as "" (installZipNameSafe refuses it). */
 typedef struct { uint32_t pos, end; unsigned left; } InstallZipCursor;
 int installZipFirst(const InstallArchiveIo *io, uint32_t archive_size, InstallZipCursor *cursor);
 int installZipNext(const InstallArchiveIo *io, InstallZipCursor *cursor, char name[256], uint32_t *size);

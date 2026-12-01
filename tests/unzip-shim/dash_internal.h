@@ -7,6 +7,7 @@
 #include <string.h>
 
 typedef uint32_t u32;
+typedef uint64_t u64;
 typedef int64_t s64;
 enum { MAX_PATH = 1025, DI_WARNING = 1, DI_ARCHIVE_EXTRACT = 2 };
 enum { FIO_O_RDONLY = 1, FIO_O_WRONLY = 2, FIO_O_CREAT = 0x200, FIO_O_TRUNC = 0x400 };
@@ -26,4 +27,5 @@ void dashModalMessage(int icon, const char *title, const char *body, const char 
 void dashFileLoadingBegin(const char *title);
 void dashLoadingStatus(const char *status, int done, int total);
 void dashLoadingEnd(void);
+int DashFileProgress(const char *action, const char *name, u64 remaining, u64 total);
 #endif

@@ -9,7 +9,8 @@ void dashZipExtractHere(const char *dir, const char *name);
 
 int fileMode = 0777;
 static const char *root;
-static int open_files, max_open;
+static int open_files, max_open, reads, progress;
+static u64 progress_left;
 
 static const char *host(const char *path, char *out, size_t size)
 {
@@ -25,7 +26,7 @@ int genOpen(const char *path, int mode)
 	return fd < 0 ? -1 : fd;
 }
 s64 genLseek(int fd, s64 where, int how) { return lseek(fd, where, how); }
-int genRead(int fd, void *buf, int size) { return (int)read(fd, buf, size); }
+int genRead(int fd, void *buf, int size) { reads++; return (int)read(fd, buf, size); }
 int genWrite(int fd, void *buf, int size) { return (int)write(fd, buf, size); }
 int genClose(int fd) { open_files--; return close(fd); }
 int genMkdir(const char *path, int mode) { char p[2200]; return mkdir(host(path, p, sizeof(p)), mode); }
@@ -39,12 +40,20 @@ void dashModalMessage(int icon, const char *title, const char *body, const char 
 void dashFileLoadingBegin(const char *t) { (void)t; }
 void dashLoadingStatus(const char *s, int d, int t) { (void)s; if (d < 0 || d >= t) abort(); }
 void dashLoadingEnd(void) {}
+int DashFileProgress(const char *a, const char *n, u64 left, u64 total)
+{
+	if (strcmp(a, "Extracting .zip") || !n || !n[0] || left > total) abort();
+	progress++;
+	progress_left = left;
+	return 1;
+}
 
 int main(int argc, char **argv)
 {
 	if (argc != 3) return 2;
 	root = argv[1];
 	dashZipExtractHere("mass:/", argv[2]);
+	fprintf(stderr, "reads %d progress %d left %llu\n", reads, progress, (unsigned long long)progress_left);
 	if (open_files != 0 || max_open > 2) { printf("handles: %d open, %d at once\n", open_files, max_open); return 1; }
 	return 0;
 }
