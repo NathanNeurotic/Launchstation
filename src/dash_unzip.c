@@ -8,8 +8,9 @@
 //arrive, after the reader's checks of its entry; one that fails after that is
 //removed. A file already there with the same name is replaced only after a
 //first pass over the entry, writing nothing, has passed every check, CRC too.
-//Folders are checked by listing them: smb:, nfs: and MMCE answer 0 to a
-//mkdir of a name that is already there.
+//What mkdir answers is not trusted (smb:, nfs: and MMCE answer 0 for a name
+//already there): a folder is checked by opening it as one. nfs: and MMCE open
+//a file that way too; nothing is written under a file, as every open fails.
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "filer_shared.h"
@@ -70,7 +71,7 @@ static int unzipWrite(void *ctx, const void *data, unsigned size)
 	return 0;
 }
 
-/* 1 when path is a folder that can be listed. */
+/* 1 when path opens as a folder (on nfs: and MMCE a file does too). */
 static int unzipIsFolder(char *path)
 {
 	int fd = genDopen(path);
@@ -102,7 +103,7 @@ static void unzipMakeFolders(char *path, size_t base)
  * case) is touched only after a first pass. */
 static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest)
 {
-	int r, opened, fd = genOpen(dest, FIO_O_RDONLY);
+	int r, opened, fd = genOpenOnce(dest, FIO_O_RDONLY);
 
 	z->output = -1;
 	if (fd >= 0) {
@@ -195,8 +196,8 @@ void dashZipExtractHere(const char *dir, const char *name)
 	}
 	/* the folder is made without its last '/', as every folder below it is */
 	if (z.total <= 0) {
-		refuse = "Not a .zip this can read. ZIP64, split and empty archives, and archives of over 1024 files, "
-		         "are not supported.";
+		refuse = "Not a .zip this can read. ZIP64, split and empty archives, and archives of over 1024 files "
+		         "and folders, are not supported.";
 	} else {
 		unzipMakeFolders(dest, strlen(fixed));
 		if (!unzipIsFolder(dest))

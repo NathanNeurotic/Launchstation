@@ -101,7 +101,10 @@ try:
     assert msg[2] == "1000 files extracted.", msg
     assert all((dev / "pack" / n).read_bytes() == d for n, d in many[::97])
     assert int(counts["reads"]) < 10 * len(many), counts
-    print("PASS: 1,000 entries with a 190 KB name list extract without re-reading the list for each")
+    # each new file is looked for once (a miss costs a whole folder scan on FAT)
+    assert int(counts["missed"]) == len(many), counts
+    print("PASS: 1,000 entries with a 190 KB name list extract without re-reading the list for each,"
+          " and each new file is looked for once")
 
     # a name over 255 bytes is skipped; the rest still extract
     dev, msg = run("longname", bytes(archive(("a.txt", b"a"), ("d/" + "x" * 300 + ".txt", b"long"), ("b.txt", b"b"))))
@@ -134,8 +137,8 @@ try:
     assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
     print("PASS: a damaged entry does not replace a file already there")
 
-    # where mkdir answers 0 for a name already there (smb:, nfs:, MMCE), the
-    # file there is still kept, and every folder is checked, not taken on trust
+    # where mkdir answers 0 for a name already there and a file opens as a
+    # folder (MMCE; smb: and nfs: in part), a file already there is still kept
     mkdir_ok = {"UNZIP_MKDIR_OK": "1"}
     dev, msg = run("mkdirok", bad, env=mkdir_ok,
                    prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/one.txt").write_bytes(b"old good one")))
@@ -143,12 +146,11 @@ try:
     assert (dev / "pack/two.txt").read_bytes() == b"two" * 100
     assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
     dev, msg = run("mkdirok-root", clean, env=mkdir_ok, prepare=lambda dev: (dev / "pack").write_bytes(b"a file"))
-    assert msg[1:3] == ["Not extracted", "The folder to extract into could not be made."], msg
-    assert (dev / "pack").read_bytes() == b"a file"
+    assert (dev / "pack").read_bytes() == b"a file", msg
+    assert sorted(p.name for p in dev.iterdir()) == ["pack", "pack.zip"], msg
     dev, msg = run("mkdirok-sub", bytes(archive(("sub/", b""), ("ok.txt", b"ok"))), env=mkdir_ok,
                    prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/sub").write_bytes(b"a file")))
-    assert (dev / "pack/sub").read_bytes() == b"a file"
-    assert msg[1] == "Not everything extracted" and msg[2] == "1 file extracted. 1 failed. First: sub/", msg
+    assert (dev / "pack/sub").read_bytes() == b"a file" and (dev / "pack/ok.txt").read_bytes() == b"ok", msg
     print("PASS: where mkdir answers 0 for a name already there, a damaged entry still leaves the old file alone")
 
     # names that match without case (FAT): a damaged later entry does not take
@@ -217,8 +219,8 @@ try:
         assert msg[1] == "Not extracted" and not (dev / "pack").exists(), msg
     dev, msg = run("over1024", bytes(archive(*[(f"{i}.txt", b"x") for i in range(1025)])))
     assert msg[1:3] == ["Not extracted", "Not a .zip this can read. ZIP64, split and empty archives, "
-                        "and archives of over 1024 files, are not supported."], msg
+                        "and archives of over 1024 files and folders, are not supported."], msg
     assert not (dev / "pack").exists()
-    print("PASS: a file that is not a readable .zip, or has over 1024 files, is refused and nothing is written")
+    print("PASS: a file that is not a readable .zip, or has over 1024 files and folders, is refused and nothing is written")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

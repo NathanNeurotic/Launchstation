@@ -157,7 +157,7 @@ static int fileXioRemove(const char *p) { (void)p; return backend_result; }
 static int fileXioRmdir(const char *p) { (void)p; return backend_result; }
 """
 fileops = (root / "src/filer_fileops.c").read_text()
-for signature in ("int genOpen(", "int genClose(", "int genMkdir(", "int genRemove(", "int genRmdir("):
+for signature in ("static int genOpenTry(", "int genOpen(", "int genClose(", "int genMkdir(", "int genRemove(", "int genRmdir("):
     code += function(fileops, signature)
 code += r"""
 static void put(const char *parent, const char *name, u64 bytes) {

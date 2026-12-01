@@ -540,7 +540,7 @@ int genMkdir(const char *path, int mode)
 //------------------------------
 //endfunc genMkdir
 //--------------------------------------------------------------
-int genOpen(const char *path, int mode)
+static int genOpenTry(const char *path, int mode, int retry)
 {
 	char open_path[MAX_PATH], alt_path[MAX_PATH], *sep;
 	int fd;
@@ -584,6 +584,8 @@ int genOpen(const char *path, int mode)
 #else
 		return fd;
 #endif
+	if (!retry)
+		return fd;
 
 	/*
 	 * Path-style compatibility fallback:
@@ -622,6 +624,18 @@ int genOpen(const char *path, int mode)
 		fileopTraceSet(fd, alt_path, mode, 0);
 #endif
 	return fd;
+}
+
+int genOpen(const char *path, int mode)
+{
+	return genOpenTry(path, mode, 1);
+}
+
+/* One open, the path as given: to check whether a file is there, where the
+ * other path style would only repeat the lookup. */
+int genOpenOnce(const char *path, int mode)
+{
+	return genOpenTry(path, mode, 0);
 }
 //------------------------------
 //endfunc genOpen
