@@ -29,6 +29,12 @@ assert init.index('dashWorkerSubmit("net config"') < init.index("dashRescanLibra
 # wait for the start-up read, queued ahead of the scan, before queuing another.
 busy = ensure[ensure.index("if (dashWorkerIoBusy())"):]
 assert busy.index("dashWorkerAwait(net_warm_job, NULL, 0);") < busy.index("if (ipConfigCached())") < busy.index('dashWorkerSubmit("ip config"')
+# Still cold after it only while MX4SIO owns slot 2 (getIpConfig then refuses mc1: and does not
+# cache): that read already filled in the settings, and a new one would wait for the scan for nothing.
+assert busy.index("if (ipConfigCached())") < busy.index("if (net_warm_job > 0 && mc1AccessRefused())") \
+    < busy.index('dashWorkerSubmit("ip config"')
+startup = (Path(__file__).resolve().parents[1] / "src/main_startup.c").read_text(encoding="utf-8")
+assert "if (!mc1_refused)\n\t\tupdateIpConfigRuntimeState();\n\telse" in startup, "the only cold-cache case"
 assert 'net_warm_job = dashWorkerSubmit("net config"' in init
 assert init.index("dashDevicesAutoStart();") < init.index('dashWorkerSubmit("net config"')
 print("ok")

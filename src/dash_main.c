@@ -1328,6 +1328,10 @@ void dashEnsureIpConfig(void)
 			getIpConfig();
 			return;
 		}
+		/* Not cached only while MX4SIO owns slot 2: the start-up read has
+		 * filled in what it could, and one behind the scan would read no more. */
+		if (net_warm_job > 0 && mc1AccessRefused())
+			return;
 		job = dashWorkerSubmit("ip config", DASH_JOB_DEVICE, dashIpConfigJob, NULL, NULL);
 		if (job > 0)
 			dashWorkerAwait(job, NULL, 0);
