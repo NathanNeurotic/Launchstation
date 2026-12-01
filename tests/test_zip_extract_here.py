@@ -4,12 +4,15 @@ src/install_archive.c against POSIX stand-ins for the PS2 file calls
 knows once translated. Checks what lands on the device: every file with its
 bytes, folders, empty files, names that would leave the folder or are over 255
 bytes skipped, a file that fails its CRC removed, a same-named file already
-there left alone when its entry fails any check, and a non-zip refused with
-nothing written; also that a long name list is read once and that the screen
-keeps updating while a large file is written.
+there left alone when its entry fails any check (also where mkdir answers 0
+for a folder already there, as on smb:, nfs: and MMCE, and where names match
+without case, as on FAT), and a non-zip refused with nothing written; also that
+a long name list is read once and that the screen keeps updating while a large
+file is written.
 """
 from pathlib import Path
 import io
+import os
 import shutil
 import struct
 import subprocess
@@ -35,14 +38,14 @@ try:
 
     counts = {}
 
-    def run(name, data, zip_name="pack.zip", prepare=None, folder=None):
+    def run(name, data, zip_name="pack.zip", prepare=None, folder=None, env=None):
         dev = tmp / name
         dev.mkdir()
         (dev / zip_name).write_bytes(data)
         if prepare:
             prepare(dev)
         done = subprocess.run([str(tool), str(dev), zip_name] + ([folder] if folder else []),
-                              check=True, capture_output=True, text=True)
+                              check=True, capture_output=True, text=True, env={**os.environ, **(env or {})})
         counts.update(item.split("=") for item in done.stderr.split())
         return dev, done.stdout.strip().split("|")
 
@@ -131,6 +134,33 @@ try:
     assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
     print("PASS: a damaged entry does not replace a file already there")
 
+    # where mkdir answers 0 for a name already there (smb:, nfs:, MMCE), the
+    # file there is still kept, and every folder is checked, not taken on trust
+    mkdir_ok = {"UNZIP_MKDIR_OK": "1"}
+    dev, msg = run("mkdirok", bad, env=mkdir_ok,
+                   prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/one.txt").write_bytes(b"old good one")))
+    assert (dev / "pack/one.txt").exists() and (dev / "pack/one.txt").read_bytes() == b"old good one"
+    assert (dev / "pack/two.txt").read_bytes() == b"two" * 100
+    assert msg[2] == "1 file extracted. 1 failed. First: one.txt", msg
+    dev, msg = run("mkdirok-root", clean, env=mkdir_ok, prepare=lambda dev: (dev / "pack").write_bytes(b"a file"))
+    assert msg[1:3] == ["Not extracted", "The folder to extract into could not be made."], msg
+    assert (dev / "pack").read_bytes() == b"a file"
+    dev, msg = run("mkdirok-sub", bytes(archive(("sub/", b""), ("ok.txt", b"ok"))), env=mkdir_ok,
+                   prepare=lambda dev: ((dev / "pack").mkdir(), (dev / "pack/sub").write_bytes(b"a file")))
+    assert (dev / "pack/sub").read_bytes() == b"a file"
+    assert msg[1] == "Not everything extracted" and msg[2] == "1 file extracted. 1 failed. First: sub/", msg
+    print("PASS: where mkdir answers 0 for a name already there, a damaged entry still leaves the old file alone")
+
+    # names that match without case (FAT): a damaged later entry does not take
+    # an earlier entry's file with it, in a folder this extraction made
+    fat = patch(bytearray(archive(("Read.txt", b"first, good", zipfile.ZIP_STORED),
+                                  ("READ.TXT", b"x" * 45000, zipfile.ZIP_STORED))),
+                1, (14, lambda v: 0x1234), (16, lambda v: 0x1234), "<I")
+    dev, msg = run("casefold", fat, env={"UNZIP_CASEFOLD": "1"})
+    assert (dev / "pack/read.txt").exists() and (dev / "pack/read.txt").read_bytes() == b"first, good"
+    assert msg[2] == "1 file extracted. 1 failed. First: READ.TXT", msg
+    print("PASS: where names match without case, a damaged entry does not remove an earlier entry's file")
+
     # entries refused before their first byte leave a same-named file alone
     def old_files(dev):
         (dev / "pack").mkdir()
@@ -185,6 +215,10 @@ try:
                        ("empty-archive", struct.pack("<I4H2IH", 0x06054b50, 0, 0, 0, 0, 0, 0, 0))):
         dev, msg = run(name, data)
         assert msg[1] == "Not extracted" and not (dev / "pack").exists(), msg
-    print("PASS: a file that is not a readable .zip is refused and nothing is written")
+    dev, msg = run("over1024", bytes(archive(*[(f"{i}.txt", b"x") for i in range(1025)])))
+    assert msg[1:3] == ["Not extracted", "Not a .zip this can read. ZIP64, split and empty archives, "
+                        "and archives of over 1024 files, are not supported."], msg
+    assert not (dev / "pack").exists()
+    print("PASS: a file that is not a readable .zip, or has over 1024 files, is refused and nothing is written")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

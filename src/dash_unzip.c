@@ -6,9 +6,10 @@
 //encryption, at most 1024 entries. Names that would leave the folder, or are
 //over 255 bytes, are skipped. A file is opened only when its first bytes
 //arrive, after the reader's checks of its entry; one that fails after that is
-//removed. In a folder that was already there, a same-named file is replaced
-//only after a first pass over the entry, writing nothing, has passed every
-//check, CRC too.
+//removed. A file already there with the same name is replaced only after a
+//first pass over the entry, writing nothing, has passed every check, CRC too.
+//Folders are checked by listing them: smb:, nfs: and MMCE answer 0 to a
+//mkdir of a name that is already there.
 //--------------------------------------------------------------
 #include "dash_internal.h"
 #include "filer_shared.h"
@@ -81,40 +82,35 @@ static int unzipIsFolder(char *path)
 }
 
 /* Makes each folder of path up to its last '/', from byte base on (the
- * folders before base exist). Returns the last make's result: below 0 also
- * when that folder is already there, so a caller that needs it checks with
- * unzipIsFolder; for a file, its open reports a missing folder. */
-static int unzipMakeFolders(char *path, size_t base)
+ * folders before base exist). What mkdir answers says nothing (some devices
+ * answer 0 for a name already there), so a caller that needs a folder checks
+ * with unzipIsFolder; for a file, its open reports a missing folder. */
+static void unzipMakeFolders(char *path, size_t base)
 {
 	char *p;
-	int ret = 0;
 
 	for (p = path + base; (p = strchr(p, '/')) != NULL; p++) {
 		*p = '\0';
-		ret = genMkdir(path, fileMode);
+		genMkdir(path, fileMode);
 		*p = '/';
 	}
-	return ret;
 }
 
 /* One file entry into dest: opened by unzipWrite, or here for an empty file
- * once its entry has passed, and removed if it fails after being opened.
- * With check, a file already at dest is touched only after a first pass. */
-static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest, int check)
+ * once its entry has passed, and removed if it fails after being opened. A
+ * file already at dest (an earlier entry's too, where names match without
+ * case) is touched only after a first pass. */
+static int unzipFile(const InstallArchiveIo *io, Unzip *z, u32 size, const char *entry, char *dest)
 {
-	int r, opened;
+	int r, opened, fd = genOpen(dest, FIO_O_RDONLY);
 
 	z->output = -1;
-	if (check) {
-		int fd = genOpen(dest, FIO_O_RDONLY);
-
-		if (fd >= 0) {
-			genClose(fd);
-			z->dest = NULL;
-			r = installZipExtract(io, size, entry, 0xFFFFFFFEu, NULL);
-			if (r < 0)
-				return r;
-		}
+	if (fd >= 0) {
+		genClose(fd);
+		z->dest = NULL;
+		r = installZipExtract(io, size, entry, 0xFFFFFFFEu, NULL);
+		if (r < 0)
+			return r;
 	}
 	z->dest = dest;
 	r = installZipExtract(io, size, entry, 0xFFFFFFFEu, NULL);
@@ -141,7 +137,7 @@ void dashZipExtractHere(const char *dir, const char *name)
 	const char *dot = strrchr(name, '.'), *refuse = NULL;
 	size_t base;
 	s64 size;
-	int kind, existed = 0, done = 0, failed = 0, skipped = 0, r;
+	int kind, done = 0, failed = 0, skipped = 0, r;
 
 	/* the folder is the name without its extension: never empty, nor only
 	 * dots and spaces, which a device may take as this folder or the one above */
@@ -197,13 +193,13 @@ void dashZipExtractHere(const char *dir, const char *name)
 			free(list);
 		}
 	}
-	/* the folder is made without its last '/', as every folder below it is;
-	 * when it was already there, its files may be replaced */
+	/* the folder is made without its last '/', as every folder below it is */
 	if (z.total <= 0) {
-		refuse = "Not a .zip this can read. ZIP64, split and empty archives are not supported.";
+		refuse = "Not a .zip this can read. ZIP64, split and empty archives, and archives of over 1024 files, "
+		         "are not supported.";
 	} else {
-		existed = unzipMakeFolders(dest, strlen(fixed)) < 0;
-		if (existed && !unzipIsFolder(dest))
+		unzipMakeFolders(dest, strlen(fixed));
+		if (!unzipIsFolder(dest))
 			refuse = "The folder to extract into could not be made.";
 	}
 	if (refuse != NULL) {
@@ -222,11 +218,11 @@ void dashZipExtractHere(const char *dir, const char *name)
 		}
 		dashLoadingStatus(entry, z.at, z.total);
 		strcpy(dest + base, entry);
-		r = unzipMakeFolders(dest, base);
+		unzipMakeFolders(dest, base);
 		if (kind == 2) { /* a folder: it has to be there now */
-			if (r >= 0 || unzipIsFolder(dest))
+			if (unzipIsFolder(dest))
 				continue;
-		} else if (unzipFile(&io, &z, (u32)size, entry, dest, existed) == 0) {
+		} else if (unzipFile(&io, &z, (u32)size, entry, dest) == 0) {
 			done++;
 			continue;
 		}

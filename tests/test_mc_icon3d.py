@@ -22,6 +22,8 @@ assert '"No 3D icon to show"' in tool_c  # the fallback when the viewer returns 
 # (8,192 faces at 144 bytes each) would run past it, so the viewer stops early
 viewer = (root / "src/dash_icon3d.c").read_text(encoding="utf-8")
 assert "i < tris && dashGfxQueueLeft() > 64 * 1024; i++" in viewer
+# ... and an icon too big for it loses its farthest faces, drawn first, not its nearest
+assert "i = room <= 0 ? tris : (u32)room >= tris ? 0 : tris - (u32)room;" in viewer
 assert "q->pool_max[q->dbuf] - (u8 *)q->pool_cur" in (root / "src/dash_gfx.c").read_text(encoding="utf-8")
 
 tmp = Path(tempfile.mkdtemp(prefix="icon3d-"))

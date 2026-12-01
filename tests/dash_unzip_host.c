@@ -4,8 +4,12 @@
  * get the translated path. Prints the result dialog, and to stderr the number
  * of reads and of screen updates without a new status. A file whose name
  * starts with "locked" cannot be opened for writing, as on a device that
- * refuses it. */
+ * refuses it. With UNZIP_MKDIR_OK set, mkdir of a name already there answers
+ * 0, as smb:, nfs: and MMCE (sd2psXtd) do; with UNZIP_CASEFOLD set, names
+ * are matched without case, as on FAT (they are kept in lower case here). */
 #include "dash_internal.h"
+#include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -18,8 +22,13 @@ static int open_files, max_open, reads, updates;
 
 static const char *host(const char *path, char *out, size_t size)
 {
+	size_t at = strlen(root) + 1;
+
 	if (strncmp(path, "pfs0:/", 6)) abort();
 	snprintf(out, size, "%s/%s", root, path + 6);
+	if (getenv("UNZIP_CASEFOLD"))
+		for (; out[at]; at++)
+			out[at] = (char)tolower((unsigned char)out[at]);
 	return out;
 }
 int genFixPath(const char *inp_path, char *gen_path)
@@ -44,7 +53,13 @@ s64 genLseek(int fd, s64 where, int how) { return lseek(fd, where, how); }
 int genRead(int fd, void *buf, int size) { reads++; return (int)read(fd, buf, size); }
 int genWrite(int fd, void *buf, int size) { return (int)write(fd, buf, size); }
 int genClose(int fd) { open_files--; return close(fd); }
-int genMkdir(const char *path, int mode) { char p[2200]; return mkdir(host(path, p, sizeof(p)), mode); }
+int genMkdir(const char *path, int mode)
+{
+	char p[2200];
+	int r = mkdir(host(path, p, sizeof(p)), mode);
+
+	return r < 0 && errno == EEXIST && getenv("UNZIP_MKDIR_OK") ? 0 : r;
+}
 int genRemove(char *path) { char p[2200]; return unlink(host(path, p, sizeof(p))); }
 int genDopen(char *path)
 {

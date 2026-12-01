@@ -112,9 +112,13 @@ int dashIcon3dView(const unsigned char *icn, unsigned size, const char *title)
 		icon_depth = depth;
 		qsort(order, tris, sizeof(*order), farFirst);
 		if (dashTexTriBegin(&tex)) {
-			/* an icon may hold more faces than one frame's queue: stop with
-			 * 64 KB of it left for the rest of the frame */
-			for (i = 0; i < tris && dashGfxQueueLeft() > 64 * 1024; i++) {
+			/* an icon may hold more faces than one frame's queue (a face
+			 * takes 144 bytes of it): leave out the farthest, which the near
+			 * ones cover, and stop with 64 KB left for the rest of the frame */
+			int room = (dashGfxQueueLeft() - 64 * 1024) / 144;
+
+			i = room <= 0 ? tris : (u32)room >= tris ? 0 : tris - (u32)room;
+			for (; i < tris && dashGfxQueueLeft() > 64 * 1024; i++) {
 				const McIconVertex *v = &icon.verts[(u32)order[i] * 3];
 				float xy[6], uv[6];
 				u8 rgb[9];
