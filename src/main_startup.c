@@ -44,6 +44,12 @@ static void refreshIpConfigRuntimeState(void)
 	snprintf(netConfig, sizeof(netConfig), "%s:  %-15s %-15s %-15s", LNG(Net_Config), ip, netmask, gw);
 }
 
+/* IPCONFIG.DAT has been read: getIpConfig() touches no device from here on. */
+int ipConfigCached(void)
+{
+	return ip_config_cached;
+}
+
 void updateIpConfigRuntimeState(void)
 {
 	ip_config_cached = TRUE;
