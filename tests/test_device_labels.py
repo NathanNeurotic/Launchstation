@@ -33,8 +33,9 @@ for name in ('"Memory Card Slot %d"', '"Multitap Memory Card Slot %d-%c"', '"USB
              '"Internal APA HDD"', '"Internal APA HDD 2"', '"PC Card CompactFlash"', '"PSX DVR HDD"', '"PSX Internal Flash"',
              '"Internal exFAT HDD"', '"Internal exFAT HDD 2"', '"Disc Drive"', '"Network"', '"Virtual Memory Card"'):
     assert name in devices, name
-# A port with a multitap on it names its own unit as the multitap's slot A.
-assert 'if (MC_UNIT_SLOT(port) == 0 && !mcUnitAvailable(port + 2))' in devices
+# mc0 and mc1 keep the plain slot name with or without a multitap on the port.
+assert 'if (MC_UNIT_SLOT(port) == 0)\n\t\t\tsnprintf(name, sizeof(name), "Memory Card Slot %d", port + 1);' in devices
+assert 'Slot %d-A' not in devices
 
 for old in ('"MASS"', '"MASS %d"', '"mc%d (Slot %d)"', '"MMCE Slot 1"', '"Internal HDD (APA)"',
             '"Network (UDPFS)"', '"Network Host"', '"iLink / FireWire"', '"PC CARD CF"'):

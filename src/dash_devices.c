@@ -425,17 +425,11 @@ void dashDevicesRefreshMemoryCards(DashDevice *devs, int count)
 	}
 }
 
-static int listed_taps; /* bit N: port N had a multitap when the list was built */
-
 /* Nonzero when the multitap rows in devs no longer match the cards that
  * answer behind a multitap: the list needs rebuilding. Cached, no I/O. */
 int dashDevicesMultitapChanged(const DashDevice *devs, int count)
 {
 	int i, unit, listed = 0, present = 0;
-
-	/* A multitap came or went: the port's own row changes its name. */
-	if (listed_taps != (mcUnitAvailable(2) | mcUnitAvailable(3) << 1))
-		return 1;
 
 	for (i = 0; i < count; i++)
 		if (devs[i].icon == DI_MC && (unit = mcPathUnit(devs[i].mount)) > 1 && devs[i].mount[4] == '\0')
@@ -472,22 +466,21 @@ int dashDevicesList(DashDevice *out, int max)
 
 	/* Picks up a multitap plugged in since the last list. */
 	mcMultitapRefresh();
-	listed_taps = mcUnitAvailable(2) | mcUnitAvailable(3) << 1;
 	for (port = 0; port < MC_UNITS; port++) {
 		char name[32], mount[8], browse[8];
 
 		/* PS2 port 0 is mc0 (physical slot 1); port 1 is mc1 (slot 2).
 		 * Keep the label and actual filesystem mount tied to the same port.
 		 * Behind a multitap, mc2-mc7 are its slots B-D:
-		 * "Multitap Memory Card Slot 1-B (mc2:/)", and the port's own
-		 * unit is the multitap's slot A. */
+		 * "Multitap Memory Card Slot 1-B (mc2:/)". The port's own unit
+		 * keeps its plain name with or without a multitap. */
 		if (!mcUnitAvailable(port))
 			continue;
 		/* A multitap slot is listed only once a card answers in it, so
 		 * an empty multitap (or a false detection) adds no rows. */
 		if (MC_UNIT_SLOT(port) != 0 && filerRootMcPresent(port, NULL, NULL) != 1)
 			continue;
-		if (MC_UNIT_SLOT(port) == 0 && !mcUnitAvailable(port + 2))
+		if (MC_UNIT_SLOT(port) == 0)
 			snprintf(name, sizeof(name), "Memory Card Slot %d", port + 1);
 		else
 			snprintf(name, sizeof(name), "Multitap Memory Card Slot %d-%c", MC_UNIT_PORT(port) + 1, 'A' + MC_UNIT_SLOT(port));
