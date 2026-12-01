@@ -367,6 +367,7 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
     lib.hddApaCanAllocate.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.c_uint32]
     lib.hddFormatUpper.argtypes = [c.c_uint32]
     lib.hddFormatLabelFix.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.c_char_p, c.POINTER(c.c_uint32), c.POINTER(c.c_uint32)]
+    lib.hddFormatDiskIdFix.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.c_char_p]
     lib.hddFormatUpper.restype = c.c_uint32
 
     p = Plan()
@@ -518,6 +519,53 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == -errno.EIO
             image.fail_at = None
             os.pwrite(image.fd, root_data[:32], root_lba * 512)
+        # Repair for an A2 drive an older build left with a zero disk ID: the
+        # ID and the APA checksum in sector 0 are the only bytes that change,
+        # and a header that does not verify is refused, never guessed at.
+        fix, good = c.create_string_buffer(512), image.bytes(0, 2)
+        def fix_id(serial=0x1234abcd):
+            return lib.hddFormatDiskIdFix(image.one, None, serial, fix)
+        def put_header(data):
+            os.pwrite(image.fd, bytes(data), 0)
+        if kind == JAIL:
+            assert get32(good, 440) != 0 and fix_id() == 0
+            old = bytearray(good)
+            set32(old, 440, 0)
+            fix_apa(old)
+            put_header(old)
+            assert fix_id() == 1
+            new = bytearray(old)
+            set32(new, 440, 0x1234abcd)
+            fix_apa(new)
+            assert fix.raw == bytes(new[:512])
+            assert fix.raw[8:440] == old[8:440] and fix.raw[444:512] == old[444:512]
+            assert get32(new, 0) == sum(struct.unpack_from("<255I", new, 4)) & 0xffffffff
+            put_header(fix.raw + old[512:])
+            assert fix_id() == 0 and image.bytes(0, 2) == bytes(new)
+            put_header(old)
+            assert lib.hddFormatDiskIdFix(image.one, None, 0, fix) == 1 and get32(fix.raw, 440) == 1
+            # Refused: bad checksum (also what a Windows-written ID leaves),
+            # bad magic, a damaged second sector, no A2 marker, a failed read.
+            for damage in (lambda b: set32(b, 0, get32(b, 0) ^ 1), lambda b: set32(b, 4, 0),
+                           lambda b: b.__setitem__(700, b[700] ^ 1), lambda b: set32(b, 440, 0x77777777)):
+                bad = bytearray(old)
+                damage(bad)
+                put_header(bad)
+                assert fix_id() == -errno.EIO
+            nomark = bytearray(old)
+            nomark[224:232] = b"APAJ-D\0\0"
+            fix_apa(nomark)
+            put_header(nomark)
+            assert fix_id() == -errno.ENOTSUP
+            put_header(old)
+            image.fail_at = image.calls + 2
+            assert fix_id() == -errno.EIO
+            image.fail_at = None
+            put_header(good)
+        elif kind == JAIL_D:
+            assert fix_id() == -errno.ENOTSUP
+        else:
+            assert fix_id() == -errno.EIO
         bitmap_first = get32(root_data, 52)
         bitmap_size = struct.unpack_from("<Q", root_data, 56)[0]
         bitmap = image.bytes(p.exfat_start + heap + (bitmap_first - 2) * 64, (bitmap_size + 511) // 512)[:bitmap_size]

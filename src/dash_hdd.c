@@ -141,7 +141,8 @@ enum {
 	HOP_SYSTEM_APP,
 	HOP_ENABLE_BOOT_FLAG,
 	HOP_READ_BOOT_FLAG,
-	HOP_DP_REPAIR
+	HOP_DP_REPAIR,
+	HOP_DISK_ID_REPAIR
 };
 
 typedef struct
@@ -546,6 +547,11 @@ static void hddJobRun(void *arg)
 			break;
 		case HOP_DP_REPAIR:
 			dpRepairRun(j);
+			break;
+		case HOP_DISK_ID_REPAIR:
+			j->ret = hddFormatDiskId(0, &j->format_started);
+			if (j->ret > 0 && (j->ret = releaseForRawWrite()) >= 0)
+				j->ret = hddFormatDiskId(1, &j->format_started);
 			break;
 		case HOP_INJECT:
 			releaseMounts();
@@ -1777,6 +1783,53 @@ static void actDpRepair(void)
 #endif
 }
 
+/* An APA Jail A2 drive from an older build has a zero MBR disk ID, which
+ * Windows may replace and so break the APA header. Only that ID and the
+ * APA checksum in sector 0 are rewritten. */
+static void actDiskIdRepair(void)
+{
+#ifndef NO_IOP_RESET
+	HddJob *j;
+	char body[160];
+	int ret, began;
+
+#ifdef ETH
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before repairing the HDD.", NULL);
+		return;
+	}
+#endif
+	if (!dashModalConfirm("Repair A2 disk ID", "An APA Jail A2 drive formatted by an older Launchstation has no disk ID. Windows may then write its own, and the PS2 would see a damaged APA header. This sets an ID in the first sector and nothing else. It does nothing if the header does not check out. Games, apps and saves are not changed.", "Repair", 0)) return;
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_DISK_ID_REPAIR))) return;
+	if (hddFormatLoad() < 0) {
+		hddJobFree(j);
+		dashModalMessage(DI_WARNING, "Repair unavailable", "The disk formatting service could not be started. The HDD has not been changed.", NULL);
+		return;
+	}
+	dashSoundShutdown();
+	if (!runJob(j, "Repairing the A2 disk ID", 0)) { dashSoundMaintain(); dashBgmStart(); return; }
+	ret = j->ret; began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret == -ENOTSUP)
+		dashModalMessage(DI_INFO, "Not an A2 drive", "Only APA Jail A2 drives are repaired. The HDD has not been changed.", NULL);
+	else if (ret == -EIO && !began)
+		dashModalMessage(DI_WARNING, "HDD not changed", "The APA header could not be read or does not check out, so the HDD was left alone.", NULL);
+	else if (ret < 0) {
+		snprintf(body, sizeof(body), "The repair did not finish (error %d).", ret);
+		dashModalMessage(DI_WARNING, "HDD not repaired", body, NULL);
+	} else if (ret)
+		dashModalMessage(DI_CHECK, "HDD repaired", "The disk ID is set.", NULL);
+	else
+		dashModalMessage(DI_CHECK, "Nothing to repair", "The disk already has an ID.", NULL);
+	afterChange();
+#endif
+}
+
 /* Check on opening Options so removing/replacing the ELF takes effect. */
 static int systemAppStatus(void)
 {
@@ -1819,8 +1872,8 @@ static void actEnableBootFlag(void)
 static void partitionMenu(void)
 {
 	HddPart *p = (hm.n > 0 && sel < hm.n) ? &hm.parts[sel] : NULL;
-	DashMenuItem items[16];
-	int ids[16], n = 0, r, has_cnf = 0;
+	DashMenuItem items[18];
+	int ids[18], n = 0, r, has_cnf = 0;
 	int system = (p == NULL || p->type == HP_SYSTEM);
 	int reserved = (p != NULL && !strncmp(p->name, "__", 2));
 	enum {
@@ -1838,6 +1891,7 @@ static void partitionMenu(void)
 		A_VISIBILITY,
 		A_ENABLE_BOOT_FLAG,
 		A_DP_REPAIR,
+		A_DISK_ID_REPAIR,
 		A_INSTALL_GAME
 	};
 
@@ -1892,6 +1946,8 @@ static void partitionMenu(void)
 	}
 	if (dp_repair && hosdmenu > 0)
 		ADD(DI_TOOLS, "Repair for PSBBN DP PC tools...", NULL, 0, A_DP_REPAIR);
+	if (dp_repair)
+		ADD(DI_TOOLS, "Repair A2 disk ID...", NULL, 0, A_DISK_ID_REPAIR);
 	int resume = resumeStatus();
 	if (resume)
 		ADD(DI_REFRESH, "Resume installation...", resume < 0 ? retry_detail : NULL,
@@ -1941,6 +1997,9 @@ static void partitionMenu(void)
 			break;
 		case A_DP_REPAIR:
 			actDpRepair();
+			break;
+		case A_DISK_ID_REPAIR:
+			actDiskIdRepair();
 			break;
 		case A_RESUME:
 			actResume();

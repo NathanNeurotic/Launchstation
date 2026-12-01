@@ -237,6 +237,7 @@ static int fileXioRemove(const char *path) { (void)path; return 0; }
 static int fileXioRename(const char *a, const char *b) { (void)a; (void)b; return 0; }
 static int HdlRenameGame(char *a, char *b) { (void)a; (void)b; return 0; }
 int hddFormatDisk(const HddFormatPlan *plan, int *started) { (void)plan; (void)started; format_calls++; return 0; }
+int hddFormatDiskId(int apply, int *started) { (void)apply; (void)started; return 0; }
 int InjectHddPartitionHeaderFromSource(const char *a, const char *b, char *dir, size_t size, int *copied, int *error) {
     (void)a; (void)b; (void)dir; (void)size; (void)copied; (void)error; return 0;
 }
@@ -298,4 +299,14 @@ assert library.count("hddCheckAllocation((u32)partSize * 2048)") == 3
 assert "ee_libs/hdd/libhdd.c" in (root / "ps2.yaml").read_text()
 assert "filerUnmountVmc(i)" in release
 assert source.index("releaseForRawWrite()", source.index("case HOP_FORMAT:")) < source.index("hddFormatDisk(&j->format_plan")
+# A2 disk ID repair: a dry run decides first, the volumes are released before
+# the raw write, and the adapter writes sector 0 and nothing else.
+case = source[source.index("case HOP_DISK_ID_REPAIR:"):]
+case = case[:case.index("break;")]
+assert case.index("hddFormatDiskId(0") < case.index("releaseForRawWrite()") < case.index("hddFormatDiskId(1")
+adapter = (root / "src/hdd_format_ps2.c").read_text()
+adapter = adapter[adapter.index("int hddFormatDiskId("):]
+adapter = adapter[:adapter.index("\n}\n")]
+assert adapter.count("writeDisk(") == 1 and "writeDisk(NULL, 0, 1, sector)" in adapter
+assert adapter.index("hddFormatDiskIdFix(") < adapter.index("HF_BEGIN") < adapter.index("writeDisk(")
 print("PASS: shared create/expand guards in both builds; VMC unmount precedes formatting")

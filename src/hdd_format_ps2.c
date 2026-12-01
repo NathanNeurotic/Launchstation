@@ -6,6 +6,7 @@
 #include "hdd_install_recovery.h"
 #include "init.h"
 #include "dash_internal.h"
+#include <time.h>
 #include <loadfile.h>
 #include <sifrpc.h>
 
@@ -179,6 +180,28 @@ int hddFormatRelabel(int apply, int *started, uint32_t *apa)
     *started = 1;
     ret = writeDisk(NULL, lba, 1, sector);
     if (ret >= 0) ret = readDisk(NULL, lba, 1, verify);
+    if (ret >= 0 && memcmp(sector, verify, sizeof(verify))) ret = -EIO;
+    finish = call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish < 0 ? finish : 1;
+}
+
+int hddFormatDiskId(int apply, int *started)
+{
+    unsigned char sector[512] __attribute__((aligned(64))), verify[512] __attribute__((aligned(64)));
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret, finish;
+    *started = 0;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    ret = hddFormatDiskIdFix(readApa, "hdd0:", (uint32_t)time(NULL), sector);
+    if (ret <= 0 || !apply) return ret;
+    /* Sector 0 only. BEGIN detaches the volumes, and the caller's IOP reset
+     * loads the driver again so it does not keep the old header. */
+    packet.sectors = (uint32_t)total;
+    ret = call(HF_BEGIN, 0, 0, 64, 64);
+    if (ret < 0) return ret;
+    *started = 1;
+    ret = writeDisk(NULL, 0, 1, sector);
+    if (ret >= 0) ret = flushDisk(NULL);
+    if (ret >= 0) ret = readDisk(NULL, 0, 1, verify);
     if (ret >= 0 && memcmp(sector, verify, sizeof(verify))) ret = -EIO;
     finish = call(HF_FINISH, 0, 0, 64, 64);
     return ret < 0 ? ret : finish < 0 ? finish : 1;

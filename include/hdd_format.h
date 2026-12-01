@@ -47,9 +47,16 @@ int hddApaCanAllocate(HddFsReadSector read, void *context, uint32_t sectors, uin
  * with the corrected root directory sector for *lba when it is not. */
 int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
                       unsigned char sector[512], uint32_t *lba, uint32_t *apa);
+/* Read-only check of an A2 drive's MBR disk ID: 0 when it is set, 1 with the
+ * corrected sector 0 in sector when it is zero, negative when the APA header
+ * does not verify or the drive is not A2. */
+int hddFormatDiskIdFix(HddFsReadSector read, void *context, uint32_t serial, unsigned char sector[512]);
 /* Returns 0 when the exFAT label is OPL and 1 when it is not; with apply the
  * label is then rewritten. The UI reloads the IOP when started is set. */
 int hddFormatRelabel(int apply, int *started, uint32_t *apa);
+/* Same for the disk ID: 0 when set, 1 when it was (or with apply, now is)
+ * zero and is fixed by rewriting sector 0 only. */
+int hddFormatDiskId(int apply, int *started);
 /* EE adapter. Call only with the HDD stack loaded. */
 int hddCheckAllocation(uint32_t sectors);
 int hddGetApaCapacity(uint32_t *sectors);
