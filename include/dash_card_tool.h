@@ -81,6 +81,9 @@ void dashCardProtectSave(const char *path);
 void dashMmceShowActive(int unit);
 void dashMmceSwitch(const char *path);
 
+/* dash_icon3d.c: shows a save's icon file (.icn) turning; 0 when it cannot be read or drawn */
+int dashIcon3dView(const unsigned char *icn, unsigned size, const char *title);
+
 /* dash_unzip.c: every file of dir+name (.zip) into a folder named after it, there */
 void dashZipExtractHere(const char *dir, const char *name);
 
