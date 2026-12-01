@@ -14,7 +14,8 @@ format and its capacity summary have been selected.
 Both APA Jail formats write a non-zero MBR disk signature (offset 0x1B8, from
 the format time), as sfdisk does for PS2 HDD Helper and PSBBN Definitive
 Project. Sector 0 is also the APA header and its checksum covers those four
-bytes, so a PC must not need to write its own signature there.
+bytes. Windows treats a zero signature as missing and can write its own, and
+the PS2 would then see a damaged APA header.
 
 ## APA Jail type D
 
