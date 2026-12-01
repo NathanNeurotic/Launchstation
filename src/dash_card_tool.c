@@ -173,7 +173,7 @@ static const char *ctError(int r)
 		case MCW_ERR_FULL:
 			return "There is not enough free space on that card. Nothing was written.";
 		case MCW_ERR_UNSUPPORTED:
-			return "Saves with sub-folders, and PCSX2 .ps2 cards, can only be read here.";
+			return "Saves with sub-folders, and cards with ECC (.ps2, .vm2), can only be read here.";
 		case MCW_ERR_VERIFY:
 			return "The card did not read back as written. Restore the safety copy.";
 		case MCW_ERR_NOMEM:
@@ -1894,7 +1894,6 @@ void dashCardNewBlank(const char *folder)
 	dashModalMessage(DI_MC, "Blank card made", msg, dest);
 }
 
-/* The actions for one save; -1 when none was chosen. */
 /* The save's list icon (the file icon.sys names at 260) shown turning. When
  * the save has none or it cannot be read, a note with the plain card icon. */
 static void ctViewIcon(const char *image, const char *name)
@@ -1908,6 +1907,10 @@ static void ctViewIcon(const char *image, const char *name)
 	dashLoadingBegin("Reading save");
 	r = ctReadSave(image, name, &sd);
 	dashLoadingEnd();
+	if (r == MCW_ERR_UNSUPPORTED) { /* the only reason a save cannot be read whole here */
+		dashModalMessage(DI_MC, "No 3D icon to show", "This save holds a sub-folder, so its icon is not read here.", name);
+		return;
+	}
 	if (r != MCW_OK) {
 		dashModalMessage(DI_WARNING, "Not done", ctError(r), image);
 		return;
@@ -1929,9 +1932,11 @@ static void ctViewIcon(const char *image, const char *name)
 		dashModalMessage(DI_MC, "No 3D icon to show", "This save has no icon file, or it is not one this can read.", name);
 }
 
+/* The actions for one save; -1 when none was chosen or no card can have
+ * changed (All saves then keeps its list and marks). */
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
-	static const char *const ro = "PCSX2 .ps2 cards are read-only here";
+	static const char *const ro = "cards with ECC (.ps2, .vm2) are read-only here";
 	DashMenuItem items[7];
 	char name[33];
 	int r;
@@ -1976,9 +1981,10 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 		ctProtect(image, name, !sv->locked);
 	else if (r == 5)
 		ctHexEdit(image, name);
-	else if (r == 6)
+	else if (r == 6) {
 		ctViewIcon(image, name);
-	else
+		return -1; /* only looked at */
+	} else
 		ctDelete(image, name);
 	return r;
 }
@@ -2017,7 +2023,7 @@ void dashCardTool(const char *image)
 
 		ct_items[0].icon = DI_PLUS;
 		ct_items[0].label = "Import save...";
-		ct_items[0].detail = writable ? "the card gets a safety copy first" : "PCSX2 .ps2 cards are read-only here";
+		ct_items[0].detail = writable ? "the card gets a safety copy first" : "cards with ECC (.ps2, .vm2) are read-only here";
 		ct_items[0].disabled = !writable;
 		ct_items[1].icon = DI_MC;
 		ct_items[1].label = "Copy to a new card of another size...";
@@ -2457,7 +2463,7 @@ static int ctAllBatch(const char *folder, const CtAnyCard *cards, int ncards, co
 				from = list[i].card;
 			nmarked++;
 			if (!cards[list[i].card].writable)
-				ro = "a marked save is on a PCSX2 .ps2 card, which is read-only here";
+				ro = "a marked save is on a card with ECC (.ps2, .vm2), which is read-only here";
 		}
 	snprintf(title, sizeof(title), all ? "All %d saves" : "%d marked save%s", nmarked, nmarked == 1 ? "" : "s");
 	if (all)
