@@ -18,6 +18,9 @@ assert "src/mc_icon3d.c" in yaml and "src/dash_icon3d.c" in yaml
 tool_c = (root / "src/dash_card_tool.c").read_text(encoding="utf-8")
 assert '"View 3D icon"' in tool_c and "dashIcon3dView(icn->data, icn->size, name)" in tool_c
 assert '"No 3D icon to show"' in tool_c  # the fallback when the viewer returns 0
+# a frame of triangles must fit gsKit's 1 MB queue (144 bytes each): bigger icons are not drawn
+view_c = (root / "src/dash_icon3d.c").read_text(encoding="utf-8")
+assert "#define ICON3D_MAX_TRIS 4096u" in view_c and "if (tris > ICON3D_MAX_TRIS) {" in view_c
 
 tmp = Path(tempfile.mkdtemp(prefix="icon3d-"))
 try:

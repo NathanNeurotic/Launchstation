@@ -26,7 +26,7 @@
 <p>Highlight a <code>.mcd</code>, <code>.ps2</code>, <code>.bin</code>, <code>.vmc</code>, <code>.mc2</code>, <code>.vm2</code> or <code>.card</code> card image on any device, including an MMCE card, and choose <b>Card contents&hellip;</b>. It lists every save with its <code>icon.sys</code> title (Japanese titles included), file count and size, plus the card&rsquo;s free space. The image does not need to be mounted.</p>
 <table><thead><tr><th>Action</th><th>What it does</th></tr></thead><tbody>
 <tr><td>Copy to another card&hellip;</td><td>Copies the save into another card image.</td></tr>
-<tr><td>View 3D icon</td><td>Shows the save&rsquo;s own icon (the model and picture its <code>icon.sys</code> names), turning, as the console&rsquo;s browser draws it. Nothing is written. No lighting and no icon animation. PS2 saves only; a save without a readable icon gets a note instead.</td></tr>
+<tr><td>View 3D icon</td><td>Shows the save&rsquo;s own icon (the model and picture its <code>icon.sys</code> names), turning, as the console&rsquo;s browser draws it. Nothing is written. No lighting and no icon animation. PS2 saves only; a save with a sub-folder, or without a readable icon, gets a note instead, and so does an icon of more than 4,096 triangles.</td></tr>
 <tr><td>Move to another card&hellip;</td><td>Copies, reads the copy back, and only then deletes the save from this card.</td></tr>
 <tr><td>Export as .psu&hellip;</td><td>Writes the save as a <code>.psu</code> file.</td></tr>
 <tr><td>Delete from this card&hellip;</td><td>Removes the save.</td></tr>
@@ -56,7 +56,7 @@
 
 <h2 id="all-saves">All saves here: every card in a folder</h2>
 <p>In a folder on USB, HDD, MMCE or the network, open the folder menu and choose <b>All saves here&hellip;</b>. Launchstation reads every card image (<code>.mcd</code>, <code>.ps2</code>, <code>.vmc</code>, <code>.mc2</code>, <code>.bin</code>, <code>.vm2</code>, <code>.card</code>) in that folder and in the folders directly inside it, and lists all their saves together. In <code>mmceN:/MemoryCards/PS2/</code> that is every card on the adapter. Each row shows the save&rsquo;s title and, underneath, the card it is on, such as <code>Card3/Card3-1.mcd: BASLUS-21050, 120&nbsp;KB</code>. The list is sorted by title, and copies of the same save on different cards sit together even when one copy has lost its <code>icon.sys</code>.</p>
-<p>Choosing a save opens the same actions as <a href="#card-contents">Card contents</a> on the card it is on (copy, move, export as <code>.psu</code>, delete), with the same safety copy, read-back and refusal of the card the adapter is serving. The list is read again after each action. Until you use one, nothing is written.</p>
+<p>Choosing a save opens the same actions as <a href="#card-contents">Card contents</a> on the card it is on (copy, move, export as <code>.psu</code>, delete), with the same safety copy, read-back and refusal of the card the adapter is serving. The list is read again after each action except <b>View 3D icon</b>. Until you use one, nothing is written.</p>
 <ul>
 <li>Launchstation&rsquo;s own <code>WLE-</code> folders (safety copies, resized, new and Game ID cards) are skipped, so their copies do not repeat every save.</li>
 <li>Files larger than a 64&nbsp;MB card, and files with other extensions, are not opened. A file with a card extension that does not read as a card is counted in the subtitle.</li>

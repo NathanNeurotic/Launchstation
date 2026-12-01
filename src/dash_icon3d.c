@@ -14,6 +14,11 @@
 #include <malloc.h>
 #include <math.h>
 
+/* Each triangle takes 144 bytes of gsKit's 1 MB queue for the frame (its
+ * texture filter packet and the triangle). Real icons have at most a few
+ * hundred; a bigger one would overrun the queue, so it is not shown. */
+#define ICON3D_MAX_TRIS 4096u
+
 static const float *icon_depth;
 
 static int farFirst(const void *a, const void *b)
@@ -38,6 +43,10 @@ int dashIcon3dView(const unsigned char *icn, unsigned size, const char *title)
 	if (mcIcon3dParse(icn, size, &icon) != 0)
 		return 0;
 	tris = icon.nverts / 3;
+	if (tris > ICON3D_MAX_TRIS) {
+		mcIcon3dFree(&icon);
+		return 0;
+	}
 	pixels = (u32 *)memalign(128, MC_ICON_TEX * MC_ICON_TEX * 4);
 	order = (u16 *)malloc(tris * sizeof(*order));
 	depth = (float *)malloc(tris * sizeof(*depth));

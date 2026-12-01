@@ -1894,7 +1894,6 @@ void dashCardNewBlank(const char *folder)
 	dashModalMessage(DI_MC, "Blank card made", msg, dest);
 }
 
-/* The actions for one save; -1 when none was chosen. */
 /* The save's list icon (the file icon.sys names at 260) shown turning. When
  * the save has none or it cannot be read, a note with the plain card icon. */
 static void ctViewIcon(const char *image, const char *name)
@@ -1908,6 +1907,10 @@ static void ctViewIcon(const char *image, const char *name)
 	dashLoadingBegin("Reading save");
 	r = ctReadSave(image, name, &sd);
 	dashLoadingEnd();
+	if (r == MCW_ERR_UNSUPPORTED) { /* the only reason a save cannot be read whole here */
+		dashModalMessage(DI_MC, "No 3D icon to show", "This save holds a sub-folder, so its icon is not read here.", name);
+		return;
+	}
 	if (r != MCW_OK) {
 		dashModalMessage(DI_WARNING, "Not done", ctError(r), image);
 		return;
@@ -1929,6 +1932,8 @@ static void ctViewIcon(const char *image, const char *name)
 		dashModalMessage(DI_MC, "No 3D icon to show", "This save has no icon file, or it is not one this can read.", name);
 }
 
+/* The actions for one save; -1 when none was chosen or no card can have
+ * changed (All saves then keeps its list and marks). */
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
 	static const char *const ro = "cards with ECC (.ps2, .vm2) are read-only here";
@@ -1976,9 +1981,10 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 		ctProtect(image, name, !sv->locked);
 	else if (r == 5)
 		ctHexEdit(image, name);
-	else if (r == 6)
+	else if (r == 6) {
 		ctViewIcon(image, name);
-	else
+		return -1; /* only looked at */
+	} else
 		ctDelete(image, name);
 	return r;
 }
