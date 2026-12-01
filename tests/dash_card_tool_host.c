@@ -320,6 +320,13 @@ void debugLog(const char *fmt, ...)
 	(void)fmt;
 }
 
+/* the icon viewer draws on the GS; here it reports "not shown" */
+int dashIcon3dView(const unsigned char *icn, unsigned size, const char *title)
+{
+	(void)icn; (void)size; (void)title;
+	return 0;
+}
+
 void dashHexEditor(const char *path)
 {
 	const char *a = qpos < nqueue && queue[qpos][0] == 'x' ? next('x') : NULL;

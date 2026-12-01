@@ -692,6 +692,29 @@ void dashTexDrawQuadUV(GSTEXTURE *tex,
 	                          gsColor(tint));
 }
 
+/* Textured triangles with a colour per corner (0x80 = the texture as it is),
+ * for the 3D save icon. Begin binds once; 0 means nothing can be drawn. */
+int dashTexTriBegin(GSTEXTURE *tex)
+{
+	if (tex == NULL || g_alpha <= 0.0f)
+		return 0;
+	dashSpriteBatchEnd();
+	return dashTexBind(tex);
+}
+
+void dashTexTri(GSTEXTURE *tex, const float xy[6], const float uv[6], const u8 rgb[9])
+{
+	int a = (int)(128.0f * g_alpha);
+
+	gsKit_prim_triangle_goraud_texture_3d(gsGlobal, tex,
+	                                      SX(xy[0]), SY(xy[1]), 0, uv[0], uv[1],
+	                                      SX(xy[2]), SY(xy[3]), 0, uv[2], uv[3],
+	                                      SX(xy[4]), SY(xy[5]), 0, uv[4], uv[5],
+	                                      GS_SETREG_RGBAQ(rgb[0], rgb[1], rgb[2], a, 0x00),
+	                                      GS_SETREG_RGBAQ(rgb[3], rgb[4], rgb[5], a, 0x00),
+	                                      GS_SETREG_RGBAQ(rgb[6], rgb[7], rgb[8], a, 0x00));
+}
+
 void dashTexDraw(GSTEXTURE *tex, float x, float y, float w, float h, DashColor tint)
 {
 	if (tex == NULL)

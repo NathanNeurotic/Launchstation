@@ -383,6 +383,8 @@ void dashTexDrawQuadUV(GSTEXTURE *tex,
                        float x4, float y4, float u4, float v4,
                        DashColor tint);
 void dashTexDrawFit(GSTEXTURE *tex, float x, float y, float w, float h, DashColor tint);
+int dashTexTriBegin(GSTEXTURE *tex);
+void dashTexTri(GSTEXTURE *tex, const float xy[6], const float uv[6], const u8 rgb[9]);
 
 /* Batched textured sprites (used by text and icons). */
 void dashSpriteBatchBegin(GSTEXTURE *tex, DashColor c);

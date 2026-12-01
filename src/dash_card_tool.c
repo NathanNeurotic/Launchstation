@@ -1895,10 +1895,44 @@ void dashCardNewBlank(const char *folder)
 }
 
 /* The actions for one save; -1 when none was chosen. */
+/* The save's list icon (the file icon.sys names at 260) shown turning. When
+ * the save has none or it cannot be read, a note with the plain card icon. */
+static void ctViewIcon(const char *image, const char *name)
+{
+	McSaveData sd;
+	const McSaveFile *sys = NULL, *icn = NULL;
+	char file[65];
+	u32 i;
+	int r, shown = 0;
+
+	dashLoadingBegin("Reading save");
+	r = ctReadSave(image, name, &sd);
+	dashLoadingEnd();
+	if (r != MCW_OK) {
+		dashModalMessage(DI_WARNING, "Not done", ctError(r), image);
+		return;
+	}
+	for (i = 0; i < sd.nfiles; i++)
+		if (!strncmp((const char *)sd.files[i].entry + 0x40, "icon.sys", 32))
+			sys = &sd.files[i];
+	if (sys != NULL && sys->size >= 324u && !memcmp(sys->data, "PS2D", 4)) {
+		memcpy(file, sys->data + 260, 64);
+		file[64] = 0;
+		for (i = 0; file[0] && i < sd.nfiles; i++)
+			if (!strncmp((const char *)sd.files[i].entry + 0x40, file, 32))
+				icn = &sd.files[i];
+	}
+	if (icn != NULL && icn->data != NULL)
+		shown = dashIcon3dView(icn->data, icn->size, name);
+	mcCardFreeSave(&sd);
+	if (!shown)
+		dashModalMessage(DI_MC, "No 3D icon to show", "This save has no icon file, or it is not one this can read.", name);
+}
+
 static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
 {
 	static const char *const ro = "PCSX2 .ps2 cards are read-only here";
-	DashMenuItem items[6];
+	DashMenuItem items[7];
 	char name[33];
 	int r;
 
@@ -1927,7 +1961,11 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	items[5].label = "Hex edit a file...";
 	items[5].detail = writable ? "change bytes inside one file; safety copy first" : ro;
 	items[5].disabled = !writable;
-	r = dashModalMenu(title, name, items, 6, 0);
+	items[6].icon = DI_IMAGE;
+	items[6].label = "View 3D icon";
+	items[6].detail = sv->is_ps1 ? "PS2 saves only" : "the save's own icon, turning";
+	items[6].disabled = sv->is_ps1;
+	r = dashModalMenu(title, name, items, 7, 0);
 	if (r < 0 || items[r].disabled)
 		return -1;
 	if (r == 0 || r == 1)
@@ -1938,6 +1976,8 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 		ctProtect(image, name, !sv->locked);
 	else if (r == 5)
 		ctHexEdit(image, name);
+	else if (r == 6)
+		ctViewIcon(image, name);
 	else
 		ctDelete(image, name);
 	return r;
