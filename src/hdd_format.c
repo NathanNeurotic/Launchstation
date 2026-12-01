@@ -264,6 +264,34 @@ int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
     return 1;
 }
 
+/* An A2 drive from an older build has a zero MBR disk ID at 0x1B8. Windows
+ * treats that as no ID and may write its own, which breaks the APA checksum.
+ * Read-only: returns 0 when the ID is set, 1 with the corrected sector 0 in
+ * sector (the ID and the APA checksum are the only bytes that change), or a
+ * negative errno. The header must verify first: the APA magic, its checksum
+ * over both header sectors, the A2 marker and the three MBR entries. */
+int hddFormatDiskIdFix(HddFsReadSector read, void *context, uint32_t serial, unsigned char sector[512])
+{
+    unsigned char header[1024];
+    uint32_t sum = 0;
+    unsigned i;
+    int ret;
+    if (!read || !sector) return -EINVAL;
+    ret = read(context, 0, header); if (ret < 0) return ret;
+    ret = read(context, 1, header + 512); if (ret < 0) return ret;
+    for (i = 4; i < 1024; i += 4) sum += get32(header + i);
+    if (get32(header + 4) != 0x00415041 || get32(header) != sum) return -EIO;
+    if (header[510] != 0x55 || header[511] != 0xaa || memcmp(header + 224, "APAJ-A2", 7) ||
+        header[450] != 0x17 || header[466] != 0x17 || header[482] != 0x07) return -ENOTSUP;
+    if (get32(header + 440)) return 0;
+    put32(header + 440, serial ? serial : 1);
+    sum = 0;
+    for (i = 4; i < 1024; i += 4) sum += get32(header + i);
+    put32(header, sum);
+    memcpy(sector, header, 512);
+    return 1;
+}
+
 int hddFormatExecute(const HddFormatPlan *p, const HddFormatIo *io)
 {
     HddFormatPlan expected;

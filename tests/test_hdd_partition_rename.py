@@ -153,6 +153,7 @@ static void actFormat(void){assert(0);}
 static int runBootFlagJob(int op,int *result){(void)op;(void)result;assert(0);return 0;}
 static void actEnableBootFlag(void){assert(0);}
 static void actDpRepair(void){assert(0);}
+static void actDiskIdRepair(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}
 static void dashHddInstallGame(void){assert(0);}
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int n,int initial){

@@ -17,6 +17,15 @@ Project. Sector 0 is also the APA header and its checksum covers those four
 bytes. Windows treats a zero signature as missing and can write its own, and
 the PS2 would then see a damaged APA header.
 
+A2 drives formatted by an older build left that ID at zero. HDD Manager >
+Options > **Repair A2 disk ID...** fixes such a drive: after confirmation it
+checks that the APA header (both header sectors) verifies and carries the A2
+marker, and if the ID is zero it writes a non-zero ID and the recomputed APA
+checksum into sector 0, reads it back, and changes nothing else. A drive that
+is not A2, already has an ID or has a header that does not verify is left
+alone, with a message saying which. A drive where Windows has already written
+its own ID has a bad checksum and is refused too: this repair does not guess.
+
 ## APA Jail type D
 
 Type D is the current APA Jail layout by **Berion**, as written by the PS2 HDD
