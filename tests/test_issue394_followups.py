@@ -16,4 +16,14 @@ actions = (Path(__file__).resolve().parents[1] / "src/main_actions.c").read_text
 assert '{TA_RESTART, DI_REFRESH, "Restart console",' in tools
 assert "SkipCardUpdate = 2;" in tools
 assert "ExecOSD(SkipCardUpdate == 1, skip_args);" in actions
+
+# Opening Settings must not wait for the library scan: the network settings are read ahead of the
+# scan at boot, and a read that already happened is never queued behind the worker again.
+main = (Path(__file__).resolve().parents[1] / "src/dash_main.c").read_text(encoding="utf-8")
+a = main.index("void dashEnsureIpConfig(void)")
+ensure = main[a:main.index("static void firstInit(void)", a)]
+assert ensure.index("if (ipConfigCached())") < ensure.index("if (dashWorkerIoBusy())")
+init = main[main.index("static void firstInit(void)"):]
+assert init.index('dashWorkerSubmit("net config"') < init.index("dashRescanLibrary(0);")
+assert init.index("dashDevicesAutoStart();") < init.index('dashWorkerSubmit("net config"')
 print("ok")

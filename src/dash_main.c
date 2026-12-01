@@ -1312,6 +1312,12 @@ void dashEnsureIpConfig(void)
 		getIpConfig();
 		return;
 	}
+	/* Already read: nothing to wait for. Without this, opening Settings
+	 * during a library scan waited for the whole scan (issue 394). */
+	if (ipConfigCached()) {
+		getIpConfig();
+		return;
+	}
 	if (dashWorkerIoBusy()) {
 		job = dashWorkerSubmit("ip config", DASH_JOB_DEVICE, dashIpConfigJob, NULL, NULL);
 		if (job > 0)
@@ -1324,6 +1330,8 @@ void dashEnsureIpConfig(void)
 
 static void firstInit(void)
 {
+	int rescan;
+
 	dashStoreInit();
 	dashLibInit();
 	dashArtInit();
@@ -1338,18 +1346,18 @@ static void firstInit(void)
 	if (boot_safe_mode)
 		dashToast(DASH_TOAST_WARN,
 		          "Safe mode: DASHBOARD.CNF skipped for this boot; saved settings were not changed");
-	if (dashLibLoadCache() < 0 || (dashCfg.autoscan && dashAppCount >= 0)) {
-		/* First run (no cache) or auto-scan enabled: look at locations whose
-		 * drivers are already running, starting the auto-start devices first
-		 * so they contribute applications too. Drivers load here, on the UI
-		 * thread; the scan itself runs in the background. */
-		dashDevicesAutoStart();
-		dashRescanLibrary(0);
-	} else
-		dashDevicesAutoStart();
+	/* First run (no cache) or auto-scan enabled: look at locations whose
+	 * drivers are already running, starting the auto-start devices first
+	 * so they contribute applications too. Drivers load here, on the UI
+	 * thread; the scan itself runs in the background. */
+	rescan = dashLibLoadCache() < 0 || (dashCfg.autoscan && dashAppCount >= 0);
+	dashDevicesAutoStart();
 	/* Queued after the auto-start driver loads above: those run on the UI
-	 * thread and must not overlap worker IO. */
+	 * thread and must not overlap worker IO. Ahead of the scan, so Settings
+	 * never waits for the scan to learn the network settings (issue 394). */
 	dashWorkerSubmit("net config", DASH_JOB_DEVICE, dashNetConfigWarmJob, dashNetConfigWarmDone, NULL);
+	if (rescan)
+		dashRescanLibrary(0);
 #ifdef DASH_AUTOTEST
 	/* development-only sample library (see include/dash_autotest.h) */
 	{
