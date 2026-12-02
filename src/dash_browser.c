@@ -300,6 +300,10 @@ static void listRun(void *arg)
 	j->n = getDir(j->path, j->files);
 	if (j->n == 0 && mcPathUnit(j->path) >= 0 && !filerDirOpened())
 		j->n = -1;
+#ifdef DVRP
+	if (j->n == 0 && !strncmp(j->path, "dvr_hdd", 7) && !filerDirOpened())
+		j->n = -1;
+#endif
 #ifdef SMB
 	if (smbSharesV1Name() != NULL && smbPathKind(j->path) == SMB_PATH_V2 && smbIsRootPath(j->path) &&
 	    smbSharesConnectedCount(SMB_PATH_V1) > 0) {
@@ -406,6 +410,10 @@ static void listDone(void *arg)
 			dashToast(DASH_TOAST_WARN, "Memory card could not be read. Try opening it again.");
 			return;
 		}
+#ifdef DVRP
+		if (j->n < 0 && !strncmp(j->path, "dvr_hdd", 7))
+			dashToast(DASH_TOAST_WARN, "PSX DVR HDD could not be read. Try opening it again.");
+#endif
 		for (i = 0; i < j->n && o < MAX_ENTRY; i++) {
 			FILEINFO *f = &j->files[i];
 			if (f->name[0] == '\0' || !strcmp(f->name, ".") || !strcmp(f->name, ".."))

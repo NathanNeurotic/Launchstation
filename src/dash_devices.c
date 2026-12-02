@@ -823,6 +823,10 @@ static int safeAutoStartMask(void)
 {
 	int mask = dashCfg.dev_auto;
 
+#ifdef DVRP
+	if (console_is_PSX)
+		mask &= ~DASH_DEVA_ATA; /* DESR has no ordinary exFAT ATA path */
+#endif
 #ifdef ILINK
 	if (!consoleHasIlink())
 		mask &= ~DASH_DEVA_ILINK; /* e.g. PSX DESR: camcorder-only port */
@@ -846,10 +850,17 @@ static int autoStartNeeded(void)
 
 	return ((mask & DASH_DEVA_USB) && !isUsbMassStackLoaded()) ||
 	       ((mask & DASH_DEVA_HDD) &&
+#ifdef DVRP
+	        (console_is_PSX ? !isPathDeviceStackLoaded("dvr_hdd0:") :
+#endif
 	        (!isPathDeviceStackLoaded("hdd0:") ||
 	         storageState("hdd0:") == DASH_DEV_PROBE ||
 	         (filerShowHddUnit(1) && !console_is_PSX &&
-	          storageState("hdd1:") == DASH_DEV_PROBE)))
+	          storageState("hdd1:") == DASH_DEV_PROBE))
+#ifdef DVRP
+	        )
+#endif
+	       )
 #ifdef EXFAT
 	       || ((mask & DASH_DEVA_ATA) &&
 	           (!isPathDeviceStackLoaded("ata0:") ||
@@ -969,6 +980,10 @@ int dashDevicesStartForPath(const char *path)
 		mount = "usb:";
 	else if (!strncmp(path, "hdd", 3))
 		mount = path[3] == '1' ? "hdd1:" : "hdd0:";
+#ifdef DVRP
+	else if (console_is_PSX && !strncmp(path, "dvr_hdd", 7))
+		mount = "dvr_hdd0:";
+#endif
 #ifdef EXFAT
 	else if (!strncmp(path, "ata", 3))
 		mount = path[3] == '1' ? "ata1:" : "ata0:";
@@ -1022,14 +1037,22 @@ void dashDevicesAutoProbe(void)
 	for (pass = 0; pass < 2; pass++) {
 		unsigned int generation = getIopResetGeneration();
 		if (mask & DASH_DEVA_HDD) {
-			if (!isPathDeviceStackLoaded("hdd0:") ||
-			    storageState("hdd0:") == DASH_DEV_PROBE)
-				probeMount("hdd0:");
-			/* Unit 1 has independent presence state despite sharing the IOP stack. */
-			if (filerShowHddUnit(1) && !console_is_PSX &&
-			    isPathDeviceStackLoaded("hdd0:") &&
-			    storageState("hdd1:") == DASH_DEV_PROBE)
-				probeMount("hdd1:");
+#ifdef DVRP
+			if (console_is_PSX) {
+				if (!isPathDeviceStackLoaded("dvr_hdd0:"))
+					probeMount("dvr_hdd0:");
+			} else
+#endif
+			{
+				if (!isPathDeviceStackLoaded("hdd0:") ||
+				    storageState("hdd0:") == DASH_DEV_PROBE)
+					probeMount("hdd0:");
+				/* Unit 1 has independent presence state despite sharing the IOP stack. */
+				if (filerShowHddUnit(1) && !console_is_PSX &&
+				    isPathDeviceStackLoaded("hdd0:") &&
+				    storageState("hdd1:") == DASH_DEV_PROBE)
+					probeMount("hdd1:");
+			}
 		}
 #ifdef EXFAT
 		if (mask & DASH_DEVA_ATA) {

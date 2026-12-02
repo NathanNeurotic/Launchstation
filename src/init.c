@@ -400,7 +400,7 @@ static int loadAtaBlockDriver(void);
 static void pauseAfterAtaBlockDriverLoad(void);
 #endif
 #ifdef DVRP
-static int load_ps2atad_stack(void) __attribute__((unused));
+static int load_ps2atad_stack(void);
 static void switchPsxHddDriverStack(int use_dvr_stack);
 #endif
 #ifdef DS34
@@ -721,6 +721,12 @@ static int load_ps2hdd_stack(int with_ata_bd)
 	                       "\0"
 	                       "40";
 
+#ifdef DVRP
+	/* DESR firmware exposes a special ATA view. Keep its APA and DVR
+	 * consumers on the original ATAD stack, never a BDM ATA device. */
+	if (console_is_PSX)
+		return load_ps2atad_stack();
+#endif
 #ifdef EXFAT
 	/*
 	 * Load BDM/BDMFS and DEV9 before ATA_BD, then allow a short pause
@@ -763,7 +769,7 @@ static int load_ps2hdd_stack(int with_ata_bd)
 //endfunc load_ps2hdd_stack
 //---------------------------------------------------------------------------
 #ifdef DVRP
-static int __attribute__((unused)) load_ps2atad_stack(void)
+static int load_ps2atad_stack(void)
 {
 	int ret, ID __attribute__((unused));
 	static char hddarg[] = "-o"
@@ -775,7 +781,7 @@ static int __attribute__((unused)) load_ps2atad_stack(void)
 	                       "20";
 	static char pfsarg[] = "-m"
 	                       "\0"
-	                       "4"
+	                       "8"
 	                       "\0"
 	                       "-o"
 	                       "\0"
@@ -785,28 +791,40 @@ static int __attribute__((unused)) load_ps2atad_stack(void)
 	                       "\0"
 	                       "40";
 
+#ifdef EXFAT
+	/* Never register another ATAD library over a resident ATA_BD. */
+	if (have_ata_bd)
+		return 0;
+#endif
 	if (!load_ps2dev9()) {
 		DPRINTF(" [ATAD]: skipping load because DEV9 failed to initialize\n");
+		debugLog("DVR HDD: DEV9 failed to initialize");
 		return 0;
 	}
 
 	if (!have_ps2atad) {
+		debugLog("DVR HDD: starting PS2ATAD");
 		ID = SifExecModuleBuffer(ps2atad_irx, size_ps2atad_irx, 0, NULL, &ret);
 		DPRINTF(" [PS2ATAD]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2atad = (ID >= 0 && ret >= 0);
+		debugLog("DVR HDD: PS2ATAD ID=%d ret=%d", ID, ret);
+		have_ps2atad = (ID >= 0 && ret == 0);
 	}
 	if (!have_ps2atad)
 		return 0;
 
 	if (!have_ps2hdd) {
+		debugLog("DVR HDD: starting PS2HDD");
 		ID = SifExecModuleBuffer(ps2hdd_irx, size_ps2hdd_irx, sizeof(hddarg), hddarg, &ret);
 		DPRINTF(" [PS2HDD]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2hdd = (ID >= 0 && ret >= 0);
+		debugLog("DVR HDD: PS2HDD ID=%d ret=%d", ID, ret);
+		have_ps2hdd = (ID >= 0 && ret == 0);
 	}
 	if (have_ps2hdd && !have_ps2fs) {
+		debugLog("DVR HDD: starting PS2FS");
 		ID = SifExecModuleBuffer(ps2fs_irx, size_ps2fs_irx, sizeof(pfsarg), pfsarg, &ret);
 		DPRINTF(" [PS2FS]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2fs = (ID >= 0 && ret >= 0);
+		debugLog("DVR HDD: PS2FS ID=%d ret=%d", ID, ret);
+		have_ps2fs = (ID >= 0 && ret == 0);
 	}
 	if (have_ps2hdd && have_ps2fs)
 		prepareDev9Poweroff();
@@ -1107,14 +1125,14 @@ static void load_ps2dvr(void)
 		ID = SifExecModuleBuffer(dvrdrv_irx, size_dvrdrv_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRDRV]: ID=%d, ret=%d\n", ID, ret);
 		debugLog("DVR HDD: DVRDRV ID=%d ret=%d", ID, ret);
-		have_dvrdrv = (ID >= 0 && ret >= 0);
+		have_dvrdrv = (ID >= 0 && ret == 0);
 	}
 	if (have_dvrdrv && !have_dvrfile) {
 		debugLog("DVR HDD: starting DVRFILE");
 		ID = SifExecModuleBuffer(dvrfile_irx, size_dvrfile_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRFILE]: ID=%d, ret=%d\n", ID, ret);
 		debugLog("DVR HDD: DVRFILE ID=%d ret=%d", ID, ret);
-		have_dvrfile = (ID >= 0 && ret >= 0);
+		have_dvrfile = (ID >= 0 && ret == 0);
 	}
 }
 //------------------------------
@@ -2673,6 +2691,9 @@ static int loadAtaBlockDriver(void)
 {
 	int ret, id __attribute__((unused));
 
+	if (console_is_PSX)
+		return 0; /* the recorder disk must never be exported through BDM */
+
 	/* A DEV9 family switch may reboot the IOP and clear BDM. Resolve it
 	 * before loading the block-device modules that depend on that IOP. */
 	if (!load_ps2dev9()) {
@@ -2698,6 +2719,7 @@ int loadAtaModules(void)
 {
 	int needs_feedback;
 	if (pcCardCfOwnsBus()) return 0;
+	if (console_is_PSX) return 0;
 
 	if ((block_storage_stack_mode & BLOCK_STACK_ATA) &&
 	    have_ata_bd && ps2dev9_loaded && have_bdm && have_bdmfs)
@@ -2841,8 +2863,7 @@ int loadHddModules(void)
 	if (!have_HDD_modules) {
 		showLoadingModulesMsg("hdd");
 		setupPowerOff();
-		load_ps2hdd_stack(1);  //also loads ps2hdd & ps2fs
-		have_HDD_modules = (have_ps2hdd && have_ps2fs);
+		have_HDD_modules = load_ps2hdd_stack(1);  //also loads ps2hdd & ps2fs
 		if (!have_HDD_modules) {
 			DPRINTF(" [HDD]: stack incomplete (HDD=%d FS=%d)\n",
 			        have_ps2hdd, have_ps2fs);
@@ -2881,22 +2902,28 @@ int loadDVRPHddModules(void)
 {
 	if (!console_is_PSX)
 		return 0;
+	if (have_DVRP_HDD_modules)
+		return 1;
+	/* Only the main thread may prepare the IOP. */
+	if (dashWorkerOnThread())
+		return 0;
 
 	switchPsxHddDriverStack(1);
-	ensureCoreIoStackReady();
+	if (!ensureCoreIoStackReady())
+		return 0;
 	if (!have_DVRP_HDD_modules) {
 		showLoadingModulesMsg("dvr_hdd");
-		debugLog("DVR HDD: starting drivers (HDD=%d FS=%d already running)", have_ps2hdd, have_ps2fs);
+		debugLog("DVR HDD: starting drivers (ATAD=%d HDD=%d FS=%d already running)", have_ps2atad, have_ps2hdd, have_ps2fs);
 		setupPowerOff();
 		load_ps2dvr();
-		have_DVRP_HDD_modules = (have_dvrdrv && have_dvrfile);
+		have_DVRP_HDD_modules = (have_ps2atad && have_ps2hdd && have_ps2fs && have_dvrdrv && have_dvrfile);
 		if (have_DVRP_HDD_modules) {
 			debugLog("DVR HDD: telling the disc drive");
 			sceCdNoticeGameStart(0, NULL);
 			debugLog("DVR HDD: drivers ready");
 		} else {
-			DPRINTF(" [DVR_HDD]: stack incomplete (HDD=%d FS=%d DVRDRV=%d DVRFILE=%d)\n",
-			        have_ps2hdd, have_ps2fs, have_dvrdrv, have_dvrfile);
+			DPRINTF(" [DVR_HDD]: stack incomplete (ATAD=%d HDD=%d FS=%d DVRDRV=%d DVRFILE=%d)\n",
+			        have_ps2atad, have_ps2hdd, have_ps2fs, have_dvrdrv, have_dvrfile);
 		}
 	}
 	return have_DVRP_HDD_modules;

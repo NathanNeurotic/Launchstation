@@ -119,7 +119,7 @@ int nclipFiles, nmarks;
 unsigned int clipIopResetGeneration;
 #ifdef DVRP
 static int ndvrpparties;
-static int dvrpListRead; /* the list opened, even with no PFS partition in it */
+static int dvrpListRead; /* the list opened completely, even with no PFS partition in it */
 static int setDVRPPartyList(int log);
 char mountedDVRPParty[MOUNT_LIMIT][MAX_NAME];
 int latestDVRPMount = -1;
@@ -897,54 +897,46 @@ int filerPrepareDirRead(const char *path)
 	return TRUE;
 }
 #ifdef DVRP
-/* log: write each step to the Debug log (UI thread callers only) */
+/* Read-only enumeration; the caller must have prepared the driver stack.
+ * Publish the cache only after a complete successful read.
+ * log: write each step to the Debug log (UI thread callers only) */
 static int setDVRPPartyList(int log)
 {
 	iox_dirent_t dirEnt;
-	int hddFd, ret, entries = 0;
+	int hddFd, ret, close_ret, entries = 0;
 
 	ndvrpparties = 0;
 	dvrpListRead = 0;
-
+	DPRINTF(" [DVR] dopen begin\n");
 	if (log)
 		debugLog("DVR HDD: opening the partition list");
 	hddFd = fileXioDopen("dvr_hdd0:");
+	DPRINTF(" [DVR] dopen result=%d\n", hddFd);
 	if (log)
 		debugLog("DVR HDD: open returned %d", hddFd);
 	if (hddFd < 0)
 		return hddFd;
-	dvrpListRead = 1;
-	while ((ret = fileXioDread(hddFd, &dirEnt)) > 0) {
+
+	while (1) {
+		DPRINTF(" [DVR] dread begin\n");
+		ret = fileXioDread(hddFd, &dirEnt);
+		DPRINTF(" [DVR] dread result=%d\n", ret);
+		if (ret <= 0)
+			break;
 		entries++;
 		if (log)
 			debugLog("DVR HDD: entry %d: %.32s attr 0x%x mode 0x%x", entries, dirEnt.name,
 			         (unsigned)dirEnt.stat.attr, (unsigned)dirEnt.stat.mode);
-		if (ndvrpparties >= MAX_PARTITIONS)
-			break;
 		if ((dirEnt.stat.attr != ATTR_MAIN_PARTITION) || (dirEnt.stat.mode != FS_TYPE_PFS))
 			continue;
-
-		//Patch this to see if new CB versions use valid PFS format
-		//NB: All CodeBreaker versions up to v9.3 use invalid formats
-		/*	if(!strncmp(dirEnt.name, "PP.",3)){
-			int len = strlen(dirEnt.name);
-			if(!strcmp(dirEnt.name+len-4, ".PCB"))
-				continue;
+		if (ndvrpparties >= MAX_PARTITIONS) {
+			ret = -E2BIG;
+			break;
 		}
-		if(!strncmp(dirEnt.name, "__", 2) &&
-			strcmp(dirEnt.name, "__boot") &&
-			strcmp(dirEnt.name, "__net") &&
-			strcmp(dirEnt.name, "__system") &&
-			strcmp(dirEnt.name, "__sysconf") &&
-			strcmp(dirEnt.name, "__contents") &&   // this is where PSBBN used to store it's downloaded contents. Adding it is useful.
-			strcmp(dirEnt.name, "__common"))
-			continue;
-	*/
 		{
 			size_t len = 0;
-			while ((len < MAX_PART_NAME) && (dirEnt.name[len] != '\0')) {
+			while ((len < MAX_PART_NAME) && (dirEnt.name[len] != '\0'))
 				len++;
-			}
 			memcpy(dvrParties[ndvrpparties], dirEnt.name, len);
 			dvrParties[ndvrpparties][len] = '\0';
 			ndvrpparties++;
@@ -952,9 +944,16 @@ static int setDVRPPartyList(int log)
 	}
 	if (log)
 		debugLog("DVR HDD: last read returned %d, %d PFS partitions", ret, ndvrpparties);
-	ret = fileXioDclose(hddFd);
+	DPRINTF(" [DVR] dclose begin\n");
+	close_ret = fileXioDclose(hddFd);
+	DPRINTF(" [DVR] dclose result=%d\n", close_ret);
 	if (log)
-		debugLog("DVR HDD: close returned %d", ret);
+		debugLog("DVR HDD: close returned %d", close_ret);
+	if (ret < 0 || close_ret < 0) {
+		ndvrpparties = 0;
+		return ret < 0 ? ret : close_ret;
+	}
+	dvrpListRead = 1;
 	return ndvrpparties;
 }
 //--------------------------------------------------------------
@@ -1174,10 +1173,12 @@ int genFixPath(const char *inp_path, char *gen_path)
 		sprintf(party, "dvr_hdd0:%s", loc_path);
 		//If partition is __xdata, use dvr_pfs1:
 		gen_path[7] = (getDVRPPartyMountIndex(party) == 1) ? '1' : '0';
-		if (!dvrpListRead) {
-			//Partition list not read yet? Load modules & populate partition list.
-			loadDVRPHddModules();
-			setDVRPPartyList(0);
+		/* DVR partitions have fixed device mappings. Resolving a file path
+		 * does not require enumerating the recorder disk. */
+		if (!isPathDeviceStackLoaded(uLE_path) &&
+		    ((iopResetBlocked != NULL && iopResetBlocked()) || !loadDVRPHddModules())) {
+			genLimObjName(gen_path, 0);
+			return -1;
 		}
 		//Mount the partition.
 		if ((part_ix = mountDVRPParty(party)) >= 0)
@@ -1355,25 +1356,44 @@ int readHDDDVRP(const char *path, FILEINFO *info, int max)
 	if (!console_is_PSX)
 		return 0;
 
-	if (!dvrpListRead) {
-		loadDVRPHddModules();
-		setDVRPPartyList(0);
+	/* Driver initialization belongs to the UI thread. A background
+	 * reader with no prepared stack must fail without changing the IOP. */
+	if (!isPathDeviceStackLoaded(path) &&
+	    ((iopResetBlocked != NULL && iopResetBlocked()) || !loadDVRPHddModules())) {
+		dirOpenResult(-ENODEV);
+		return 0;
 	}
 
 	if (!strcmp(path, "dvr_hdd0:/")) {
-		for (i = 0; i < ndvrpparties; i++) {
+		if (!dvrpListRead) {
+			ret = setDVRPPartyList(0);
+			if (ret < 0) {
+				dirOpenResult(ret);
+				return 0;
+			}
+		}
+		dirOpenResult(0);
+		for (i = 0; i < ndvrpparties && i < max; i++) {
 			strcpy(info[i].name, dvrParties[i]);
 			clearMcTable(&info[i].stats);
 			info[i].stats.AttrFile = MC_ATTR_norm_folder;
 		}
-		dirOpenResult(ndvrpparties > 0 ? 0 : -ENODEV);
-		return ndvrpparties;
+		if (i < ndvrpparties)
+			dirReadFailed(-E2BIG);
+		return i;
 	}
 
-	getHddDVRPParty(path, NULL, party, dir);
-	ret = mountDVRPParty(party);
-	if (ret < 0)
+	if (max <= 0)
 		return 0;
+	if (getHddDVRPParty(path, NULL, party, dir) < 0) {
+		dirOpenResult(-EINVAL);
+		return 0;
+	}
+	ret = mountDVRPParty(party);
+	if (ret < 0) {
+		dirOpenResult(-ENODEV);
+		return 0;
+	}
 	dir[7] = ret + '0';
 
 	fd = fileXioDopen(dir);
