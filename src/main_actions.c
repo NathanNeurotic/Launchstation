@@ -187,7 +187,12 @@ static int cardUpdateIgnoresBrowser(const char *update_path)
 			if ((fd = genOpen(path, FIO_O_RDONLY)) >= 0) {
 				/* FMCB reads mass:/FREEMCB.CNF before the card's copy (its
 				   loadConfig), so a USB drive's copy decides when there is one. */
+#ifdef EXFAT
+				/* mass0: is the first mounted volume here, maybe the internal drive */
+				int usb = genOpen("usb0:/FREEMCB.CNF", FIO_O_RDONLY);
+#else
 				int usb = genOpen("mass0:/FREEMCB.CNF", FIO_O_RDONLY);
+#endif
 
 				match = fmcbDropsBrowser(usb >= 0 ? usb : fd);
 				if (usb >= 0)
@@ -520,6 +525,22 @@ Recurse_for_ESR:  //Recurse here for PS2Disc command with ESR disc
 	} else if (!strncmp(path, "mass", 4)) {
 		char *pathSep;
 
+#ifdef EXFAT
+		/* The unnumbered mass: alias is the USB stick: the FileBrowser and
+		 * the Library list it as usb0: (mapMassPathToFatFsPath). Opened raw it
+		 * is the first FAT/exFAT volume mounted, which is the internal drive
+		 * when one is installed, so the check and the loader would use that
+		 * drive's copy (issue 439). Resolve it the same way before both.
+		 * Numbered massN: keeps the shared mount order. */
+		if (path[4] == ':') {
+			if (genFixPath(path, fullpath) < 0)
+				goto ELFnotFound;
+			if ((t = checkELFheader(fullpath)) <= 0)
+				goto ELFnotFound;
+			party[0] = 0;
+			goto ELFchecked;
+		}
+#endif
 		if ((t = checkELFheader(path)) <= 0)
 			goto ELFnotFound;
 		party[0] = 0;
