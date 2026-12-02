@@ -268,11 +268,13 @@ static void Execute(char *pathin)
 //------------------------------
 //endfunc Execute
 //---------------------------------------------------------------------------
-// Ember's Exit Game (and any no-reset launcher) hands off an un-reset IOP via
-// ExecPS2(). libcglue's default _libcglue_init() runs before main() and calls
-// _libcglue_timezone_update() and _libcglue_rtc_update() (SIF/CDVD RPCs), which
-// hang on an inherited IOP before Reset() can reboot it. Defer both to
-// performEarlyBootInitialization() after Reset().
+// libcglue's default _libcglue_init() runs before main() and calls
+// _libcglue_timezone_update() and _libcglue_rtc_update(); the second reads the
+// clock over a SIF/CDVD RPC and waits for the IOP to answer. After Ember's Exit
+// Game (which resets the IOP to ROM defaults and then calls ExecPS2()) that
+// wait can hang before Reset() runs: a black screen. Ember's own launcher.elf
+// stubs the same two hooks. Defer both to performEarlyBootInitialization()
+// after Reset().
 void _libcglue_timezone_update(void) {}
 void _libcglue_rtc_update(void) {}
 
