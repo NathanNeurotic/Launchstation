@@ -13,7 +13,7 @@ non-bootable sample files. [Theme tour MP4](../../docs-site/static/assets/ui/the
 
 ## Read by task
 
-1. [Current interface and features](Current-Features.md) — four-tab dashboard, Home/Applications, Files, Tools, Settings, device discovery, core handoffs, backups and languages.
+1. [Current interface and features](Current-Features.md) — five-tab dashboard (Home, Games, Files, Tools, Settings), Home/Applications, game discovery, device support, core handoffs, backups and languages.
 2. [MMCE recovery and safety](MMCE-Recovery.md) — verified local/Drive snapshot selection, new-file recovery and unsupported direct restore.
 3. [Releases, updates and rollback](Releases-and-Recovery.md) — standard and DS34 app packages, the optional full kit, how `latest` is published, the in-app updater and rollback.
 4. [Themes and wallpaper example](Theme-and-Wallpaper-Guide.md) — 4:3 dimensions, PNG sample, safe-area tips and import instructions.
