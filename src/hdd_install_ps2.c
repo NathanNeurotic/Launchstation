@@ -373,16 +373,6 @@ static int archiveMetadata(HddInstall *in, const char *item, CloudHttpResponse *
     }
     return 0;
 }
-static int resolveLinuxArchive(HddInstall *in)
-{
-    CloudHttpResponse response;
-    int ret = archiveMetadata(in, PS2LINUX_ARCHIVE_ITEM, &response);
-    if (ret < 0) return ret;
-    ret = hddInstallLinuxMetadata(response.body, in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX]) ? 0 : -EINVAL;
-    cloudHttpResponseFree(&response);
-    if (!ret) strcpy(in->linux_archive_item, PS2LINUX_ARCHIVE_ITEM);
-    return ret;
-}
 int hddInstallLanguageChoices(HddInstall *in, HddInstallLanguage *languages, unsigned capacity)
 {
     CloudHttpResponse response = {0}, script = {0}, english = {0};
@@ -511,6 +501,16 @@ static void installerHttpsStatus(const char *status, void *context)
     char text[128];
     snprintf(text, sizeof(text), "%.48s: %.72s", *phase, status);
     hddInstallProgress(text, 0, 0);
+}
+static int resolveLinuxArchive(HddInstall *in)
+{
+    CloudHttpResponse response;
+    int ret = archiveMetadata(in, PS2LINUX_ARCHIVE_ITEM, &response);
+    if (ret < 0) return ret;
+    ret = hddInstallLinuxMetadata(response.body, in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX]) ? 0 : -EINVAL;
+    cloudHttpResponseFree(&response);
+    if (!ret) strcpy(in->linux_archive_item, PS2LINUX_ARCHIVE_ITEM);
+    return ret;
 }
 static int resolveInstaller(HddInstall *in, const char **phase)
 {
