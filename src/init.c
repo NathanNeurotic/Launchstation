@@ -1542,7 +1542,7 @@ static int loadExternalModule(char *modPath, void *defBase, int defSize)
 	if (!ext_OK) {
 		DPRINTF("\tNot found!\n");
 		if (defBase && defSize) {
-			def_OK = SifExecModuleBuffer(defBase, defSize, 0, NULL, &dummy);
+			def_OK = (SifExecModuleBuffer(defBase, defSize, 0, NULL, &dummy) >= 0);
 			DPRINTF("\tLoaded default embedded version: ID=%d, ret=%d\n", def_OK, dummy);
 		}
 	}

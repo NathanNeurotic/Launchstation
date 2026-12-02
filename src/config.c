@@ -1092,9 +1092,9 @@ int loadConfig(char *mainMsg, char *CNF)
 		else if (!strcmp(name, "NEUTRINO_ELF"))
 			strcpy(setting->neutrino_file, value);
 		else if (!strcmp(name, "RIPTOPL_ELF"))
-			strcpy(setting->riptopl_file, value);
+			snprintf(setting->riptopl_file, sizeof(setting->riptopl_file), "%s", value);
 		else if (!strcmp(name, "RIPTOPL_DISC_ELF"))
-			strcpy(setting->riptopl_disc_file, value);
+			snprintf(setting->riptopl_disc_file, sizeof(setting->riptopl_disc_file), "%s", value);
 		else if (!strcmp(name, "Disable_EMBER"))
 			setting->disable_ember = (atoi(value) != 0);
 		else if (!strcmp(name, "Disable_POPSTARTER"))
