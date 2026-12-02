@@ -30,6 +30,7 @@ code = r'''
 #include <string.h>
 #include "hdd_format.h"
 #include "hdd_install.h"
+#include "hdd_app.h"
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef struct { u32 lba, size; unsigned char data[]; } hddAtaTransfer_t;
@@ -88,6 +89,7 @@ static int isFtpServerRunning(void) { return ftp_running; }
 static int fileXioMount(const char *pfs, const char *dev, int mode) {
     int i = pfs[3] - '0';
     assert((mode == FIO_MT_RDWR || mode == FIO_MT_RDONLY) && i >= 0 && i < MOUNT_LIMIT);
+    if (!strcmp(dev, "hdd0:__system")) assert(mode == FIO_MT_RDONLY);
     mounts++;
     if (mount_error) return mount_error;
     if (driver_mounts[i][0]) return -EBUSY;
@@ -111,7 +113,7 @@ typedef Stat iox_stat_t;
 static int fileXioGetStat(const char *path, iox_stat_t *stat) {
     int slot = path[3] - '0';
     assert(slot >= 0 && slot < MOUNT_LIMIT && !strcmp(driver_mounts[slot], "hdd0:__system"));
-    assert(!strcmp(path + 4, ":/osdmenu/hosdmenu.elf"));
+    assert(!strcmp(path + 4, ":" HDD_HOSDMENU_PATH) || !strcmp(path + 4, ":" HDD_RIPTOPL_PATH));
     stat->mode = hosd_directory ? 0x1000 : 0x2000;
     return hosd_stat_result;
 }
@@ -169,7 +171,7 @@ static int dashWorkerSubmit(const char *label, int flags, void (*run)(void *), v
 }
 '''
 for signature in ("static int pfsRetainedLimit(", "static int pfsMakeRoom(", "static int pfsMountForInfo(",
-                  "static int hddReadFormatSector(", "static void scanRun(", "static void pfsRun(", "static int pfsProbeMount(", "static int pfsProbeClose(", "static void systemAppRun(",
+                  "static int hddReadFormatSector(", "static void scanRun(", "static void pfsRun(", "static int pfsProbeMount(", "static int pfsProbeClose(", "int dashHddSystemFile(",
                   "static HddJob *jobNew(", "static void hddJobFree(",
                   "static int findPart("):
     code += function(signature)
@@ -258,15 +260,15 @@ static void preMount(int i, int part) {
     dashStrCopy(driver_mounts[i], mountedParty[i], sizeof(driver_mounts[i])); latestMount = i;
 }
 int main(void) {
-    HddJob hosd = {0};
-    reset(); systemAppRun(&hosd); assert(hosd.ret == 1 && !mountedCount() && mounts == 1 && unmounts == 1);
-    hosd_stat_result = -ENOENT; systemAppRun(&hosd); assert(!hosd.ret && !mountedCount());
-    hosd_stat_result = -EIO; systemAppRun(&hosd); assert(hosd.ret == -EIO && !mountedCount());
-    hosd_stat_result = 0; hosd_directory = 1; systemAppRun(&hosd); assert(!hosd.ret);
-    reset(); mount_error = -EINVAL; systemAppRun(&hosd); assert(hosd.ret == -EINVAL && !mountedCount());
+    reset(); assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == 1 && !mountedCount() && mounts == 1 && unmounts == 1);
+    assert(dashHddSystemFile(HDD_RIPTOPL_PATH) == 1 && !mountedCount());
+    hosd_stat_result = -ENOENT; assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == 0 && !mountedCount());
+    hosd_stat_result = -EIO; assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == -EIO && !mountedCount());
+    hosd_stat_result = 0; hosd_directory = 1; assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == 0);
+    reset(); mount_error = -EINVAL; assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == -EINVAL && !mountedCount());
     reset(); for (int i = 0; i < MOUNT_LIMIT; i++) preMount(i, i);
-    Party_vmcIndex[0] = 0; systemAppRun(&hosd);
-    assert(hosd.ret == -EBUSY && mountedCount() == MOUNT_LIMIT && !unmounts);
+    Party_vmcIndex[0] = 0;
+    assert(dashHddSystemFile(HDD_HOSDMENU_PATH) == -EBUSY && mountedCount() == MOUNT_LIMIT && !unmounts);
     assert(slotFor("hdd0:+TEST0") == 0 && slotFor("hdd0:+TEST3") == 3);
     puts("PASS: HOSDMenu probes release borrowed slots and preserve unrelated and VMC mounts");
     reset();

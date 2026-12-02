@@ -401,17 +401,22 @@ static int pfsProbeClose(int temporary, int result)
     return result;
 }
 
-static void systemAppRun(HddJob *j)
+int dashHddSystemFile(const char *relative_path)
 {
     iox_stat_t stat;
     char device[16], path[64];
     int temporary;
     int ret = pfsProbeMount("hdd0:__system", device, &temporary);
 
-    if (ret < 0) { j->ret = ret; return; }
-    snprintf(path, sizeof(path), "%s/osdmenu/hosdmenu.elf", device);
-    ret = fileXioGetStat(path, &stat);
-    j->ret = pfsProbeClose(temporary, ret >= 0 ? !!FIO_S_ISREG(stat.mode) : ret == -ENOENT ? 0 : ret);
+    if (ret < 0) return ret;
+    if ((unsigned)snprintf(path, sizeof(path), "%s%s", device, relative_path) >= sizeof(path))
+        ret = -ENAMETOOLONG;
+    else {
+        ret = fileXioGetStat(path, &stat);
+        if (ret >= 0) ret = !!FIO_S_ISREG(stat.mode);
+        else if (ret == -ENOENT) ret = 0;
+    }
+    return pfsProbeClose(temporary, ret);
 }
 
 /* Raw disk writes need every VMC and PFS mount closed first. */
@@ -563,7 +568,7 @@ static void hddJobRun(void *arg)
 			j->nsources = j->sources ? HddHeaderListSourcePartitions(j->b, j->sources, MAX_PARTITIONS, &j->invalid) : -ENOMEM;
 			break;
 		case HOP_SYSTEM_APP:
-			systemAppRun(j);
+			j->ret = dashHddSystemFile(j->b);
 			break;
 		case HOP_READ_BOOT_FLAG:
 			j->ret = hddReadBootFlag();
@@ -1473,7 +1478,10 @@ static void actStatus(void)
 {
 	char body[320], detail[48];
 
-	if ((hm.filesystem & HDD_FS_APA) && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32)))
+	if (hm.filesystem & HDD_FS_APA_JAIL_E)
+		snprintf(body, sizeof(body), "%s. The APA journal overlaps the primary GPT entry array. HDD Manager can identify the PC volume from a matching backup GPT.",
+		         hddFilesystemName(hm.filesystem));
+	else if ((hm.filesystem & HDD_FS_APA) && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32)))
 		snprintf(body, sizeof(body), "This drive contains APA partitions and %s volumes, a hybrid layout used by APA Jail. HDD Manager lists APA partitions. Browse FAT/exFAT files in File Browser.",
 		         hddFilesystemName(hm.filesystem & ~HDD_FS_APA));
 	else if (hm.filesystem == HDD_FS_APA && hm.filesystem_error < 0)
@@ -1831,11 +1839,12 @@ static void actDiskIdRepair(void)
 }
 
 /* Check on opening Options so removing/replacing the ELF takes effect. */
-static int systemAppStatus(void)
+static int systemAppStatus(const char *relative_path)
 {
     if (!dashWorkerAwaitAll("Checking HDD software")) return -EBUSY;
     HddJob *j = jobNew(HOP_SYSTEM_APP);
     if (!j) return -ENOMEM;
+    dashStrCopy(j->b, relative_path, sizeof(j->b));
     if (!runJob(j, "Checking HDD software", 0)) return -EAGAIN;
     int ret = j->ret;
     hddJobFree(j);
@@ -1898,15 +1907,16 @@ static void partitionMenu(void)
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
 		has_cnf = (HddPartitionHeaderSystemCnfExists(p->name) > 0);
 	int can_hide = p && p->type == HP_PFS && !reserved;
+	int type_e = hm.filesystem & HDD_FS_APA_JAIL_E;
 	int can_install = 0;
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
-	can_install = !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
+	can_install = !type_e && !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
 #endif
 	int dp_repair = 0;
 #if !defined(NO_IOP_RESET) && defined(EXFAT)
-	dp_repair = !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
+	dp_repair = !type_e && !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
 #endif
-	int hosdmenu = (can_hide || can_install || dp_repair) ? systemAppStatus() : 0;
+	int hosdmenu = (can_hide || can_install || dp_repair) ? systemAppStatus(HDD_HOSDMENU_PATH) : 0;
 	const char *retry_detail = "Check failed. Reopen Options.";
 	const char *hosd_detail = hosdmenu < 0 ? retry_detail : NULL;
 #define ADD(ic, lab, det, dis, id) \
@@ -1948,7 +1958,7 @@ static void partitionMenu(void)
 		ADD(DI_TOOLS, "Repair for PSBBN DP PC tools...", NULL, 0, A_DP_REPAIR);
 	if (dp_repair)
 		ADD(DI_TOOLS, "Repair A2 disk ID...", NULL, 0, A_DISK_ID_REPAIR);
-	int resume = resumeStatus();
+	int resume = type_e ? 0 : resumeStatus();
 	if (resume)
 		ADD(DI_REFRESH, "Resume installation...", resume < 0 ? retry_detail : NULL,
 		    resume < 0, A_RESUME);
@@ -1961,10 +1971,19 @@ static void partitionMenu(void)
 			dashHddInstallApp(NULL);
 			afterChange();
 			break;
-		case A_INSTALL_GAME:
+		case A_INSTALL_GAME: {
+			int launcher = systemAppStatus(HDD_RIPTOPL_PATH);
+			if (launcher <= 0) {
+				dashModalMessage(DI_WARNING, "Game entries unavailable",
+				                 launcher < 0 ? "Could not check for RiptOPL. Reopen Options and try again." :
+				                 "Install the RiptOPL game launcher before adding HDD menu entries.",
+				                 launcher == 0 ? "hdd0:__system" HDD_RIPTOPL_PATH : NULL);
+				break;
+			}
 			dashHddInstallGame();
 			afterChange();
 			break;
+		}
 		case A_CREATE:
 			actCreate();
 			break;

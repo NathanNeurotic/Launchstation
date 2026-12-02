@@ -130,15 +130,22 @@ ui += r'''
 #define HDD_FS_EXFAT 1
 #define HDD_FS_FAT32 2
 #define HDD_FS_APA 4
+#define HDD_FS_APA_JAIL_E 8
+#define HDD_HOSDMENU_PATH "/osdmenu/hosdmenu.elf"
+#define HDD_RIPTOPL_PATH "/launcher/RIPTOPL-RA-UNPAKT.ELF"
 enum {DI_PLUS, DI_ARCHIVE_EXTRACT, DI_CLOSE, DI_EDIT, DI_HIDE, DI_SHOW, DI_BOOT_FLAG, DI_BOOT_FLAG_ENABLED, DI_DISC, DI_TEXT, DI_SETTINGS, DI_INFO, DI_REFRESH, DI_TOOLS};
 typedef struct {int icon;const char *label,*detail;int disabled;} DashMenuItem;
 static struct { HddPart *parts; int n,formatted,filesystem,seen,status,present,resume_checked; } hm;
-static int console_is_PSX, hosd_result, resume_result;
-static int systemAppStatus(void){return hosd_result;}
+static int console_is_PSX, hosd_result, resume_result, launcher_result, select_game, game_calls;
+static int systemAppStatus(const char *path){
+    if (!strcmp(path, HDD_HOSDMENU_PATH)) return hosd_result;
+    assert(!strcmp(path, HDD_RIPTOPL_PATH));
+    return launcher_result;
+}
 static int resumeStatus(void){return resume_result;}
 static int dashWorkerAwaitAll(const char *title){assert(title);return 1;}
 static int HddPartitionHeaderSystemCnfExists(const char *name){assert(name);return 0;}
-static const char *hddFilesystemName(int fs){assert(fs==HDD_FS_EXFAT);return "exFAT";}
+static const char *hddFilesystemName(int fs){assert(fs&HDD_FS_EXFAT);return "exFAT";}
 static const char *hddStatusShortText(int status){(void)status;return "";}
 static const char *localizeDashboardText(const char *text){return text;}
 static void actCreate(void){assert(0);}
@@ -155,7 +162,7 @@ static void actEnableBootFlag(void){assert(0);}
 static void actDpRepair(void){assert(0);}
 static void actDiskIdRepair(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}
-static void dashHddInstallGame(void){assert(0);}
+static void dashHddInstallGame(void){game_calls++;}
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int n,int initial){
     assert(title&&subtitle&&!initial);
     for(int i=0;i<n;i++){
@@ -163,6 +170,7 @@ static int dashModalMenu(const char *title,const char *subtitle,const DashMenuIt
         if(!strcmp(items[i].label,"Install apps from PSU...")){bit=1;result=hosd_result;}
         if(!strcmp(items[i].label,"Hide in HOSDMenu HDD Browser")){bit=2;result=hosd_result;}
         if(!strcmp(items[i].label,"Resume installation...")){bit=4;result=resume_result;}
+        if(select_game&&!strcmp(items[i].label,"Add PS2 games to the HDD menu..."))return i;
         if(!bit)continue;
         assert(result&&items[i].disabled==(result<0));
         if(result<0)assert(items[i].detail&&strstr(items[i].detail,"Reopen Options"));
@@ -196,6 +204,13 @@ int main(void){HddPart p={.name="PP.APP",.type=0};
     hosd_result=results[i];resume_result=results[j];hm.seen=0;partitionMenu();
     assert(hm.seen==((hosd_result?3:0)|(resume_result?4:0)));
  }
+ hosd_result=1;resume_result=0;select_game=1;
+ for(unsigned i=0;i<3;i++){
+    setup();game_calls=0;launcher_result=results[i];partitionMenu();
+    assert(game_calls==(launcher_result>0)&&errors==(launcher_result<=0));
+ }
+ setup();game_calls=0;resume_result=1;hm.seen=0;hm.filesystem|=HDD_FS_APA_JAIL_E;
+ partitionMenu();assert(!game_calls&&!errors&&hm.seen==2);
  puts("PASS: exact rename IDs, full keyboard length, HOSDMenu hide/show, long-name refusal, retained mounts, VMC protection and useful error results");
  puts("PASS: unavailable menu probes show disabled actions and a retry hint");
 }

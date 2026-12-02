@@ -467,13 +467,12 @@ static int driveReady(AppInstall *in, int *space)
     context(in, "Checking free APA space", "hdd0:");
     *space = hddCheckAllocation(8u * 2048);
     if (*space < 0 && *space != -ENOSPC) return *space;
-    context(in, "Checking HOSDMenu installation", "hdd0:__system/osdmenu/hosdmenu.elf");
-    ret = mountPartition(in, "__system");
-    if (ret >= 0) ret = exists("pfs3:/osdmenu/hosdmenu.elf");
-    ret = unmountPartition(in, ret == 1 ? 0 : ret < 0 ? ret : -ENOENT);
-    if (ret < 0) {
+    context(in, "Checking HOSDMenu installation", "hdd0:__system" HDD_HOSDMENU_PATH);
+    ret = dashHddSystemFile(HDD_HOSDMENU_PATH);
+    if (ret < 0) return ret;
+    if (!ret) {
         snprintf(in->network.error, sizeof(in->network.error), "Install HOSDMenu on this APA Jail HDD first.");
-        return ret;
+        return -ENOENT;
     }
     context(in, "Preparing app download folder", APP_TEMP);
     return mkdirChecked(APP_TEMP);
@@ -847,13 +846,13 @@ static void gamePrepare(void *arg)
     char id[NEUTRINO_GAME_ID_SIZE] = "", path[48]; iox_stat_t stat;
     int space, ret = driveReady(in, &space);
     if (ret < 0) { in->result = ret; return; }
-    context(in, "Checking the game launcher", "hdd0:__system/launcher/RIPTOPL-RA-UNPAKT.ELF");
-    ret = mountPartition(in, "__system");
-    if (ret >= 0) ret = exists("pfs3:/launcher/RIPTOPL-RA-UNPAKT.ELF");
-    ret = unmountPartition(in, ret == 1 ? 0 : ret < 0 ? ret : -ENOENT);
-    if (ret < 0) {
-        snprintf(in->network.error, sizeof(in->network.error), "Game entries start the game with RiptOPL, which is not installed in hdd0:__system/launcher.");
-        in->result = ret; return;
+    context(in, "Checking the game launcher", "hdd0:__system" HDD_RIPTOPL_PATH);
+    ret = dashHddSystemFile(HDD_RIPTOPL_PATH);
+    if (ret <= 0) {
+        if (!ret)
+            snprintf(in->network.error, sizeof(in->network.error), "Install the RiptOPL game launcher before adding HDD menu entries.");
+        in->result = ret < 0 ? ret : -ENOENT;
+        return;
     }
     context(in, "Reading the game ID", in->source);
     ret = prepareNeutrinoGameID(in->source, id, sizeof(id)) ? hddGameInspect(in->source, id, &in->game) : -EINVAL;

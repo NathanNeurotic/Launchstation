@@ -5,7 +5,7 @@
 
 #define SECTOR_SIZE 512u
 #define MAX_GPT_ENTRIES 128u
-#define MAX_PROBE_READS (2u + MAX_GPT_ENTRIES * 2u)
+#define MAX_PROBE_READS (1u + 2u * (1u + MAX_GPT_ENTRIES * 2u))
 #define MAX_EBR_LINKS 32u
 
 typedef struct {
@@ -152,49 +152,98 @@ static int probeExtended(FsProbe *p, uint64_t base, uint64_t length)
     return -E2BIG;
 }
 
-static int probeGpt(FsProbe *p)
+typedef struct {
+    uint64_t table, first, last, alternate;
+    uint32_t count, entry_size, entries_crc;
+    unsigned char disk_id[16];
+} GptTable;
+
+static int readGptHeader(FsProbe *p, uint32_t lba, GptTable *gpt)
 {
     unsigned char header[SECTOR_SIZE] __attribute__((aligned(64)));
-    unsigned char entries[SECTOR_SIZE] __attribute__((aligned(64)));
-    uint64_t table, first, last;
-    uint32_t size, count, entry_size, expected_crc, header_crc, crc = ~0u;
-    unsigned offset, used, i;
-    uint64_t bytes, done;
-    int ret = readSector(p, 1, header);
+    uint64_t table_sectors;
+    uint32_t size, header_crc;
+    int ret = readSector(p, lba, header);
     if (ret < 0) return ret;
-    if (memcmp(header, "EFI PART", 8) || le32(header + 8) != 0x10000 || le64(header + 24) != 1)
+    if (memcmp(header, "EFI PART", 8) || le32(header + 8) != 0x10000 || le64(header + 24) != lba)
         return -EINVAL;
     size = le32(header + 12);
     header_crc = le32(header + 16);
     memset(header + 16, 0, 4);
     if (size < 92 || size > SECTOR_SIZE || (crc32(~0u, header, size) ^ ~0u) != header_crc)
         return -EINVAL;
-    first = le64(header + 40); last = le64(header + 48);
-    table = le64(header + 72); count = le32(header + 80); entry_size = le32(header + 84);
-    expected_crc = le32(header + 88);
-    if (!count || count > MAX_GPT_ENTRIES || entry_size < 128 || entry_size > SECTOR_SIZE ||
-        (entry_size & (entry_size - 1)) || table < 2 || first > last || last >= p->sectors)
+    gpt->alternate = le64(header + 32);
+    gpt->first = le64(header + 40); gpt->last = le64(header + 48);
+    memcpy(gpt->disk_id, header + 56, sizeof(gpt->disk_id));
+    gpt->table = le64(header + 72); gpt->count = le32(header + 80); gpt->entry_size = le32(header + 84);
+    gpt->entries_crc = le32(header + 88);
+    if (!gpt->count || gpt->count > MAX_GPT_ENTRIES || gpt->entry_size < 128 || gpt->entry_size > SECTOR_SIZE ||
+        (gpt->entry_size & (gpt->entry_size - 1)) || gpt->first < 2 || gpt->first > gpt->last || gpt->last >= p->sectors)
         return -EINVAL;
-    bytes = (uint64_t)count * entry_size;
-    if (table + (bytes + SECTOR_SIZE - 1) / SECTOR_SIZE > first)
+    table_sectors = ((uint64_t)gpt->count * gpt->entry_size + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    if (lba == 1) {
+        if (gpt->table < 2 || gpt->table >= gpt->first || table_sectors > gpt->first - gpt->table)
+            return -EINVAL;
+    } else if (gpt->alternate != 1 || gpt->table <= gpt->last ||
+               gpt->table >= lba || table_sectors > lba - gpt->table) {
         return -EINVAL;
+    }
+    return 0;
+}
+
+static int probeGptEntries(FsProbe *p, const GptTable *gpt)
+{
+    unsigned char entries[SECTOR_SIZE] __attribute__((aligned(64)));
+    struct { uint32_t start, length; } volumes[MAX_GPT_ENTRIES];
+    uint64_t bytes = (uint64_t)gpt->count * gpt->entry_size, done;
+    uint32_t crc = ~0u;
+    unsigned offset, used, i, count = 0;
+    int ret;
+
+    /* Return 1 for bad table metadata, preserving read callback errors.
+     * Do not follow volume offsets in a table until its checksum verifies. */
     for (done = 0; done < bytes; done += used) {
-        ret = readSector(p, table + done / SECTOR_SIZE, entries);
+        ret = readSector(p, gpt->table + done / SECTOR_SIZE, entries);
         if (ret < 0) return ret;
         used = bytes - done < SECTOR_SIZE ? (unsigned)(bytes - done) : SECTOR_SIZE;
         crc = crc32(crc, entries, used);
-        for (offset = 0; offset < used; offset += entry_size) {
+        for (offset = 0; offset < used; offset += gpt->entry_size) {
             const unsigned char *e = entries + offset;
             uint64_t start = le64(e + 32), end = le64(e + 40);
             unsigned nonzero = 0;
             for (i = 0; i < 16; i++) nonzero |= e[i];
             if (!nonzero) continue;
-            if (start < first || end > last || start > end) return -EINVAL;
-            ret = probeVolume(p, start, end - start + 1);
-            if (ret < 0) return ret;
+            if (start < gpt->first || end > gpt->last || start > end) return 1;
+            volumes[count].start = (uint32_t)start;
+            volumes[count++].length = (uint32_t)(end - start + 1);
         }
     }
-    return (crc ^ ~0u) == expected_crc ? 0 : -EINVAL;
+    if ((crc ^ ~0u) != gpt->entries_crc) return 1;
+    for (i = 0; i < count; i++) {
+        ret = probeVolume(p, volumes[i].start, volumes[i].length);
+        if (ret < 0) return ret;
+    }
+    return 0;
+}
+
+static int probeGpt(FsProbe *p, int type_e)
+{
+    GptTable primary, backup;
+    int ret = readGptHeader(p, 1, &primary);
+    if (ret < 0) return ret;
+    ret = probeGptEntries(p, &primary);
+    /* The APA journal overwrites parts of the primary entry array on Type E.
+     * Its header still identifies the matching table and contains its CRC. */
+    if (ret != 1) return ret;
+    if (!type_e || primary.alternate != p->sectors - 1) return -EINVAL;
+    ret = readGptHeader(p, p->sectors - 1, &backup);
+    if (ret < 0) return ret;
+    if (backup.first != primary.first || backup.last != primary.last || backup.count != primary.count ||
+        backup.entry_size != primary.entry_size || backup.entries_crc != primary.entries_crc ||
+        memcmp(backup.disk_id, primary.disk_id, sizeof(backup.disk_id)))
+        return -EINVAL;
+    ret = probeGptEntries(p, &backup);
+    return ret == 1 ? -EINVAL : ret;
 }
 
 int hddProbeFilesystem(HddFsReadSector read_sector, void *context,
@@ -214,8 +263,9 @@ int hddProbeFilesystem(HddFsReadSector read_sector, void *context,
     if (mbr[510] != 0x55 || mbr[511] != 0xaa) return 0;
     for (i = 0; i < 4; i++) {
         if (mbr[446 + i * 16 + 4] == 0xee) {
-            ret = probeGpt(&p);
-            if (ret == 0) *format = p.format;
+            int type_e = !memcmp(mbr + 4, "APA\0", 4) && !memcmp(mbr + 224, "APAJ-E\0\0", 8);
+            ret = probeGpt(&p, type_e);
+            if (ret == 0) *format = p.format | (type_e ? HDD_FS_APA_JAIL_E : 0);
             return ret;
         }
     }
@@ -234,6 +284,14 @@ int hddProbeFilesystem(HddFsReadSector read_sector, void *context,
 
 const char *hddFilesystemName(unsigned format)
 {
+    if (format & HDD_FS_APA_JAIL_E) {
+        switch (format & (HDD_FS_EXFAT | HDD_FS_FAT32)) {
+            case HDD_FS_EXFAT: return "APA Jail type E (APA + exFAT)";
+            case HDD_FS_FAT32: return "APA Jail type E (APA + FAT32)";
+            case HDD_FS_EXFAT | HDD_FS_FAT32: return "APA Jail type E (APA + exFAT / FAT32)";
+        }
+        return "APA Jail type E";
+    }
     switch (format) {
         case HDD_FS_APA: return "APA";
         case HDD_FS_APA | HDD_FS_EXFAT: return "APA Jail (APA + exFAT)";

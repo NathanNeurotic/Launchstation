@@ -47,14 +47,21 @@ Formatter of PS2 HDD Helper. Launchstation recreates it on the console:
 - It needs a drive larger than 32 GiB, because the layout assumes the full
   2 GiB of system partitions. Formatting on the console is limited to 2 TiB.
 
-Type D is **format only**. The software installers, the PSBBN game installer
-and PSBBN Definitive Project's PC tools need the A2 layout above: those PC
-tools mount the third MBR partition, which a type D drive does not have.
+Fresh Type D setup is **format only**. Launchstation installs PSBBN DP on the
+A2 layout, where PSBBN Definitive Project's PC tools mount the third MBR
+partition. HOSDMenu setup on an existing Type D drive is still pending.
 
 HDD Manager also recognises drives made by PS2 HDD Helper as type D or type E
 (protective MBR and GPT, for drives over 2 TiB on a PC) and keeps new APA
 partitions in front of the PC volume. Launchstation does not format type E.
 Any other partition map on an APA drive disables new APA allocations.
+
+On a type E drive within the ATA driver's address range, HDD Manager can
+identify the PC filesystem from the backup GPT after the APA journal modifies
+the primary entry array. Both GPT headers must validate and identify the same
+disk, geometry and table checksum. This probe only reads sectors. The APA
+driver still uses its normal journal, and the backup GPT check does not certify
+file mounting or make type E eligible for the HDD Manager software installers.
 
 Not tested on a PS2. Verified on disk images only.
 
@@ -151,8 +158,8 @@ Manager picks one or more `.iso` files from `ata0:/DVD/` or `ata0:/CD/` and
 gives each an 8 MiB `PP.<game ID>.01.<TITLE>` launcher partition in the layout
 PSBBN DP's PC Game Installer writes, so the game shows in the HDD menu and
 starts through the RiptOPL launcher that the PSBBN DP install put in
-`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). The action stops when
-that launcher is not on the drive. The game file itself is not moved or
+`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). HDD Manager checks for
+the launcher before opening the ISO picker. The game file itself is not moved or
 changed.
 
 The game ID is read from the disc image. The title is taken from the file

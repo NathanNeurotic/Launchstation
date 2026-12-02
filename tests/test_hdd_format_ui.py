@@ -264,7 +264,7 @@ int hddInstallFinish(const HddFormatPlan *plan, const char *mbr, const char *has
 vmc_code += job_types + r'''
 int hddInstallResumeAvailable(HddInstall *in,const char *device,int jail){(void)in;(void)device;(void)jail;return 0;}
 static int unmountForRename(const char *p){(void)p;return 0;}
-static void systemAppRun(HddJob*j){j->ret=-ENOENT;}
+static int dashHddSystemFile(const char *path){(void)path;return -ENOENT;}
 static int pfsProbeMount(const char*p,char d[16],int*slot){(void)p;(void)d;(void)slot;return -ENOENT;}
 static int pfsProbeClose(int slot,int result){(void)slot;return result;}
 static void dpRepairRun(HddJob*j){j->ret=-ENOENT;}
