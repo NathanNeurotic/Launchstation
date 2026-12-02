@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-02T18:31:57+00:00",
+  "updated_at": "2026-12-02T20:49:13+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4521,
+  "total_downloads": 4535,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -12560,38 +12560,83 @@
       "name": "BOOT2.ELF",
       "release": "latest"
     },
-    "823533312": {
+    "823532334": {
       "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1304"
+    },
+    "823532335": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1304.zip",
+      "release": "build-1304"
+    },
+    "823532337": {
+      "downloads": 1,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1304"
+    },
+    "823532338": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1304"
+    },
+    "823532339": {
+      "downloads": 1,
+      "name": "APP_LAUNCHSTATION-1304.zip",
+      "release": "build-1304"
+    },
+    "823532387": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1304"
+    },
+    "823532388": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1304"
+    },
+    "823532389": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1304"
+    },
+    "823532390": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1304.zip",
+      "release": "build-1304"
+    },
+    "823533312": {
+      "downloads": 6,
       "name": "APP_LAUNCHSTATION-1304.zip",
       "release": "latest"
     },
     "823533318": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-DS-1304.zip",
       "release": "latest"
     },
     "823533333": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION.psu",
       "release": "latest"
     },
     "823533335": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "LAUNCHSTATION.ELF",
       "release": "latest"
     },
     "823533336": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-DS.psu",
       "release": "latest"
     },
     "823533371": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "LAUNCHSTATION-1304.zip",
       "release": "latest"
     },
     "823533388": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "LAUNCHSTATION-DS.ELF",
       "release": "latest"
     },
@@ -12604,6 +12649,51 @@
       "downloads": 0,
       "name": "BOOT2.ELF",
       "release": "latest"
+    },
+    "824040065": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1305"
+    },
+    "824040068": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1305"
+    },
+    "824040070": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1305"
+    },
+    "824040071": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1305.zip",
+      "release": "build-1305"
+    },
+    "824040072": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1305.zip",
+      "release": "build-1305"
+    },
+    "824040157": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1305"
+    },
+    "824040159": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1305"
+    },
+    "824040168": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1305"
+    },
+    "824040175": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1305.zip",
+      "release": "build-1305"
     }
   }
 }
