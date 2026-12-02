@@ -133,5 +133,29 @@ out4 = tmp / "run4"
 out4.mkdir()
 subprocess.run([str(exe4), str(out4)], check=True)
 assert "beside the program" in (out4 / "LAUNCHSTATION.LOG").read_text()
+# launched from the PSX DVR HDD: no write there, since opening that drive logs its own steps
+(tmp / "dvr.c").write_text(r'''
+#include "launchelf.h"
+#include "debug_log.h"
+static SETTING s;
+SETTING *setting = &s;
+char LaunchElfDir[MAX_PATH], LaunchElfBootDir[MAX_PATH] = "dvr_hdd0:/__common/";
+static int opens;
+u64 Timer(void) { return 0; }
+int genOpen(const char *p, int m) { (void)p; (void)m; opens++; return -1; }
+long long genLseek(int fd, long long o, int w) { (void)fd; (void)o; (void)w; return -1; }
+int genWrite(int fd, void *b, int n) { (void)fd; (void)b; (void)n; return -1; }
+int genClose(int fd) { (void)fd; return -1; }
+int main(void)
+{
+	s.debug_log = 1;
+	debugLog("DVR HDD: open returned %d", 0);
+	return opens;
+}
+''')
+exe5 = tmp / "t5"
+subprocess.run(["gcc", "-std=gnu99", "-O1", "-Wall", "-Wextra", "-Werror", "-DDVRP", f"-I{shim}", f"-I{root/'include'}",
+                str(tmp / "dvr.c"), str(root / "src/debug_log.c"), "-o", str(exe5)], check=True)
+assert subprocess.run([str(exe5)]).returncode == 0, "the log opened a file on the DVR HDD"
 print("Debug log: off writes nothing, a new file on each switch-on, lines appended with their time, "
-      "long lines cut, stops at 256 KB, an unwritable folder stays quiet: OK")
+      "long lines cut, stops at 256 KB, an unwritable folder stays quiet, nothing written to the DVR HDD: OK")
