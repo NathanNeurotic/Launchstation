@@ -99,7 +99,12 @@ void padPollingThread(void *args)
 
 		if (ds34usb_get_status(0) & DS34USB_STATE_RUNNING) {
 			ret[3] = ds34usb_get_data(0, (u8 *)&buttons_t[3].btns);
-			ds34usb_set_rumble(0, padRumbleLevel(), padRumbleLevel());
+			{
+				u8 lvl = (u8)padRumbleLevel();
+				if (gipRumbleTestLevel > lvl)
+					lvl = gipRumbleTestLevel; /* Controller tester: vibration check, on a DS3/DS4 USB pad too */
+				ds34usb_set_rumble(0, lvl, lvl);
+			}
 			if (ret[3] != 0) {
 				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
 			}

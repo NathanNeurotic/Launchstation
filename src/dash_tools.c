@@ -61,7 +61,7 @@ static const Tool tools[] = {
     {TA_HEADER, -1, "STORAGE", NULL, NULL, 0, 0, NULL},
     {TA_MISC_MENU, DI_TOOLS, "MISC commands", "Choose a classic wLaunchELF built-in command from a popup menu.", NULL, 0, 0, NULL},
     {TA_USB_DIAG, DI_USB, "USB unit diagnostics", "Inspect the cached USB drive mask without IO, or manually probe logical USB unit 0 or 1 one at a time.", "Each manual probe is a synchronous IOP request and could freeze a failing console. Logical units may not match physical USB ports.", 0, 0, NULL},
-    {TA_TESTER, DI_USB, "Controller tester", "Show every button and stick that Launchstation reads from each pad, with a log of presses and releases.", "Use it to check a pad before you play. Press L1 and R1 together for a 1.5 s vibration test on a GIP pad. Press Select and Start together to close.", 0, 0, NULL},
+    {TA_TESTER, DI_USB, "Controller tester", "Show every button and stick that Launchstation reads from each pad, with a log of presses and releases.", "Use it to check a pad before you play. Press L1 and R1 together for a 1.5 s vibration test on a USB pad (GIP, DS3 or DS4). Press Select and Start together to close.", 0, 0, NULL},
     {TA_MISC, DI_HDD_MANAGER, "HDD Manager", "Create, remove, rename and expand APA partitions, view HDL game information and format the internal HDD.", "Partition changes and formatting are permanent.", 0, MISC(Misc_HddManager), NULL},
     {TA_MISC, DI_MC, "Memory card exploit installer", "Install a memory card system-update exploit for this console, another model or region, or PSX/DESR.", "Writes system folders to the memory card. Follow the on-screen checks carefully.", 1, MISC(Misc_Exploit_Installer), NULL},
 #ifdef MMCE
