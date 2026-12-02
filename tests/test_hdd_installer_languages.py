@@ -8,6 +8,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 native = (root / 'src/hdd_install_ps2.c').read_text()
 ui = (root / 'src/dash_hdd_install.c').read_text()
+linux_archive = re.search(r'^#define PS2LINUX_ARCHIVE_ITEM .+$', native, re.M).group()
 
 
 def function(source, signature):
@@ -40,6 +41,7 @@ code = r'''
 #include "cloud_http.h"
 static const unsigned char *bundle;
 static unsigned requests,fail_request;
+static int missing_linux;
 void cloudHttpSetCaBundle(const unsigned char *data,unsigned size){assert((data!=NULL)==(size!=0));bundle=data;}
 void hddInstallStatus(const char *s,int a,int b){assert(s&&a>=0&&b>=0);}
 void hddInstallLog(const char *s,...){assert(s);}
@@ -49,6 +51,10 @@ int hddInstallResolve(HddInstall *in){assert(in->language.code[0]);in->download_
 code += '\nstatic const char script[] = ' + json.dumps(script) + ';\n'
 code += 'static const char english[] = ' + json.dumps(english) + ';\n'
 code += 'static const char metadata[] = ' + json.dumps(json.dumps(metadata)) + ';\n'
+code += linux_archive + '\n'
+code += 'static const char linux_metadata[] = ' + json.dumps(json.dumps({'files': [
+    {'name': 'PS2Linux.tar.gz', 'sha1': 'd' * 40, 'size': '269864865'}
+]})) + ';\n'
 code += r'''
 int cloudHttpRequest(const char *method,const char *host,const char *path,const char *headers,
  const void *body,int bytes,const char *ca,CloudHttpResponse *r,char *error,int error_size){
@@ -62,12 +68,17 @@ int cloudHttpRequest(const char *method,const char *host,const char *path,const 
   assert(strstr(path,"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"));
   if(strstr(path,"/scripts/PSBBN-Installer.sh"))text=script;
   else{assert(strstr(path,"/scripts/assets/lang/eng.txt"));text=english;}
- }else{assert(!strcmp(host,"archive.org")&&!strcmp(path,"/metadata/psbbn-test-v5"));text=metadata;}
+ }else{
+  assert(!strcmp(host,"archive.org"));
+  if(!strcmp(path,"/metadata/psbbn-test-v5"))text=metadata;
+  else{assert(!strcmp(path,"/metadata/psbbn-definitive-patch-v4.1"));text=missing_linux?metadata:linux_metadata;}
+ }
  r->status=200;r->body=strdup(text);r->body_len=strlen(text);return 0;
 }
 void cloudHttpResponseFree(CloudHttpResponse *r){free(r->body);memset(r,0,sizeof(*r));}
 '''
-for sig in ['static int request(', 'static int upstreamText(', 'static int archiveMetadata(', 'int hddInstallLanguageChoices(']:
+for sig in ['static int request(', 'static int upstreamText(', 'static int archiveMetadata(',
+            'static int resolveLinuxArchive(', 'int hddInstallLanguageChoices(']:
     code += function(native, sig)
 code += r'''
 #define ETH
@@ -130,6 +141,13 @@ int main(void){
  assert(hddInstallConfig(&in,0,out,sizeof(out))>0&&strstr(out,"osd_language = fre\n"));
  strcpy(in.language.code,"hun");assert(hddInstallConfig(&in,1,out,sizeof(out))>0&&strstr(out,"osd_language = eng\n"));
  in.flags=0;requests=worker_runs=0;assert(dashHddInstallPrepare(&in)==1&&!requests&&!worker_runs);
+ assert(!hddInstallLinuxMetadata(metadata,hash,&size));
+ cloudHttpSetCaBundle((const unsigned char*)"CA",2);
+ missing_linux=1;assert(resolveLinuxArchive(&in)<0&&!in.linux_archive_item[0]);
+ missing_linux=0;assert(!resolveLinuxArchive(&in));
+ assert(!strcmp(in.archive_item,"psbbn-test-v5")&&!strcmp(in.linux_archive_item,"psbbn-definitive-patch-v4.1"));
+ assert(in.sizes[HI_PS2LINUX]==269864865&&in.hashes[HI_PS2LINUX][0]=='d');
+ cloudHttpSetCaBundle(NULL,0);
  puts("PASS: dynamic language additions, unavailable-pack filtering, Japanese dependencies, pinned metadata, network failure, cancellation and matching OSD configuration");
 }
 '''

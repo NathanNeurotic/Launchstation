@@ -12,6 +12,8 @@
 #include <time.h>
 #define EXTRAS_URL "https://archive.org/download/psbbn-definitive-english-patch-v2/extras.zip"
 #define EMBER_DEP_URL "https://archive.org/download/psbbn-definitive-project-dependencies/dep.zip"
+/* CosmicScale's Extras.sh uses this item independently of the PSBBN release. */
+#define PS2LINUX_ARCHIVE_ITEM "psbbn-definitive-patch-v4.1"
 /* Immutable archive referenced by DP's HOSDMenu-Installer.sh. Recorded from
  * https://archive.org/metadata/psbbn-definitive-english-patch-v2 . */
 #define EXTRAS_SHA1 "9e664b10e261b718a0c597363fc1e023601f92cf"
@@ -357,12 +359,12 @@ static int upstreamText(HddInstall *in, const char *file, CloudHttpResponse *res
     }
     return 0;
 }
-static int archiveMetadata(HddInstall *in, CloudHttpResponse *response)
+static int archiveMetadata(HddInstall *in, const char *item, CloudHttpResponse *response)
 {
     char path[128]; int ret;
     memset(response, 0, sizeof(*response));
-    if (!in->archive_item[0]) return -EINVAL;
-    snprintf(path, sizeof(path), "/metadata/%s", in->archive_item);
+    if (!item[0]) return -EINVAL;
+    snprintf(path, sizeof(path), "/metadata/%s", item);
     hddInstallLog("GET https://archive.org%s", path);
     ret = cloudHttpRequest("GET", "archive.org", path, NULL, NULL, 0,
                        in->ca_path, response, in->error, sizeof(in->error));
@@ -370,6 +372,16 @@ static int archiveMetadata(HddInstall *in, CloudHttpResponse *response)
         cloudHttpResponseFree(response); return ret < 0 ? ret : -EIO;
     }
     return 0;
+}
+static int resolveLinuxArchive(HddInstall *in)
+{
+    CloudHttpResponse response;
+    int ret = archiveMetadata(in, PS2LINUX_ARCHIVE_ITEM, &response);
+    if (ret < 0) return ret;
+    ret = hddInstallLinuxMetadata(response.body, in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX]) ? 0 : -EINVAL;
+    cloudHttpResponseFree(&response);
+    if (!ret) strcpy(in->linux_archive_item, PS2LINUX_ARCHIVE_ITEM);
+    return ret;
 }
 int hddInstallLanguageChoices(HddInstall *in, HddInstallLanguage *languages, unsigned capacity)
 {
@@ -388,7 +400,7 @@ int hddInstallLanguageChoices(HddInstall *in, HddInstallLanguage *languages, uns
     if (ret >= 0) ret = hddInstallLanguages(script.body, english.body, languages, capacity);
     count = ret;
     cloudHttpResponseFree(&script); cloudHttpResponseFree(&english);
-    if (ret >= 0) ret = archiveMetadata(in, &response);
+    if (ret >= 0) ret = archiveMetadata(in, in->archive_item, &response);
     if (ret >= 0) {
         for (int i = 0; i < count; i++) {
             snprintf(prefix, sizeof(prefix), "language-pak-%s-v", languages[i].code);
@@ -559,7 +571,7 @@ static int resolveInstaller(HddInstall *in, const char **phase)
     }
     if (in->flags & HDD_INSTALL_PSBBN) {
         *phase = "PSBBN release metadata";
-        ret = archiveMetadata(in, &response);
+        ret = archiveMetadata(in, in->archive_item, &response);
         if (ret >= 0) {
             char language_prefix[32];
             const char *prefixes[] = {"psbbn-definitive-patch-v", language_prefix};
@@ -567,12 +579,15 @@ static int resolveInstaller(HddInstall *in, const char **phase)
             for (unsigned i = 0; i < 2; i++)
                 if (!hddInstallArchiveMetadata(response.body, prefixes[i], in->archives[i],
                                                in->hashes[HI_SYSTEM + i], &in->sizes[HI_SYSTEM + i])) ret = -EINVAL;
-            if ((in->flags & HDD_INSTALL_PS2LINUX) && !hddInstallLinuxMetadata(response.body,
-                    in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX])) ret = -EINVAL;
             if (hddInstallSelectedAsset(in, HI_CHANNELS) && !hddInstallArchiveMetadata(response.body,
                     "channels-jpn-v", in->channels, in->hashes[HI_CHANNELS], &in->sizes[HI_CHANNELS])) ret = -EINVAL;
         }
         cloudHttpResponseFree(&response);
+        if (ret < 0) goto invalid;
+    }
+    if (in->flags & HDD_INSTALL_PS2LINUX) {
+        *phase = "PS2 Linux archive metadata";
+        ret = resolveLinuxArchive(in);
         if (ret < 0) goto invalid;
     }
     in->download_bytes = downloadBytes(in);
@@ -614,7 +629,7 @@ static int downloadInstaller(HddInstall *in, const char **phase)
         in->downloaded_assets &= ~(1u << asset);
         if (asset == HI_EXTRAS) snprintf(url, sizeof(url), "%s", in->game_launcher >= HDD_GAME_RIPTOPL ? EMBER_DEP_URL : EXTRAS_URL);
         else if (asset == HI_PS2LINUX)
-            snprintf(url, sizeof(url), "https://archive.org/download/%s/PS2Linux.tar.gz", in->archive_item);
+            snprintf(url, sizeof(url), "https://archive.org/download/%s/PS2Linux.tar.gz", in->linux_archive_item);
         else if (asset == HI_SYSTEM || asset == HI_LANGUAGE || asset == HI_CHANNELS)
             snprintf(url, sizeof(url), "https://archive.org/download/%s/%s", in->archive_item,
                      asset == HI_CHANNELS ? in->channels : in->archives[asset - HI_SYSTEM]);
