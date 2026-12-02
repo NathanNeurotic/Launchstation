@@ -119,6 +119,7 @@ int nclipFiles, nmarks;
 unsigned int clipIopResetGeneration;
 #ifdef DVRP
 static int ndvrpparties;
+static int dvrpListRead; /* the list opened, even with no PFS partition in it */
 static int setDVRPPartyList(int log);
 char mountedDVRPParty[MOUNT_LIMIT][MAX_NAME];
 int latestDVRPMount = -1;
@@ -843,7 +844,7 @@ int filerDirReadNeedsPrep(const char *path)
 	    (unit = getHddUnitFromDevice(dev)) >= 0 && hddNparties[unit] == 0)
 		return TRUE;
 #ifdef DVRP
-	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && ndvrpparties == 0)
+	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && !dvrpListRead)
 		return TRUE;
 #endif
 	return FALSE;
@@ -889,7 +890,7 @@ int filerPrepareDirRead(const char *path)
 #ifdef DVRP
 	/* As for hdd0: the recorder's partition list is read here, not on the
 	 * dashboard worker (wLaunchELF reads it on its only thread). */
-	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && ndvrpparties == 0 &&
+	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && !dvrpListRead &&
 	    setDVRPPartyList(1) < 0)
 		return FALSE;
 #endif
@@ -903,6 +904,7 @@ static int setDVRPPartyList(int log)
 	int hddFd, ret, entries = 0;
 
 	ndvrpparties = 0;
+	dvrpListRead = 0;
 
 	if (log)
 		debugLog("DVR HDD: opening the partition list");
@@ -911,6 +913,7 @@ static int setDVRPPartyList(int log)
 		debugLog("DVR HDD: open returned %d", hddFd);
 	if (hddFd < 0)
 		return hddFd;
+	dvrpListRead = 1;
 	while ((ret = fileXioDread(hddFd, &dirEnt)) > 0) {
 		entries++;
 		if (log)
@@ -963,6 +966,7 @@ void invalidatePartitionCaches(void)
 	hddNparties[1] = 0;
 #ifdef DVRP
 	ndvrpparties = 0;
+	dvrpListRead = 0;
 #endif
 }
 
@@ -1170,8 +1174,8 @@ int genFixPath(const char *inp_path, char *gen_path)
 		sprintf(party, "dvr_hdd0:%s", loc_path);
 		//If partition is __xdata, use dvr_pfs1:
 		gen_path[7] = (getDVRPPartyMountIndex(party) == 1) ? '1' : '0';
-		if (ndvrpparties == 0) {
-			//No partitions recognized? Load modules & populate partition list.
+		if (!dvrpListRead) {
+			//Partition list not read yet? Load modules & populate partition list.
 			loadDVRPHddModules();
 			setDVRPPartyList(0);
 		}
@@ -1351,7 +1355,7 @@ int readHDDDVRP(const char *path, FILEINFO *info, int max)
 	if (!console_is_PSX)
 		return 0;
 
-	if (ndvrpparties == 0) {
+	if (!dvrpListRead) {
 		loadDVRPHddModules();
 		setDVRPPartyList(0);
 	}

@@ -199,10 +199,10 @@ static int xfromGetDir(int port,int slot,const char *name,unsigned mode,int maxe
  xfrom_result=k;return 0;
 }
 static int xfromSync(int mode,int *cmd,int *result){(void)mode;(void)cmd;if(result)*result=xfrom_result;return 1;}
-static int ndvrpparties,dvr_partitions;static char dvrParties[4][MAX_PART_NAME+1];
+static int ndvrpparties,dvrpListRead,dvr_partitions;static char dvrParties[4][MAX_PART_NAME+1];
 static int loadDVRPHddModules(void){return 1;}
 static int setDVRPPartyList(int log){
- (void)log;ndvrpparties=dvr_partitions;for(int i=0;i<dvr_partitions;i++)sprintf(dvrParties[i],"+DVR%%d",i);return ndvrpparties;
+ (void)log;dvrpListRead=1;ndvrpparties=dvr_partitions;for(int i=0;i<dvr_partitions;i++)sprintf(dvrParties[i],"+DVR%%d",i);return ndvrpparties;
 }
 static int getHddDVRPParty(const char *path,const FILEINFO *file,char *party,char *dir){
  const char *p=path+10,*slash=strchr(p,'/');(void)file;assert(slash);
@@ -368,7 +368,7 @@ int main(void){
  /* DVR drive: its partition list stands in for the root, and a folder read
   * that fails partway is an error, as on the HDD */
  assert(complete("dvr_hdd0:/")==-ENODEV&&browse("dvr_hdd0:/")==0); /* no partition list */
- dvr_partitions=2;ndvrpparties=0;assert(complete("dvr_hdd0:/")==2&&!strcmp(info[1].name,"+DVR1"));
+ dvr_partitions=2;dvrpListRead=0;assert(complete("dvr_hdd0:/")==2&&!strcmp(info[1].name,"+DVR1"));
  f=add("dvr_pfs0:/DIR/",9);f->dots=1;f->fail_at=5;f->fail_code=-EIO;
  assert(complete("dvr_hdd0:/+DVR0/DIR/")==-EIO&&!open_handles);
  assert(browse("dvr_hdd0:/+DVR0/DIR/")==5&&listed(5));

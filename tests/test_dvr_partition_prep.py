@@ -34,7 +34,7 @@ code = r'''
 #define TRUE 1
 #define FALSE 0
 #define sceMcResSucceed 0
-static int console_is_PSX = 1, ndvrpparties, hddNparties[2], loaded = 1, open_result, list_reads, logged;
+static int console_is_PSX = 1, ndvrpparties, dvrpListRead, hddNparties[2], loaded = 1, open_result, list_reads, logged, parties = 3;
 static int isMemoryCardRpcReady(void) { return 1; }
 static int isPathDeviceStackLoaded(const char *p) { (void)p; return loaded; }
 static int filerRootMcPresent(int u, void *t, void *f) { (void)u; (void)t; (void)f; return 1; }
@@ -48,9 +48,11 @@ static int setDVRPPartyList(int log)
 {
 	list_reads++;
 	logged += log;
+	dvrpListRead = 0;
 	if (open_result < 0)
 		return open_result;
-	ndvrpparties = 3;
+	dvrpListRead = 1;
+	ndvrpparties = parties;
 	return ndvrpparties;
 }
 '''
@@ -66,16 +68,22 @@ int main(void)
 	assert(filerPrepareDirRead("dvr_hdd0:/") && list_reads == 1);
 	/* a partition's own folder does not read the list again */
 	assert(!filerDirReadNeedsPrep("dvr_hdd0:/__xdata/"));
-	/* a list that does not open fails here: the worker is never asked to try */
-	ndvrpparties = 0; open_result = -5;
+	/* a list that opens with no PFS partition in it is read once, too */
+	dvrpListRead = 0; parties = 0;
 	assert(filerDirReadNeedsPrep("dvr_hdd0:/"));
-	assert(!filerPrepareDirRead("dvr_hdd0:/") && list_reads == 2);
+	assert(filerPrepareDirRead("dvr_hdd0:/") && list_reads == 2 && ndvrpparties == 0);
+	assert(!filerDirReadNeedsPrep("dvr_hdd0:/"));
+	parties = 3;
+	/* a list that does not open fails here: the worker is never asked to try */
+	dvrpListRead = 0; open_result = -5;
+	assert(filerDirReadNeedsPrep("dvr_hdd0:/"));
+	assert(!filerPrepareDirRead("dvr_hdd0:/") && list_reads == 3);
 	/* drivers not started yet: started first, then the list */
 	loaded = 0; open_result = 0;
 	assert(filerDirReadNeedsPrep("dvr_hdd0:/"));
-	assert(filerPrepareDirRead("dvr_hdd0:/") && loaded && list_reads == 3 && ndvrpparties == 3);
+	assert(filerPrepareDirRead("dvr_hdd0:/") && loaded && list_reads == 4 && ndvrpparties == 3);
 	/* not a PSX: nothing to prepare */
-	console_is_PSX = 0; ndvrpparties = 0;
+	console_is_PSX = 0; dvrpListRead = 0;
 	assert(!filerDirReadNeedsPrep("dvr_hdd0:/"));
 	return 0;
 }
@@ -91,4 +99,4 @@ try:
     subprocess.run([str(exe)], check=True)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
-print("PASS: dvr_hdd0:/ reads its partition list on the UI thread (logged), once; a failed open fails the preparation")
+print("PASS: dvr_hdd0:/ reads its partition list on the UI thread (logged), once, even when it holds no PFS partition; a failed open fails the preparation")
