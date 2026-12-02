@@ -97,7 +97,8 @@ static int readCfg(const char *path, char *buf, int cap)
 
 	fd = genOpen(path, FIO_O_RDONLY);
 	if (fd < 0)
-		return 0;
+		/* Only a file that is really absent is "no CFG"; an existing one that will not open is an error. */
+		return wleExists(path) ? -1 : 0;
 	len = (int)genLseek(fd, 0, SEEK_END);
 	if (len < 0 || len >= cap) {
 		genClose(fd);
@@ -113,18 +114,25 @@ static int readCfg(const char *path, char *buf, int cap)
 	return 1;
 }
 
+/* Writes a complete temporary file first and only then replaces the CFG, so a failed write never leaves
+ * the game with a partial file. The caller has already copied the old file to .bak. */
 static int writeFile(const char *path, const char *data, int len)
 {
-	int fd = genOpen(path, FIO_O_CREAT | FIO_O_WRONLY | FIO_O_TRUNC);
+	char tmp[MAX_PATH];
+	int fd;
 
+	snprintf(tmp, sizeof(tmp), "%s.new", path);
+	fd = genOpen(tmp, FIO_O_CREAT | FIO_O_WRONLY | FIO_O_TRUNC);
 	if (fd < 0)
 		return 0;
 	if (genWrite(fd, (void *)data, len) != len) {
 		genClose(fd);
+		genRemove(tmp);
 		return 0;
 	}
 	genClose(fd);
-	return 1;
+	genRemove(path);
+	return genRenameNoReplace(tmp, path) >= 0;
 }
 
 static int isManagedLine(const char *line, size_t len)
@@ -391,7 +399,7 @@ void dashRiptoplSettings(const char *iso_path, const char *title)
 	loadSettings(exists == 1 ? text : NULL, &s);
 	if (sDisc) {
 		unsigned int v;
-		int loader = 1; /* no CFG yet: RiptOPL, which is what a disc always uses */
+		int loader = 0; /* no CFG yet: keep Neutrino for the ISO. A disc always starts with RiptOPL regardless. */
 
 		/* The ISO of the same game shares this file. Its loader choice is not the disc's to change. */
 		if (exists == 1 && cfgInt(text, KEY_LOADER, &v))
