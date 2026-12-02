@@ -37,6 +37,10 @@ void debugLog(const char *fmt, ...)
 		log_closed = 1;
 		return;
 	}
+#ifdef DVRP
+	if (!strncmp(path, "dvr_", 4))
+		return; /* opening the DVR HDD logs its own steps: that would never end */
+#endif
 	ms = Timer();
 	n = 0;
 	if (!log_started)

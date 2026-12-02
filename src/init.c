@@ -6,6 +6,7 @@
 #include "dash_sound.h"
 #include "hdd_install.h"
 #include "pccf_control.h"
+#include "debug_log.h"
 #include <unistd.h>
 #include <iopcontrol_special.h>
 #ifdef HOMEBREW_SIO2MAN
@@ -1097,17 +1098,22 @@ static void load_ps2dvr(void)
 
 	if (!load_ps2hdd_stack(1)) {
 		DPRINTF(" [DVR]: skipping load because HDD stack failed to initialize\n");
+		debugLog("DVR HDD: HDD stack did not start (HDD=%d FS=%d)", have_ps2hdd, have_ps2fs);
 		return;
 	}
 
 	if (!have_dvrdrv) {
+		debugLog("DVR HDD: starting DVRDRV");
 		ID = SifExecModuleBuffer(dvrdrv_irx, size_dvrdrv_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRDRV]: ID=%d, ret=%d\n", ID, ret);
+		debugLog("DVR HDD: DVRDRV ID=%d ret=%d", ID, ret);
 		have_dvrdrv = (ID >= 0 && ret >= 0);
 	}
 	if (have_dvrdrv && !have_dvrfile) {
+		debugLog("DVR HDD: starting DVRFILE");
 		ID = SifExecModuleBuffer(dvrfile_irx, size_dvrfile_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRFILE]: ID=%d, ret=%d\n", ID, ret);
+		debugLog("DVR HDD: DVRFILE ID=%d ret=%d", ID, ret);
 		have_dvrfile = (ID >= 0 && ret >= 0);
 	}
 }
@@ -2880,11 +2886,14 @@ int loadDVRPHddModules(void)
 	ensureCoreIoStackReady();
 	if (!have_DVRP_HDD_modules) {
 		showLoadingModulesMsg("dvr_hdd");
+		debugLog("DVR HDD: starting drivers (HDD=%d FS=%d already running)", have_ps2hdd, have_ps2fs);
 		setupPowerOff();
 		load_ps2dvr();
 		have_DVRP_HDD_modules = (have_dvrdrv && have_dvrfile);
 		if (have_DVRP_HDD_modules) {
+			debugLog("DVR HDD: telling the disc drive");
 			sceCdNoticeGameStart(0, NULL);
+			debugLog("DVR HDD: drivers ready");
 		} else {
 			DPRINTF(" [DVR_HDD]: stack incomplete (HDD=%d FS=%d DVRDRV=%d DVRFILE=%d)\n",
 			        have_ps2hdd, have_ps2fs, have_dvrdrv, have_dvrfile);

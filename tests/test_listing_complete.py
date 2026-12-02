@@ -201,8 +201,8 @@ static int xfromGetDir(int port,int slot,const char *name,unsigned mode,int maxe
 static int xfromSync(int mode,int *cmd,int *result){(void)mode;(void)cmd;if(result)*result=xfrom_result;return 1;}
 static int ndvrpparties,dvr_partitions;static char dvrParties[4][MAX_PART_NAME+1];
 static int loadDVRPHddModules(void){return 1;}
-static void setDVRPPartyList(void){
- ndvrpparties=dvr_partitions;for(int i=0;i<dvr_partitions;i++)sprintf(dvrParties[i],"+DVR%%d",i);
+static int setDVRPPartyList(int log){
+ (void)log;ndvrpparties=dvr_partitions;for(int i=0;i<dvr_partitions;i++)sprintf(dvrParties[i],"+DVR%%d",i);return ndvrpparties;
 }
 static int getHddDVRPParty(const char *path,const FILEINFO *file,char *party,char *dir){
  const char *p=path+10,*slash=strchr(p,'/');(void)file;assert(slash);
