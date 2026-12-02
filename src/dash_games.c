@@ -376,7 +376,7 @@ static void rebuild(const char *keep)
 	list_top_anim = -1.0f;
 	norder = 0;
 	for (i = 0; i < ngames; i++) {
-		int ready = isDisc(&games[i]) ? 1 : dashDevicePathReady(games[i].path);
+		int ready = isDisc(&games[i]) ? !(setting != NULL && setting->disable_riptopl) : dashDevicePathReady(games[i].path);
 		if (ready)
 			order[norder++] = i;
 	}

@@ -22,6 +22,8 @@ int gipusb_init(void)
     int i;
 
     gipusb.server = NULL;
+    // A failed bind must not leave the previous "bound" state standing: every call would then go to an unbound client.
+    gipusb_inited = 0;
 
     // Bounded retry: if the IRX is missing, the EE must not hang here.
     for (i = 0; i < GIPUSB_BIND_TRIES; i++) {

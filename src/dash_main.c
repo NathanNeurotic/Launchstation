@@ -603,6 +603,11 @@ static void friendlyLaunchError(const DashApp *app, const char *tech)
 /* A disc in the drive: RiptOPL (the pad-emulating loader) is started with the "disc" argument and boots
  * it through its own core, which keeps PADEMU alive across the game's IOP resets. The app, from the
  * menu, only sees Start. */
+/* A RiptOPL launch runs RIPTOPL.ELF through dashLaunchApp; Recent must still list the game it started,
+ * because replaying RIPTOPL.ELF alone cannot boot the game. Set just before the call, used once. */
+static char recent_as[MAX_PATH];
+static int recent_as_set;
+
 void dashLaunchDisc(const char *title, const char *game_id)
 {
 	char elf[MAX_PATH], msg[MAX_PATH], arg_line[64];
@@ -630,9 +635,18 @@ void dashLaunchDisc(const char *title, const char *game_id)
 	memcpy(&launch, resolved, sizeof(launch));
 	if (title != NULL && title[0] != '\0')
 		dashStrCopy(launch.title, title, sizeof(launch.title));
+	recent_as_set = 1;
+	snprintf(recent_as, sizeof(recent_as), "%s", "cdrom0:/DISC");
 	dashLaunchApp(&launch, DASH_LAUNCH_PENDING_ARGS);
 }void dashLaunchApp(DashApp *app, int with_args_prompt)
 {
+	char recent_game[MAX_PATH];
+	int use_recent_game;
+
+	use_recent_game = recent_as_set;
+	if (use_recent_game)
+		snprintf(recent_game, sizeof(recent_game), "%s", recent_as);
+	recent_as_set = 0;
 	char path[MAX_PATH];
 	char title[DASH_TITLE_MAX + 16];
 	DashApp copy;
@@ -699,7 +713,7 @@ void dashLaunchDisc(const char *title, const char *game_id)
 	if (dashArtTakeDirty())
 		dashLibSaveCache();
 	if (dashCfg.recent_count > 0)
-		dashStorePushRecent(copy.path);
+		dashStorePushRecent(use_recent_game ? recent_game : copy.path);
 	/* the recent list, cache and anything the worker picked up meanwhile
 	 * (e.g. drivers restarted after the Text Editor) are written first */
 	if (!settleBackgroundWork(title)) {
@@ -764,6 +778,8 @@ void dashLaunchIsoWithRiptopl(const char *iso_path, const char *title)
 	memcpy(&launch, resolved, sizeof(launch));
 	if (title != NULL && title[0] != '\0')
 		dashStrCopy(launch.title, title, sizeof(launch.title));
+	recent_as_set = 1;
+	snprintf(recent_as, sizeof(recent_as), "%s", iso_path);
 	dashLaunchApp(&launch, DASH_LAUNCH_PENDING_ARGS);
 }
 

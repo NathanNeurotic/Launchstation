@@ -95,6 +95,8 @@ static int settleBackgroundWork(const char *title) {
 }
 static int argSidecarExists(const char *path) { (void)path;return 0; }
 static int riptoplGameUsesRiptopl(const char *p) { (void)p;return 0; }
+static char recent_as[256];
+static int recent_as_set;
 static void dashLaunchIsoWithRiptopl(const char *p,const char *t) { (void)p;(void)t; }
 static void dashLaunchDisc(const char *t,const char *id) { (void)t;(void)id; }
 static int dashLibLoadArgs(const DashApp *app,char *args,int cap) {
