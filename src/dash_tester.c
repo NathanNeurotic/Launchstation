@@ -203,7 +203,7 @@ void dashControllerTester(void)
 			tester_draw_port(c, x + 24 + c * 290.0f, y + 52);
 
 		tester_draw_log(x + 24, y + h - 100);
-		dashTextS(x + 24, y + h - 58, "L1+R1: vibration test (GIP pad, 1.5 s)", DASH_FS_CAPTION, DASH_C_TEXT3);
+		dashTextS(x + 24, y + h - 58, "L1+R1: vibration test (USB pad, 1.5 s)", DASH_FS_CAPTION, DASH_C_TEXT3);
 		dashTextS(x + 24, y + h - 36, "Select+Start: close", DASH_FS_CAPTION, DASH_C_TEXT3);
 		dashGfxPresent();
 	}
