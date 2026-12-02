@@ -21,6 +21,9 @@ static const char *tester_port_name[2] = {"PS2 port 1", "PS2 port 2"};
 #endif
 
 #define TESTER_BTN_COUNT 16
+/* Combinations, not single buttons: every button of the tester shows its own state, so none is free to act alone. */
+#define TESTER_COMBO_VIBRATE (PAD_L1 | PAD_R1)
+#define TESTER_COMBO_CLOSE   (PAD_SELECT | PAD_START)
 #define TESTER_LOG_LINES 3
 
 static const struct {
@@ -144,6 +147,7 @@ void dashControllerTester(void)
 	float open = 0.0f;
 	int c;
 	DashInput in;
+	int vib_prev = 0, vib_start = 0, close_now = 0;
 
 	memset(tester_log, 0, sizeof(tester_log));
 	memset(tester_prev, 0, sizeof(tester_prev));
@@ -152,16 +156,31 @@ void dashControllerTester(void)
 	gipRumbleTestLevel = 0;
 
 	dashInputFlush();
+	/* A combination already held when the tester opens does not start a test. */
+	{
+		unsigned held0 = tester_pressed(0) | tester_pressed(1);
+		vib_prev = (held0 & TESTER_COMBO_VIBRATE) == TESTER_COMBO_VIBRATE;
+	}
 	while (1) {
 		dashInputPoll(&in);
-		if (dashDashboardPending() || (in.pressed & (DASH_IN_OK | DASH_IN_BACK | DASH_IN_MENU)))
+		if (dashDashboardPending() || close_now)
 			break;
 
 		readpad_noKBnoRepeat();
 		tester_update();
 
-		/* Square: vibrate the USB pad at full strength for 1.5 s, then stop. */
-		if (new_pad & PAD_SQUARE) {
+		{
+			unsigned held = tester_pressed(0) | tester_pressed(1);
+			int vib_now = (held & TESTER_COMBO_VIBRATE) == TESTER_COMBO_VIBRATE;
+			close_now = (held & TESTER_COMBO_CLOSE) == TESTER_COMBO_CLOSE;
+			vib_start = vib_now && !vib_prev; /* rising edge: a held combination starts the test once */
+			vib_prev = vib_now;
+		}
+		if (close_now)
+			break;
+
+		/* L1+R1 together, only when pressed: vibrate a GIP pad at full strength for 1.5 s, then stop. Nothing vibrates by itself. */
+		if (vib_start && !tester_rumble_on) {
 			gipRumbleTestLevel = 255;
 			tester_rumble_on = 1;
 			tester_rumble_until = Timer() + 1500;
@@ -184,9 +203,13 @@ void dashControllerTester(void)
 			tester_draw_port(c, x + 24 + c * 290.0f, y + 52);
 
 		tester_draw_log(x + 24, y + h - 100);
-		dashModalHintRow(x + 24, y + h - 36, dashOkIcon(), localizeDashboardText("Close"), -1, NULL);
+		dashTextS(x + 24, y + h - 58, "L1+R1: vibration test (GIP pad, 1.5 s)", DASH_FS_CAPTION, DASH_C_TEXT3);
+		dashTextS(x + 24, y + h - 36, "Select+Start: close", DASH_FS_CAPTION, DASH_C_TEXT3);
 		dashGfxPresent();
 	}
+	/* Leaving during a test must not leave the motors driven. */
+	gipRumbleTestLevel = 0;
+	tester_rumble_on = 0;
 	dashSoundPlay(DASH_SND_CANCEL);
 	dashInputFlush();
 }
