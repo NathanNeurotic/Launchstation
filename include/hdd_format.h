@@ -68,5 +68,16 @@ int hddFormatDisk(const HddFormatPlan *plan, int *started);
  * activation. The UI reloads the IOP when started is set. */
 int hddInstallFinish(const HddFormatPlan *plan, const char *mbr, const char *mbr_sha1, int *started,
                      int (*populate)(void *, const HddFormatIo *), void *context);
+/* Inspect an existing formatted drive from sector 0 (plain APA, A2, or
+ * Type D; rejects Type E and damaged/unknown layouts). */
+int hddExistingMbrInfo(unsigned *layout, uint32_t *sectors,
+                       uint32_t *apa_sectors, uint32_t *write_limit,
+                       uint32_t *mbr_start, uint32_t *mbr_sectors);
+/* Read-only copy of an existing MBR payload to path if path is absent.
+ * Returns 1 when written, 0 when skipped, or a negative errno. */
+int hddBackupExistingMbr(uint32_t start, uint32_t sectors, const char *path);
+/* Install/update verified OSDMBR.XLF at LBA 8192 on an existing plain APA,
+ * A2, or Type D drive, preserving MBR partitions and APA/exFAT limits. */
+int hddInstallExistingMbr(const char *mbr, const char *mbr_sha1, int *started);
 
 #endif

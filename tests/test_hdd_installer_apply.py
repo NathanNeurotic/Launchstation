@@ -231,7 +231,7 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-apply-') as directory:
     d = Path(directory); (d / 'test.c').write_text(code)
     subprocess.run(['gcc', '-std=c99', '-Wall', '-Wextra', '-Werror',
                     '-I', str(root / 'include'), str(d / 'test.c'),
-                    *[str(root / 'src' / (n + '.c')) for n in ('hdd_install_plan','install_archive','save_archive','save_lzari','save_sign')],
+                    *[str(root / 'src' / (n + '.c')) for n in ('hdd_install_plan','hdd_install_existing','install_archive','save_archive','save_lzari','save_sign')],
                     '-lz', '-o', str(d / 'test')], check=True)
     for cut in range(8):
         with tempfile.TemporaryDirectory(dir=d) as work:

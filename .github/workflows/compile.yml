@@ -179,6 +179,8 @@ jobs:
           python3 tests/test_hdd_installer_transport.py
           python3 tests/test_hdd_installer_log.py
           python3 tests/test_hdd_installer_log_view.py
+          python3 tests/test_hdd_existing_hosd.py
+          python3 tests/test_hdd_riptopl_setup.py
           python3 tests/test_zack_oct_2026.py
           python3 tests/test_wallpaper_docs.py
           python3 tests/test_r3z_oct15_backport.py

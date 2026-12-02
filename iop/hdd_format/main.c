@@ -63,8 +63,18 @@ static int installBoundary(HddFormatPacket *p)
         if (h[510] == 0x55 && h[511] == 0xaa) return -EINVAL;
         write_limit = capacity; return 0; /* pure APA, no FAT source area */
     }
-    if (h[510] != 0x55 || h[511] != 0xaa ||
-        h[450] != 0x17 || h[466] != 0x17 || h[482] != 0x07 || get32(h + 454) != 2048) return -EINVAL;
+    if (h[510] != 0x55 || h[511] != 0xaa) return -EINVAL;
+    if (!memcmp(h + 224, "APAJ-D\0\0", 8)) {
+        for (unsigned int i = 462; i < 510; i++)
+            if (h[i]) return -EINVAL;
+        exfat = get32(h + 454); length = get32(h + 458);
+        apa = exfat & ~(262144u - 1);
+        if (h[450] != 0x07 || !length || exfat >= capacity || length > capacity - exfat ||
+            apa < 262144u || p->write_limit != apa) return -EINVAL;
+        write_limit = apa;
+        return 0;
+    }
+    if (h[450] != 0x17 || h[466] != 0x17 || h[482] != 0x07 || get32(h + 454) != 2048) return -EINVAL;
     apa = get32(h + 458); recovery = get32(h + 470); exfat = get32(h + 486); length = get32(h + 490);
     if (apa < 262144 || apa > capacity - 2048 || recovery != apa + 2048 ||
         get32(h + 474) != 65536 || recovery > capacity - 65536 || exfat != recovery + 65536 ||

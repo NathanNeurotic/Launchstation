@@ -23,6 +23,7 @@ I_sceSifRpcLoop
 sifcmd_IMPORTS_end
 
 sysclib_IMPORTS_start
+I_memcmp
 I_memcpy
 I_memset
 I_strcmp

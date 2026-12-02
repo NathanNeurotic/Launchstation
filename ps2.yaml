@@ -599,6 +599,7 @@ targets:
       - src/hdd_format_upcase.c
       - src/hdd_format_ps2.c
       - src/hdd_install_plan.c
+      - src/hdd_install_existing.c
       - src/save_archive.c
       - src/save_lzari.c
       - src/save_sign.c

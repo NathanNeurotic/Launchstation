@@ -142,7 +142,10 @@ enum {
 	HOP_ENABLE_BOOT_FLAG,
 	HOP_READ_BOOT_FLAG,
 	HOP_DP_REPAIR,
-	HOP_DISK_ID_REPAIR
+	HOP_DISK_ID_REPAIR,
+	HOP_EXISTING_INSPECT,
+	HOP_EXISTING_HOSD,
+	HOP_RIPTOPL_SETUP
 };
 
 typedef struct
@@ -172,6 +175,8 @@ typedef struct
 	HddHeaderSourcePartition *sources;
 	int nsources, invalid;
 	int abandoned;
+	HddExistingState existing;
+	unsigned existing_launcher;
 } HddJob;
 
 /* Match File Browser: retain up to MOUNT_LIMIT partitions, reuse the first
@@ -512,6 +517,145 @@ static int unmountForRename(const char *partition)
 	return 0;
 }
 
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+static int existingStatReg(const char *path)
+{
+	iox_stat_t st;
+	return fileXioGetStat(path, &st) == 0 && !FIO_S_ISDIR(st.mode);
+}
+
+static int existingInspectProbe(HddExistingState *state)
+{
+	iox_stat_t st;
+	int ret;
+	memset(state, 0, sizeof(*state));
+	ret = hddExistingMbrInfo(&state->layout, &state->total_sectors, &state->apa_sectors,
+	                         &state->write_limit, &state->mbr_start, &state->mbr_sectors);
+	if (ret < 0) return ret;
+	releaseMounts();
+	if (fileXioMount("pfs0:", "hdd0:__system", FIO_MT_RDONLY) >= 0) {
+		state->has_hosdmenu = existingStatReg("pfs0:/osdmenu/hosdmenu.elf");
+		state->has_osd100 = existingStatReg("pfs0:/osd100/FNTOSD");
+		state->has_riptopl = existingStatReg("pfs0:/launcher/RIPTOPL-RA-UNPAKT.ELF");
+		if (state->has_hosdmenu) state->routes |= HDD_ROUTE_HOSDMENU;
+		if (existingStatReg("pfs0:/p2lboot/vmlinux") || existingStatReg("pfs0:/p2lboot/PSBBN"))
+			state->routes |= HDD_ROUTE_PSBBN;
+		if (existingStatReg("pfs0:/osd/osdmain.elf") || existingStatReg("pfs0:/osd110/osdmain.elf") ||
+		    existingStatReg("pfs0:/osd130/osdmain.elf"))
+			state->routes |= HDD_ROUTE_FHDB;
+		fileXioUmount("pfs0:");
+	}
+	if (fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDONLY) >= 0) {
+		state->has_mbr_cnf = existingStatReg("pfs1:/osdmenu/OSDMBR.CNF");
+		state->has_menu_cnf = existingStatReg("pfs1:/osdmenu/OSDMENU.CNF");
+		if (existingStatReg("pfs1:/PS2BBL/CONFIG.INI"))
+			state->routes |= HDD_ROUTE_PS2BBL;
+		fileXioUmount("pfs1:");
+	}
+	if (fileXioGetStat("hdd0:PP.LAUNCHER", &st) == 0)
+		state->has_pp_launcher = 1;
+	if (!state->has_hosdmenu && state->mbr_start >= 8192u && state->mbr_sectors > 0 &&
+	    !(state->routes & (HDD_ROUTE_FHDB | HDD_ROUTE_PS2BBL)))
+		state->routes |= HDD_ROUTE_OTHER_MBR;
+	if (state->layout != HDD_EXISTING_PLAIN_APA && existingStatReg("ata0:/settings_riptopl.cfg"))
+		state->has_settings_riptopl = 1;
+	return 0;
+}
+#endif
+
+static void existingInspectRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	j->ret = existingInspectProbe(&j->existing);
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
+static void existingHosdRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	HddInstall *in = j->installer;
+	char mbr[sizeof(in->stage) + sizeof("/OSDMBR.XLF")];
+	int ret, stage_mounted = 0;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	if (in->jail) filerSizeCacheInvalidate("ata0:/");
+	ret = hddInstallMountStage(in);
+	if (ret < 0) { j->ret = ret; return; }
+	stage_mounted = 1;
+	ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallDownload(in);
+	{ int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	stage_mounted = 0;
+	if (ret < 0) { j->ret = ret; return; }
+	if ((ret = releaseForRawWrite()) < 0) { j->ret = ret; return; }
+	if (fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDWR) >= 0) {
+		int mk = genMkdir("pfs1:/osdmenu", 0777);
+		if (mk >= 0 || mk == -EEXIST)
+			ret = hddBackupExistingMbr(j->existing.mbr_start, j->existing.mbr_sectors, "pfs1:/osdmenu/OSDMBR.XLF.bak");
+		else
+			ret = mk;
+		{ int closed = fileXioUmount("pfs1:"); if (ret >= 0) ret = closed; }
+		if (ret < 0) { j->ret = ret; return; }
+	} else {
+		j->ret = -EIO;
+		return;
+	}
+	ret = hddInstallExistingHosdCopy(in, &j->existing);
+	if (ret < 0) { j->ret = ret; return; }
+	if ((ret = releaseForRawWrite()) < 0) { j->ret = ret; return; }
+	ret = hddInstallMountStage(in);
+	if (ret < 0) { j->ret = ret; return; }
+	stage_mounted = 1;
+	if (in->owned) ret = hddInstallFindStage(in);
+	if (ret >= 0) {
+		snprintf(mbr, sizeof(mbr), "%s/OSDMBR.XLF", in->stage);
+		ret = hddInstallExistingMbr(mbr, in->hashes[HI_MBR], &j->format_started);
+	}
+	if (ret >= 0) ret = hddInstallCleanup(in);
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
+static void riptoplSetupRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	HddInstall *in = j->installer;
+	int update_pp = 0, ret;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	filerSizeCacheInvalidate("ata0:/");
+	if (j->existing.has_pp_launcher) {
+		update_pp = 1;
+	} else if (j->existing.routes & HDD_ROUTE_PSBBN) {
+		if ((ret = hddCheckAllocation(HDD_INSTALL_APP_MB * 2048u)) < 0) {
+			j->ret = ret;
+			snprintf(in->error, sizeof(in->error), "Not enough APA free space (8 MiB required for PP.LAUNCHER).");
+			return;
+		}
+		update_pp = 1;
+	}
+	ret = hddInstallMountStage(in);
+	if (ret < 0) { j->ret = ret; return; }
+	ret = hddInstallRiptoplResolve(in);
+	if (ret >= 0) ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallRiptoplDownload(in);
+	if (ret >= 0) ret = hddInstallRiptoplApply(in, &j->existing, update_pp);
+	if (ret >= 0) ret = hddInstallCleanup(in);
+	{ int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
 static void hddJobRun(void *arg)
 {
 	HddJob *j = (HddJob *)arg;
@@ -557,6 +701,15 @@ static void hddJobRun(void *arg)
 			j->ret = hddFormatDiskId(0, &j->format_started);
 			if (j->ret > 0 && (j->ret = releaseForRawWrite()) >= 0)
 				j->ret = hddFormatDiskId(1, &j->format_started);
+			break;
+		case HOP_EXISTING_INSPECT:
+			existingInspectRun(j);
+			break;
+		case HOP_EXISTING_HOSD:
+			existingHosdRun(j);
+			break;
+		case HOP_RIPTOPL_SETUP:
+			riptoplSetupRun(j);
 			break;
 		case HOP_INJECT:
 			releaseMounts();
@@ -1838,6 +1991,174 @@ static void actDiskIdRepair(void)
 #endif
 }
 
+static void actExistingHosd(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	HddExistingState state;
+	HddInstall install;
+	HddJob *j;
+	char body[512];
+	int ret, began = 0;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before updating HOSDMenu.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_EXISTING_INSPECT))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	state = j->existing;
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret == -ENOTSUP) {
+		dashModalMessage(DI_INFO, "Type E not supported yet",
+		                 "APA Jail type E HOSDMenu installation is not supported yet. The HDD has not been changed.", NULL);
+		return;
+	}
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "HDD layout unsupported",
+		                 "Only valid plain APA, APA Jail A2, and APA Jail type D drives are supported. No changes were made.", NULL);
+		return;
+	}
+	if (hddExistingSummary(&state, 0, body, sizeof(body)) < 0) return;
+	if (!dashModalConfirm(state.has_hosdmenu ? "Repair HOSDMenu" : "Install HOSDMenu", body,
+	                      state.has_hosdmenu ? "Repair" : "Install", 0))
+		return;
+
+	memset(&install, 0, sizeof(install));
+	install.flags = HDD_INSTALL_HOSD;
+	install.jail = state.layout != HDD_EXISTING_PLAIN_APA;
+	if (dashHddInstallPrepare(&install) <= 0) {
+		hddInstallRelease(&install);
+		return;
+	}
+	if (dashHddInstallPrepareStorage(&install) < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu unavailable",
+		                 install.error[0] ? install.error : "Could not prepare storage for HOSDMenu.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (hddFormatLoad() < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu unavailable",
+		                 "The disk formatting service could not be started. The HDD has not been changed.", NULL);
+		hddInstallCleanup(&install);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_EXISTING_HOSD))) {
+		hddInstallCleanup(&install);
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	j->existing = state;
+	dashSoundShutdown();
+	if (!runJob(j, state.has_hosdmenu ? "Repairing HOSDMenu" : "Installing HOSDMenu", 0)) {
+		dashSoundMaintain(); dashBgmStart();
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu failed",
+		                 install.error[0] ? install.error : "HOSDMenu installation did not finish.", NULL);
+	} else {
+		dashModalMessage(DI_CHECK, state.has_hosdmenu ? "HOSDMenu repaired" : "HOSDMenu installed",
+		                 "HOSDMenu binaries and MBR bootstrap are ready. Console HDD boot flag was left unchanged.", NULL);
+	}
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
+static void actRiptoplSetup(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	static const char *const profiles[] = {"Open PS2 Loader: RiptOPL", "RiptOPL (Neutrino)"};
+	HddExistingState state;
+	HddInstall install;
+	HddJob *j;
+	char body[512];
+	int ret, profile;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before installing RiptOPL.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_EXISTING_INSPECT))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	state = j->existing;
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret < 0 || state.layout == HDD_EXISTING_PLAIN_APA) {
+		dashModalMessage(DI_WARNING, "Requires A2 or Type D",
+		                 "RiptOPL requires an exFAT volume on APA Jail A2 or Type D. No changes were made.", NULL);
+		return;
+	}
+	if (!state.has_hosdmenu) {
+		dashModalMessage(DI_INFO, "Install HOSDMenu first",
+		                 "Install HOSDMenu on this drive before setting up RiptOPL.", NULL);
+		return;
+	}
+	profile = dashModalSelect("RiptOPL profile", profiles, 2, 0);
+	if (profile < 0) return;
+	if (hddExistingSummary(&state, 1, body, sizeof(body)) < 0) return;
+	if (!dashModalConfirm(state.has_riptopl ? "Update RiptOPL" : "Set up RiptOPL", body,
+	                      state.has_riptopl ? "Update" : "Set up", 0))
+		return;
+
+	memset(&install, 0, sizeof(install));
+	install.jail = 1;
+	install.game_launcher = profile ? HDD_GAME_RIPTOPL_NEUTRINO : HDD_GAME_RIPTOPL;
+	if (!dashHttpsCaPath(install.ca_path, sizeof(install.ca_path)) || hddInstallLoadCa(&install) < 0) {
+		dashModalMessage(DI_WARNING, "Installer needs the CA bundle",
+		                 "WLE-UPDATE-CA.PEM could not be read beside Launchstation or in its settings folder.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!ensureDashboardIpNetworkReady()) {
+		dashModalMessage(DI_WARNING, "Internet unavailable", dashboardIpNetworkError(), NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	dashSoundMaintain();
+	if (dashHddInstallPrepareStorage(&install) < 0) {
+		dashModalMessage(DI_WARNING, "RiptOPL unavailable",
+		                 install.error[0] ? install.error : "Could not prepare ATA storage for RiptOPL.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_RIPTOPL_SETUP))) {
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	j->existing = state;
+	j->existing_launcher = install.game_launcher;
+	if (!runJob(j, state.has_riptopl ? "Updating RiptOPL" : "Setting up RiptOPL", 0)) {
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "RiptOPL setup failed",
+		                 install.error[0] ? install.error : "Could not install RiptOPL.", NULL);
+	} else {
+		dashModalMessage(DI_CHECK, state.has_riptopl ? "RiptOPL updated" : "RiptOPL installed",
+		                 "RiptOPL and Ember assets are installed and added to HOSDMenu.", NULL);
+	}
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
 /* Check on opening Options so removing/replacing the ELF takes effect. */
 static int systemAppStatus(const char *relative_path)
 {
@@ -1901,7 +2222,9 @@ static void partitionMenu(void)
 		A_ENABLE_BOOT_FLAG,
 		A_DP_REPAIR,
 		A_DISK_ID_REPAIR,
-		A_INSTALL_GAME
+		A_INSTALL_GAME,
+		A_EXISTING_HOSD,
+		A_RIPTOPL_SETUP
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
@@ -1912,11 +2235,18 @@ static void partitionMenu(void)
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
 	can_install = !type_e && !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
 #endif
+	int can_hosd = 0;
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	can_hosd = !type_e && !console_is_PSX && hm.formatted && (hm.filesystem & HDD_FS_APA);
+#endif
 	int dp_repair = 0;
 #if !defined(NO_IOP_RESET) && defined(EXFAT)
 	dp_repair = !type_e && !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
 #endif
-	int hosdmenu = (can_hide || can_install || dp_repair) ? systemAppStatus(HDD_HOSDMENU_PATH) : 0;
+	int hosdmenu = (can_hide || can_install || dp_repair || can_hosd) ? systemAppStatus(HDD_HOSDMENU_PATH) : 0;
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	int riptopl = (can_install && hosdmenu > 0) ? systemAppStatus(HDD_RIPTOPL_PATH) : 0;
+#endif
 	const char *retry_detail = "Check failed. Reopen Options.";
 	const char *hosd_detail = hosdmenu < 0 ? retry_detail : NULL;
 #define ADD(ic, lab, det, dis, id) \
@@ -1958,6 +2288,14 @@ static void partitionMenu(void)
 		ADD(DI_TOOLS, "Repair for PSBBN DP PC tools...", NULL, 0, A_DP_REPAIR);
 	if (dp_repair)
 		ADD(DI_TOOLS, "Repair A2 disk ID...", NULL, 0, A_DISK_ID_REPAIR);
+	if (can_hosd)
+		ADD(DI_TOOLS, hosdmenu > 0 ? "Repair / update HOSDMenu..." : "Install HOSDMenu...",
+		    hosd_detail, hosdmenu < 0, A_EXISTING_HOSD);
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	if (can_install && hosdmenu > 0)
+		ADD(DI_TOOLS, riptopl > 0 ? "Update RiptOPL game launcher..." : "Set up RiptOPL game launcher...",
+		    riptopl < 0 ? retry_detail : "Adds HOSDMenu launcher on A2/Type D", riptopl < 0, A_RIPTOPL_SETUP);
+#endif
 	int resume = type_e ? 0 : resumeStatus();
 	if (resume)
 		ADD(DI_REFRESH, "Resume installation...", resume < 0 ? retry_detail : NULL,
@@ -2019,6 +2357,12 @@ static void partitionMenu(void)
 			break;
 		case A_DISK_ID_REPAIR:
 			actDiskIdRepair();
+			break;
+		case A_EXISTING_HOSD:
+			actExistingHosd();
+			break;
+		case A_RIPTOPL_SETUP:
+			actRiptoplSetup();
 			break;
 		case A_RESUME:
 			actResume();

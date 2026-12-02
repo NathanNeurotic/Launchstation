@@ -28,12 +28,28 @@ the user explicitly chooses to replace them.
 - The host formatter tests now use NTFS sparse files on Windows. Setting the
   sparse attribute and extending the logical length with the native file API
   avoids the Windows CRT zero-filling a multi-gigabyte fixture.
+- IOP `installBoundary()` in `iop/hdd_format/main.c` accepts `APAJ-D\0\0`
+  hybrid layouts (MBR entry 0 type `0x07`, entries 1 to 3 zeroed, write limit
+  aligned to the 128 MiB APA boundary) while rejecting `APAJ-E`.
+- Existing-drive HOSDMenu install and repair landed across
+  `src/hdd_install_existing.c`, `src/hdd_format_ps2.c`, `src/hdd_install_ps2.c`,
+  and `src/dash_hdd.c` (`include/hdd_format.h`, `include/hdd_install.h`). The
+  inspector classifies plain APA, legacy/modern A2, and Type D layouts (rejecting
+  Type E and damaged MBRs), stages and hashes payloads before target writes,
+  backs up existing `hdd0:__mbr` boot sectors to `pfs1:/osdmenu/OSDMBR.XLF.bak`
+  and overwritten `hosdmenu.elf` to `.bak` once, preserves existing `OSDMBR.CNF`
+  and `OSDMENU.CNF`, and leaves the console HDD boot flag as a separate action.
+- Explicit, idempotent RiptOPL game-launcher setup (`hddInstallRiptoplResolve`,
+  `hddInstallRiptoplDownload`, `hddInstallRiptoplApply`, and
+  `hddExistingMergeMenuRiptopl`) installs the launcher runtime on A2 or Type D,
+  preserves `ata0:/settings_riptopl.cfg` and existing `OSDMENU.CNF` items, and
+  creates or updates `PP.LAUNCHER` only when requested.
 
 Base at the start of the work was `master` at `d54e93d`. Type D format-only
 support and the A2 nonzero disk ID fix were already on that base. The latter
 also includes an explicit repair for older A2 disks whose headers still verify.
 
-## Image-only validation
+## Validation results by environment
 
 Use only new, disposable regular files in a private test directory. Never pass
 a raw disk, a host volume, a mounted image, or an existing emulator HDD to the
@@ -43,48 +59,102 @@ profile with separate BIOS, settings, logs and memory-card paths, with shared
 folders, network adapters and memory cards disabled for local disk testing.
 Keep an immutable image baseline and use a fresh sparse fixture for every
 destructive or interruption case. Avoid ordinary Windows file copies of large
-sparse images unless the copy operation has verified it preserves sparse ranges.
+sparse images unless the copy operation preserves sparse ranges (such as Win32
+`FSCTL_QUERY_ALLOCATED_RANGES` / `FSCTL_SET_SPARSE` on NTFS).
 
-Host checks passed for the 64 GiB sparse-image formatter and allocation suite,
-Type E primary and backup GPT validation, HDD Manager action gating, PSU and game
-metadata, and PSBBN language and resume behavior.
-The standard LLVM PS2 build passed with the installed local SDK, as did the docs
-site build. The Windows runs for Linux-oriented test harnesses used the local
-GCC/zlib dependencies and, where needed, launcher shims. These checks cover
-structure and selected failure paths. Record emulator and real-console boot
-results separately.
+### Host verification
 
-The 40 GiB image reached the Type D format screen in RIPPCSX2
-(`v2.9.96-rippcsx2.2`) and upstream PCSX2 (`v2.9.168`). Both returned
-`-EIO` during the final GPT-area clear. Both DEV9 logs report an invalid LBA
-at `83886080`, the exclusive sector count. The current emulator source
-compares an exclusive transfer end with an inclusive maximum LBA. The
-Launchstation build used in these runs contains the PSBBN download fix.
-The newer Type E and RiptOPL changes have passed host checks and compilation.
+- All 31 `tests/test_hdd_*.py` host suites (including `test_hdd_existing_hosd.py`
+  and `test_hdd_riptopl_setup.py`) passed under WSL2 `python3` with `gcc` and
+  `zlib`. Windows `python tests/test_hdd_format.py` passed against `libz.dll`.
+- Standard PS2 LLVM build (`ps2build v2026.11.06`) passed and produced
+  `wLaunchELF-packed.elf` (`2,038,272` bytes packed). The docs site build passed
+  on the earlier checkpoint (`e0ba663`).
+- Two 40 GiB Type D sparse baselines formatted in patched PCSX2
+  (`type-d-patched-min.raw` with `0 MiB` additional reserve and
+  `type-d-patched-res2g.raw` with `2048 MiB` additional reserve) passed host
+  inspection on fresh sparse clones (`type-d-patched-min-clone.raw`,
+  `type-d-patched-res2g-clone.raw`):
+  - `hddProbeFilesystem` + `hddApaLimit`: returned `fs=2 (exFAT)` and exact
+    boundary limits (`4718592` sectors / `2304 MiB` minimal; `8912896` sectors /
+    `4352 MiB` with +2 GiB reserve).
+  - `sfdisk -l`: MBR partition 1 type `0x07` starts at sector `4718592`
+    (`79167488` sectors / `37.8 GiB`) and sector `8912896` (`74973184` sectors /
+    `35.8 GiB`), both ending at sector `83886079`.
+  - `dosfstools` `fsck.fat 4.2 -n`: clean (`3 files, 33/31707 clusters`) on the
+    `124 MiB` FAT16 `RECOVERY` partition at byte offset `2151677952`.
+    `apa_index.gz` (`130,724` bytes on min; `130,726` bytes on +2 GiB)
+    decompresses byte-for-byte equal to the first `128 MiB` (`SHA-1`
+    `97ff5b96082192190095f241672cc8f1252763fd` on min;
+    `7b03d981345aabf13243813b85b91712df36faa7` on +2 GiB).
+  - Recovery test on `type-d-patched-min-corrupt.raw`: wiping LBA `0..7` broke
+    the probe (`probe_rc=0 fs=0`, `apa_limit_rc=-5`), and extracting and
+    gunzipping `apa_index.gz` from FAT16 `RECOVERY` back to LBA `0` restored
+    the exact 128 MiB SHA-1 and probe output.
+  - Berion `ps2hdh_dlc22` read-only scripts (`PS2 APA Chain List.py` and
+    `PS2 APA Chain Analysis.py`): validated all 7 APA partitions (`__mbr`,
+    `__net`, `__system`, `__sysconf`, `__common`, `__.recovery`, `+OPL`), last
+    occupied LBA `4718591`, APA size `2304 MiB`. Note an interoperability gap:
+    Launchstation writes `apa_index.gz` and `README.TXT` in `__.recovery`, while
+    `ps2hdh_dlc22` `PS2 HDD Tasker.sh` Option C reads `apa_index.xz`.
+  - `exfatprogs 1.2.2` (`fsck.exfat -n`): clean on initial exFAT slices and clean
+    (`directories 2, files 0`) after creating a directory from the PS2 UI.
 
-- Local evidence is in the sibling `launchstation-hdd-lab-20261202` directory.
-  See `logs/type-d-format.log` and `logs/newer/emulog.txt`. Its `control.py`
-  checks the exact per-profile sparse file before launching DEV9.
-- For an end-to-end rerun, use a separate emulator build with the LBA-range
-  correction. Verify last-sector single and multi-sector reads and writes,
-  plus rejection of requests starting at the exclusive sector count. Preserve
-  Launchstation's tail cleanup and use disposable images for all reruns.
-- While the emulator build is pending, seed sparse images on the host and
-  boot them to exercise existing-drive behavior independently of the format
-  wizard. For payload-writing tests, use a pinned reference manifest,
-  temporary files and generated test content or locally supplied assets.
-  Stage network inputs before writes. Use an isolated guest that can see only
-  its test disk if a reference tool genuinely requires a block device.
+### Emulator verification
+
+Initial 40 GiB runs in RIPPCSX2 (`v2.9.96-rippcsx2.2`) and upstream PCSX2
+(`v2.9.168`) returned `-EIO` (`Invalid LBA 83886080`) during the final GPT-area
+clear. A private PCSX2 build (`pcsx2-private-src`, Qt `6.11.2`) running in an
+isolated portable profile (`emu-patched`, `HostFs=false`, `EthEnable=false`,
+memory cards disabled) uncovered and fixed two DEV9 ATA bugs:
+
+1. `ATA_State.cpp` (`HDD_CanAccess`) and `ATA_Transfer.cpp`
+   (`HDD_SetErrorAtTransferEnd`): compared exclusive transfer ends against the
+   inclusive maximum LBA and advanced `currSect++` past the valid sector count.
+   A standalone bounds check verified single- and multi-sector transfers ending
+   at `maxLBA` and rejection of transfers starting at `totalSectors`.
+2. `ATA_Transfer.cpp` (`IO_Thread` and `HDD_ReadSync`): checked pending reads
+   before pending writes and cleared `ioWrite` while paused in `HDD_ReadSync`,
+   causing read-after-write verification (such as `src/hdd_format.c` exFAT boot
+   sector readback) to see stale zeros and fail with `-EIO`. Draining
+   `writeQueue` before `IO_Read` resolved it.
+
+With both fixes, PCSX2 `unittests` (`common_test`, `core_test`) passed (`2/2`),
+and `emu-patched` verified:
+
+- Fresh Type D format completed end-to-end with `0` DEV9/ATA errors on both
+  `type-d-patched-min.raw` (`2.2 GB used | 0 MB APA free | 40.0 GB | 7 partitions`)
+  and `type-d-patched-res2g.raw` (`2.2 GB used | 2.0 GB APA free | 40.0 GB | 7 partitions`).
+- Cold restart reopen on sparse clones (`type-d-patched-min-clone.raw`,
+  `type-d-patched-res2g-clone.raw`, and restored `type-d-patched-min-corrupt.raw`)
+  preserved `APA Jail (APA + exFAT)`, all 7 APA partitions, and `ata0:/` (`GAMES`)
+  mounting with `0` DEV9/ATA errors.
+- HDD Manager Options displayed `Install HOSDMenu...` active on Type D while
+  keeping `Enable HDD boot flag...` separate. Opening `ata0:/` in the File
+  Browser created folder `qw`, which persisted across a second cold restart.
+
+Still pending in the emulator: fresh PSBBN DP install on A2, interruption and
+resume across all stages, cold PSBBN boot, CosmicScale PC-tool validation on a
+clone, live HOSDMenu + RiptOPL installation and menu-entry launch checks on
+existing plain APA / A2 / Type D drives, standalone HDD-OSD, and Type E journal
+and `>2 TiB` tests.
+
+### Real-console verification
+
+All fresh formats, installers, boot flags, HOSDMenu/RiptOPL launches, standalone
+HDD-OSD, physical adapters and `>2 TiB` support remain pending on real console
+hardware. Local evidence from the virtual-drive runs is kept out of Git in the
+sibling `launchstation-hdd-lab-20261202` directory.
 
 ## Remaining work in dependency order
 
 | Area | Remaining implementation and acceptance |
 | --- | --- |
 | Shared disk compatibility | Contain every allocation within the verified APA reservation. Test plain APA, legacy A2, Berion D/E and unknown or damaged layouts, including reduced reserves and mixed 8/128 MiB extents. Verify labels and read-back without trusting the advisory word at 0xE8. Preserve in-place data and identify nonstandard variants without silently repairing them. |
-| APA Jail D | Run Launchstation's existing D formatter end to end on the corrected emulator. Reopen it, confirm recovery FAT16 at 2 GiB + 4 MiB, `__.recovery`, `+OPL`, the `GAMES` exFAT volume, and repeat reads and writes across restarts. Confirm PS2 HDD Helper can restore the Launchstation gzip snapshot or negotiate its recovery file handling with Berion. Cover both minimal reserve and sufficient room for app/game entries. |
+| APA Jail D | Fresh formatting (0 MiB and +2048 MiB reserves), cold reopen across restarts, `GAMES` exFAT R/W (`ata0:`), `fsck.fat`/`fsck.exfat`, FAT16 `__.recovery` at `2151677952`, `apa_index.gz` byte-for-byte restore, and Berion chain checks passed on host and patched PCSX2. Remaining: decide whether to also emit or support `apa_index.xz` for `ps2hdh_dlc22` `PS2 HDD Tasker.sh` interoperability, and test on real console hardware. |
 | PSBBN DP on A2 | Complete fresh install from the CosmicScale package, then boot PSBBN, enter HOSDMenu and launch an installed item. Test resume before payload publication, during payload writes, during bootstrap publication and after publication before cleanup. Run minimal and ample reserve cases. Check CosmicScale's PC tooling against a clone of the finished disk, including MBR partition 3, `OPL`, `version.txt`, restore metadata and preservation of games, apps and saves. Keep PSBBN's own online updater as the update path once installed. |
-| HOSDMenu on an existing drive | Add explicit install and repair actions on validated plain APA, A2 and D. Reuse payload and read-back logic from the fresh installer. Inventory existing boot code, HOSDMenu files and alternate boot routes before writes. Stage and verify payloads before commit, preserve existing settings, back up overwritten files and bootstrap, and leave the console HDD boot flag as a separate action. Verify clean, existing, interrupted and retry cases. |
-| HOSDMenu games and apps | Reuse the PSBBN runtime installer for an explicit, idempotent RiptOPL setup action and preserve existing launcher configuration. Use the bounded allocator to plan the 8 MiB entries, retaining retry and skip behavior when a launcher already exists. Verify install, display, rename, hide, removal and actual boot on A2/D. Investigate a PFS-backed PSU workflow for plain APA, which has no `ata0:/APPS` FAT/exFAT area. Validate a plain-APA content path before advertising it. |
+| HOSDMenu on an existing drive | Implemented and host-tested on plain APA, A2 and Type D (`src/hdd_install_existing.c`, `test_hdd_existing_hosd.py`); Options row verified in emulator on Type D. Remaining: emulator install/repair, interruption, retry and HOSDMenu cold boot on existing plain APA, A2 and Type D drives, plus real console tests. |
+| HOSDMenu games and apps | Explicit, idempotent RiptOPL setup implemented and host-tested (`hddInstallRiptoplApply`, `test_hdd_riptopl_setup.py`). Remaining: live emulator RiptOPL setup, ISO entry display/rename/hide/removal and launch verification on A2/D, plain-APA PFS-backed PSU workflow investigation, and real console tests. |
 | HDD-OSD | Identify the supported Sony HDD-OSD versions, BIOS/region combinations, startup entry and required on-disk files from available reference installations. First test adding a native Browser entry to an existing installation through its own install path. Then implement standalone install and restore using user-supplied payloads and verified backups. Test icons, list entries, launch/return, cold boot and recovery from an interrupted write. Verify which entries require native executable metadata instead of HOSDMenu's PATINFO launch convention. |
 | APA Jail E creation and use | Confirm the scope of journal overlap and how the actual PS2/PC readers behave after boots, writes and recovery. Berion's journal backup range is 254 sectors starting at LBA 8 (8–261 inclusive). Verify restore and allocator behavior before exposing any new write path. Widen capacity and sector addressing through the ATA, BDM and format paths before offering full E format and mounting above 2 TiB. Exercise small, exact-boundary and >2 TiB sparse fixtures before console acceptance. |
 

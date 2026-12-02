@@ -268,6 +268,9 @@ static int dashHddSystemFile(const char *path){(void)path;return -ENOENT;}
 static int pfsProbeMount(const char*p,char d[16],int*slot){(void)p;(void)d;(void)slot;return -ENOENT;}
 static int pfsProbeClose(int slot,int result){(void)slot;return result;}
 static void dpRepairRun(HddJob*j){j->ret=-ENOENT;}
+static void existingInspectRun(HddJob*j){j->ret=-ENOSYS;}
+static void existingHosdRun(HddJob*j){j->ret=-ENOSYS;}
+static void riptoplSetupRun(HddJob*j){j->ret=-ENOSYS;}
 ''' + vmc_unmount + "\n" + release + job + r'''
 int main(void) {
     HddJob j = {0};

@@ -134,6 +134,48 @@ int hddInstallFindStage(HddInstall *install);
 int hddInstallPfsPartition(HddInstall *install, unsigned mb, const char *name, unsigned slot);
 int hddInstallCleanup(HddInstall *install);
 
+/* Existing-drive HOSDMenu install/repair and explicit RiptOPL setup. */
+enum {
+    HDD_EXISTING_NONE = 0,
+    HDD_EXISTING_PLAIN_APA = 1,
+    HDD_EXISTING_A2 = 2,
+    HDD_EXISTING_TYPE_D = 3
+};
+enum {
+    HDD_ROUTE_NONE = 0,
+    HDD_ROUTE_HOSDMENU = 1 << 0,
+    HDD_ROUTE_PSBBN = 1 << 1,
+    HDD_ROUTE_FHDB = 1 << 2,
+    HDD_ROUTE_PS2BBL = 1 << 3,
+    HDD_ROUTE_OTHER_MBR = 1 << 4
+};
+typedef struct {
+    unsigned layout;
+    uint32_t total_sectors, apa_sectors, write_limit;
+    uint32_t mbr_start, mbr_sectors;
+    unsigned routes;
+    int has_hosdmenu, has_mbr_cnf, has_menu_cnf, has_osd100;
+    int has_riptopl, has_settings_riptopl, has_pp_launcher;
+} HddExistingState;
+
+int hddExistingClassifyLayout(unsigned fs, const unsigned char sector0[512],
+                              uint32_t total_sectors, uint32_t apa_sectors,
+                              unsigned *layout, uint32_t *write_limit,
+                              uint32_t *mbr_start, uint32_t *mbr_sectors);
+int hddExistingDefaultMbrConfig(const HddExistingState *state, const char *commit,
+                                char *out, size_t capacity);
+int hddExistingDefaultMenuConfig(const HddExistingState *state, const char *commit,
+                                 char *out, size_t capacity);
+int hddExistingMergeMenuRiptopl(const char *existing, unsigned game_launcher,
+                                char *out, size_t capacity);
+int hddExistingSummary(const HddExistingState *state, int riptopl_action,
+                       char *body, size_t capacity);
+int hddInstallExistingHosdCopy(HddInstall *install, const HddExistingState *state);
+int hddInstallRiptoplResolve(HddInstall *install);
+int hddInstallRiptoplDownload(HddInstall *install);
+int hddInstallRiptoplApply(HddInstall *install, const HddExistingState *state,
+                           int update_pp_launcher);
+
 /* Installer progress/log: one serialized writer, UI snapshots, no
  * file I/O while the log lock is held. Times are elapsed milliseconds. */
 enum {

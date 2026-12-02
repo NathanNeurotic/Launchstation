@@ -136,7 +136,7 @@ ui += r'''
 enum {DI_PLUS, DI_ARCHIVE_EXTRACT, DI_CLOSE, DI_EDIT, DI_HIDE, DI_SHOW, DI_BOOT_FLAG, DI_BOOT_FLAG_ENABLED, DI_DISC, DI_TEXT, DI_SETTINGS, DI_INFO, DI_REFRESH, DI_TOOLS};
 typedef struct {int icon;const char *label,*detail;int disabled;} DashMenuItem;
 static struct { HddPart *parts; int n,formatted,filesystem,seen,status,present,resume_checked; } hm;
-static int console_is_PSX, hosd_result, resume_result, launcher_result, select_game, game_calls;
+static int console_is_PSX, hosd_result, resume_result, launcher_result, select_game, game_calls, seen_extra;
 static int systemAppStatus(const char *path){
     if (!strcmp(path, HDD_HOSDMENU_PATH)) return hosd_result;
     assert(!strcmp(path, HDD_RIPTOPL_PATH));
@@ -161,6 +161,8 @@ static int runBootFlagJob(int op,int *result){(void)op;(void)result;assert(0);re
 static void actEnableBootFlag(void){assert(0);}
 static void actDpRepair(void){assert(0);}
 static void actDiskIdRepair(void){assert(0);}
+static void actExistingHosd(void){assert(0);}
+static void actRiptoplSetup(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}
 static void dashHddInstallGame(void){game_calls++;}
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int n,int initial){
@@ -170,11 +172,13 @@ static int dashModalMenu(const char *title,const char *subtitle,const DashMenuIt
         if(!strcmp(items[i].label,"Install apps from PSU...")){bit=1;result=hosd_result;}
         if(!strcmp(items[i].label,"Hide in HOSDMenu HDD Browser")){bit=2;result=hosd_result;}
         if(!strcmp(items[i].label,"Resume installation...")){bit=4;result=resume_result;}
+        if(!strcmp(items[i].label,"Install HOSDMenu...")||!strcmp(items[i].label,"Repair / update HOSDMenu...")){bit=8;result=hosd_result?hosd_result:1;}
+        if(!strcmp(items[i].label,"Set up RiptOPL game launcher...")||!strcmp(items[i].label,"Update RiptOPL game launcher...")){bit=16;result=launcher_result?launcher_result:1;}
         if(select_game&&!strcmp(items[i].label,"Add PS2 games to the HDD menu..."))return i;
         if(!bit)continue;
         assert(result&&items[i].disabled==(result<0));
         if(result<0)assert(items[i].detail&&strstr(items[i].detail,"Reopen Options"));
-        hm.seen|=bit;
+        if(bit>=8)seen_extra|=bit; else hm.seen|=bit;
     }
     return -1;
 }
@@ -211,6 +215,10 @@ int main(void){HddPart p={.name="PP.APP",.type=0};
  }
  setup();game_calls=0;resume_result=1;hm.seen=0;hm.filesystem|=HDD_FS_APA_JAIL_E;
  partitionMenu();assert(!game_calls&&!errors&&hm.seen==2);
+ select_game=0;resume_result=0;hm.filesystem=HDD_FS_APA|HDD_FS_EXFAT;
+ hosd_result=0;launcher_result=0;seen_extra=0;partitionMenu();assert(seen_extra==8);
+ hosd_result=1;launcher_result=1;seen_extra=0;partitionMenu();assert(seen_extra==(8|16));
+ hm.filesystem|=HDD_FS_APA_JAIL_E;seen_extra=0;partitionMenu();assert(seen_extra==0);
  puts("PASS: exact rename IDs, full keyboard length, HOSDMenu hide/show, long-name refusal, retained mounts, VMC protection and useful error results");
  puts("PASS: unavailable menu probes show disabled actions and a retry hint");
 }
