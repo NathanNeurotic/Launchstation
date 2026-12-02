@@ -7,6 +7,7 @@
 #include "usbd_macro.h"
 #include "thbase.h"
 #include "thsemap.h"
+#include "intrman.h"
 #include "gipusb.h"
 
 IRX_ID("gipusb", 1, 0);
@@ -30,6 +31,10 @@ static u8 out_buf[GIP_BUF_SIZE] __attribute__((aligned(64)));
 static volatile int io_armed = 0;
 
 static gipusb_device gip;
+static u16 gip_vid, gip_pid;
+// Rumble cache: the last level the pad actually accepted. 0xFF means unknown, so the next request is sent.
+static u8 gip_rumble_last[2] = {0xFF, 0xFF};
+
 
 static int usb_probe(int devId);
 static int usb_connect(int devId);
@@ -64,6 +69,18 @@ static int usb_probe(int devId)
     return gip_is_interface(interface);
 }
 
+static void gip_neutral(void)
+{
+    int i;
+
+    gip.data[0] = 0xFF;
+    gip.data[1] = 0xFF;
+    for (i = 2; i < 6; i++)
+        gip.data[i] = 0x80;
+    for (i = 6; i < GIPUSB_PAD_SIZE; i++)
+        gip.data[i] = 0x00;
+}
+
 static void usb_release(void)
 {
     if (gip.inEndp >= 0)
@@ -78,6 +95,10 @@ static void usb_release(void)
     gip.outEndp = -1;
     gip.devId = -1;
     gip.status = GIPUSB_STATE_DISCONNECTED;
+    // The next pad starts from neutral, with no rumble level carried over from this one.
+    gip_neutral();
+    gip_rumble_last[0] = 0xFF;
+    gip_rumble_last[1] = 0xFF;
 }
 
 static int usb_connect(int devId)
@@ -110,6 +131,8 @@ static int usb_connect(int devId)
     }
 
     gip.devId = devId;
+    gip_vid = device->idVendor;
+    gip_pid = device->idProduct;
     gip.status = GIPUSB_STATE_CONNECTED;
     gip.controlEndp = UsbOpenEndpoint(devId, NULL);
 
@@ -150,13 +173,17 @@ static int usb_disconnect(int devId)
 
 static void out_cb(int resultCode, int bytes, void *arg)
 {
+    // A failed output transfer (rumble or power-on) makes the cache unknown, so the next request is sent again.
+    if (resultCode != USB_RC_OK) {
+        gip_rumble_last[0] = 0xFF;
+        gip_rumble_last[1] = 0xFF;
+    }
 }
 
 // Rumble: GIP_CMD_RUMBLE 0x09 with 9 payload bytes, as xpad.c sends it:
 //   payload[0] unused, [1] motors (0x0F = all), [2] left trigger, [3] right trigger,
 //   [4] strong motor, [5] weak motor, [6] duration (0xFF = until changed), [7] delay, [8] repeat.
 static u8 gip_rumble_buf[16] __attribute__((aligned(64)));
-static u8 gip_rumble_last[2];
 
 static void gip_set_rumble(u8 strong, u8 weak)
 {
@@ -166,8 +193,6 @@ static void gip_set_rumble(u8 strong, u8 weak)
     // Send only on change: the EE polls every frame and the motors do not need repeats.
     if (gip_rumble_last[0] == strong && gip_rumble_last[1] == weak)
         return;
-    gip_rumble_last[0] = strong;
-    gip_rumble_last[1] = weak;
 
     for (int i = 0; i < 16; i++)
         gip_rumble_buf[i] = 0;
@@ -180,12 +205,18 @@ static void gip_set_rumble(u8 strong, u8 weak)
     gip_rumble_buf[9] = weak;
     gip_rumble_buf[10] = 0xFF;
 
-    UsbInterruptTransfer(gip.outEndp, gip_rumble_buf, 13, out_cb, NULL);
+    // The level counts as delivered only when the transfer was accepted; otherwise the next request retries it.
+    if (UsbInterruptTransfer(gip.outEndp, gip_rumble_buf, 13, out_cb, NULL) == USB_RC_OK) {
+        gip_rumble_last[0] = strong;
+        gip_rumble_last[1] = weak;
+    }
 }
 
 // Converts an input report (cmd 0x20) into the PS2 padButtonStatus layout.
 static void gip_parse(const u8 *d)
 {
+    u8 nd[GIPUSB_PAD_SIZE];
+    int k;
     const u8 b4 = d[4];
     const u8 b5 = d[5];
     const u16 lt = (u16)(d[6] | (d[7] << 8));
@@ -216,28 +247,37 @@ static void gip_parse(const u8 *d)
     const int r2 = (rt >> 2) >= GIP_TRIGGER_DIGITAL;
 
     // Same bit layout as the DS4 mapping in ds34usb: inverted, active-low bytes.
-    gip.data[0] = (u8)~(select | (l3 << 1) | (r3 << 2) | (start << 3) | (up << 4) | (right << 5) | (down << 6) | (left << 7));
-    gip.data[1] = (u8)~(l2 | (r2 << 1) | (l1 << 2) | (r1 << 3) | (triangle << 4) | (circle << 5) | (cross << 6) | (square << 7));
+    nd[0] = (u8)~(select | (l3 << 1) | (r3 << 2) | (start << 3) | (up << 4) | (right << 5) | (down << 6) | (left << 7));
+    nd[1] = (u8)~(l2 | (r2 << 1) | (l1 << 2) | (r1 << 3) | (triangle << 4) | (circle << 5) | (cross << 6) | (square << 7));
 
     // PS2 sticks: 0x00 = left/up, 0xFF = right/down. Y is inverted, as in xpad.c.
-    gip.data[2] = (u8)(128 + (rx >> 8));
-    gip.data[3] = (u8)(127 - (ry >> 8));
-    gip.data[4] = (u8)(128 + (lx >> 8));
-    gip.data[5] = (u8)(127 - (ly >> 8));
+    nd[2] = (u8)(128 + (rx >> 8));
+    nd[3] = (u8)(127 - (ry >> 8));
+    nd[4] = (u8)(128 + (lx >> 8));
+    nd[5] = (u8)(127 - (ly >> 8));
 
     // Analog pressures, in the order the EE expects.
-    gip.data[6] = right ? 0xFF : 0x00;
-    gip.data[7] = left ? 0xFF : 0x00;
-    gip.data[8] = up ? 0xFF : 0x00;
-    gip.data[9] = down ? 0xFF : 0x00;
-    gip.data[10] = triangle ? 0xFF : 0x00;
-    gip.data[11] = circle ? 0xFF : 0x00;
-    gip.data[12] = cross ? 0xFF : 0x00;
-    gip.data[13] = square ? 0xFF : 0x00;
-    gip.data[14] = l1 ? 0xFF : 0x00;
-    gip.data[15] = r1 ? 0xFF : 0x00;
-    gip.data[16] = (u8)(lt >> 2);
-    gip.data[17] = (u8)(rt >> 2);
+    nd[6] = right ? 0xFF : 0x00;
+    nd[7] = left ? 0xFF : 0x00;
+    nd[8] = up ? 0xFF : 0x00;
+    nd[9] = down ? 0xFF : 0x00;
+    nd[10] = triangle ? 0xFF : 0x00;
+    nd[11] = circle ? 0xFF : 0x00;
+    nd[12] = cross ? 0xFF : 0x00;
+    nd[13] = square ? 0xFF : 0x00;
+    nd[14] = l1 ? 0xFF : 0x00;
+    nd[15] = r1 ? 0xFF : 0x00;
+    nd[16] = (u8)(lt >> 2);
+    nd[17] = (u8)(rt >> 2);
+
+    // Publish the whole report at once: gip_get_pad may run from interrupt context.
+    {
+        int state = 0;
+        CpuSuspendIntr(&state);
+        for (k = 0; k < GIPUSB_PAD_SIZE; k++)
+            gip.data[k] = nd[k];
+        CpuResumeIntr(state);
+    }
 }
 
 static void arm_in(void);
@@ -264,17 +304,44 @@ static void arm_in(void)
 }
 
 // Xbox One pads stay silent until they receive the power-on packet.
+// Xbox One S pads (045e:02ea, 045e:0b00) need this packet after the power-on one, as xpad.c sends it.
+static const u8 xboxone_s_init[] = {GIP_CMD_POWER, GIP_OPT_INTERNAL, GIP_SEQ0, 0x0f, 0x06};
+static u8 s_init_buf[16] __attribute__((aligned(64)));
+
 static void usb_config_set(int result, int count, void *arg)
 {
     int i;
+
+    // A configuration that did not take is not a pad: give the device back instead of reporting it running.
+    if (result != USB_RC_OK) {
+        DPRINTF("GIPUSB: configuration failed\n");
+        usb_release();
+        return;
+    }
 
     gip.status |= GIPUSB_STATE_CONFIGURED;
 
     for (i = 0; i < sizeof(power_on_packet); i++)
         out_buf[i] = power_on_packet[i];
 
-    UsbInterruptTransfer(gip.outEndp, out_buf, sizeof(power_on_packet), out_cb, NULL);
+    if (UsbInterruptTransfer(gip.outEndp, out_buf, sizeof(power_on_packet), out_cb, NULL) != USB_RC_OK) {
+        DPRINTF("GIPUSB: power-on not accepted\n");
+        usb_release();
+        return;
+    }
 
+    if ((gip_vid == 0x045e && (gip_pid == 0x02ea || gip_pid == 0x0b00))) {
+        for (i = 0; i < sizeof(xboxone_s_init); i++)
+            s_init_buf[i] = xboxone_s_init[i];
+        if (UsbInterruptTransfer(gip.outEndp, s_init_buf, sizeof(xboxone_s_init), out_cb, NULL) != USB_RC_OK) {
+            DPRINTF("GIPUSB: Xbox One S init not accepted\n");
+            usb_release();
+            return;
+        }
+    }
+
+    // Neutral until the first report of this pad; nothing from a previous pad is shown.
+    gip_neutral();
     gip.status |= GIPUSB_STATE_RUNNING;
     arm_in();
 }

@@ -79,6 +79,8 @@ static int dashTextEditorEx(const char *p, int n) { (void)p; (void)n; return 0; 
 static int settleBackgroundWork(const char *t) { (void)t; return 1; }
 static int argSidecarExists(const char *p) { (void)p; return 0; }
 static int riptoplGameUsesRiptopl(const char *p) { (void)p; return 0; }
+static char recent_as[256];
+static int recent_as_set;
 static void dashLaunchIsoWithRiptopl(const char *p, const char *t) { (void)p; (void)t; }
 static void dashLaunchDisc(const char *t, const char *id) { (void)t; (void)id; }
 static int dashLibLoadArgs(DashApp *a, char *b, int n) { (void)a; (void)b; (void)n; return 0; }

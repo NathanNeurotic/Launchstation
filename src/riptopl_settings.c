@@ -214,7 +214,14 @@ static int cfgPathFor(const char *iso_path, const char *gameID, char *out, size_
 
 	if (colon == NULL || colon[1] != '/')
 		return 0;
-	root_len = (int)(colon - iso_path) + 2; /* "dev:/" */
+	if (!strncmp(iso_path, "smb:/", 5)) {
+		/* smb:/<share>/... : the share is the root, so the CFG goes in smb:/<share>/CFG/ */
+		const char *share_end = strchr(iso_path + 5, '/');
+		if (share_end == NULL)
+			return 0;
+		root_len = (int)(share_end - iso_path) + 1;
+	} else
+		root_len = (int)(colon - iso_path) + 2; /* "dev:/" */
 	if (root_len >= (int)cap)
 		return 0;
 	return snprintf(out, cap, "%.*sCFG/%s.cfg", root_len, iso_path, gameID) < (int)cap;
