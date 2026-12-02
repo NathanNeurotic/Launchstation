@@ -472,7 +472,8 @@ int dashDevicesList(DashDevice *out, int max)
 		/* PS2 port 0 is mc0 (physical slot 1); port 1 is mc1 (slot 2).
 		 * Keep the label and actual filesystem mount tied to the same port.
 		 * Behind a multitap, mc2-mc7 are its slots B-D:
-		 * "Multitap Memory Card Slot 1-B (mc2:/)". */
+		 * "Multitap Memory Card Slot 1-B (mc2:/)". The port's own unit
+		 * keeps its plain name with or without a multitap. */
 		if (!mcUnitAvailable(port))
 			continue;
 		/* A multitap slot is listed only once a card answers in it, so

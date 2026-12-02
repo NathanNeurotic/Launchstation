@@ -86,7 +86,7 @@ static int fileXioMount(const char*mount,const char*part,int mode){char path[256
 static int fileXioUmount(const char*p){assert(!strcmp(p,"pfs3:"));return result(unlink(p));}
 static int fileXioRename(const char*from,const char*to){char a[256],b[256];if(!strncmp(from,"hdd0:",5)){partPath(a,from);partPath(b,to);from=a;to=b;}int r=result(rename(from,to));crashpoint();return r;}
 static uint64_t GetTimerSystemTime(void){return 0x12345678;}
-static int hddCreatePfsExtent(unsigned mb,const char*name){char path[256];assert(mb==8&&!strncmp(name,"+LSAPP.",7));snprintf(path,sizeof(path),"part/%s",name);assert(!mkdir(path,0700));create_count++;crashpoint();return 0;}
+static int hddCreatePfsExtent(unsigned mb,const char*name){char path[256];assert(mb==8&&(!strncmp(name,"+LSAPP.",7)||!strncmp(name,"+LSGAME.",8)));snprintf(path,sizeof(path),"part/%s",name);assert(!mkdir(path,0700));create_count++;crashpoint();return 0;}
 static int hddFormatPfs(const char *p){
     char path[256], marker[300], res[300];partPath(path,p);
     snprintf(marker,sizeof(marker),"%s/res/LSAPP.ID",path);unlink(marker);
@@ -94,7 +94,7 @@ static int hddFormatPfs(const char *p){
     format_count++;crashpoint();return 0;
 }
 int hddCheckAllocation(uint32_t sectors){assert(sectors==8*2048);allocation_checks++;return 0;}
-int InjectHddAppAssets(const char*part,const char*cnf,const char*settings,const void*list,unsigned ls,const void*del,unsigned ds){assert(part&&strstr(cnf,"ata0:/APPS/APP_TEST/BOOT.ELF")&&!strncmp(settings,"PS2X\n",5)&&list&&ls&&del&&ds);header_count++;crashpoint();return 0;}
+int InjectHddAppAssets(const char*part,const char*cnf,const char*settings,const void*list,unsigned ls,const void*del,unsigned ds){assert(part&&(strstr(cnf,"ata0:/APPS/APP_TEST/BOOT.ELF")||(!strncmp(part,"+LSGAME.",8)&&strstr(cnf,"arg = Final Fantasy X.iso\narg = SLUS_203.12\narg = DVD\narg = ata\n")))&&!strncmp(settings,"PS2X\n",5)&&list&&ls&&del&&ds);header_count++;crashpoint();return 0;}
 static const char commit[]="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 int hddInstallCommit(const char*json,char out[41]) {assert(!strcmp(json,"fixture"));strcpy(out,commit);return 1;}
 int cloudHttpRequest(const char*method,const char*host,const char*path,const char*headers,const void*body,int len,const char*ca,CloudHttpResponse*r,char*error,int cap){
@@ -105,7 +105,12 @@ void cloudHttpResponseFree(CloudHttpResponse*r){free(r->body);memset(r,0,sizeof(
 int cloudHttpDownloadAlignedFd(const char*url,int fd,const char*ca,int max,int*size,unsigned char digest[32],void (*progress)(int,int,void *),void*ctx,char*error,int cap){
     (void)ca;(void)error;(void)cap;downloads++;assert(strstr(url,commit)&&max==APP_MAX_ASSET&&!digest&&progress);
     const char *data;unsigned n;
-    if(strstr(url,"Game-Installer.sh")){
+    if(strstr(url,"HDD-OSD-Icon-Database")&&strstr(url,"/ico/")){
+        assert(strstr(url,"/ico/SLUS_203.12.ico"));if(asset_case==1)return -ENOENT;if(asset_case==2)return -EIO;data="game icon";n=strlen(data);
+    }else if(strstr(url,"/icons/ico/dvd.ico")){data="generic disc icon";n=strlen(data);
+    }else if(strstr(url,"psbbn-art-database")&&strstr(url,"/art/")){
+        assert(strstr(url,"/art/SLUS_203.12.png"));if(asset_case==1)return -ENOENT;data="\211PNG\r\n\032\n....game art....";n=strlen(data);
+    }else if(strstr(url,"Game-Installer.sh")){
         data=asset_case==4?"create_icon_sys() {\ncat <<EOL\nPS2X\ntitle0=$(evil)\nEOL\n}\n":
           "create_icon_sys() {\ncat > \"$icon_sys_filename\" <<EOL\nPS2X\ntitle0=$title\ntitle1=$publisher\nEOL\n}\n";n=strlen(data);
     }else if(strstr(url,"psbbn-art-database")){
@@ -134,7 +139,8 @@ for signature in ("static int join(", "static int flush(", "static int finish(",
                   "static int existingPartition(", "static int validateTarget(", "static int stageRestartable(",
                   "static int apiCommit(", "static void progress(", "static int download(", "static int assets(", "static int copyFile(",
                   "static int copyTree(", "static int removeTree(", "static int renameAbsent(",
-                  "static int pendingPartition(", "static int installHeader(", "static int stageAppFiles(", "static void apply("):
+                  "static int pendingPartition(", "static int installHeader(", "static int stageAppFiles(", "static void apply(",
+                  "static int gameDownload(", "static int gameAssets(", "static void gameApply("):
     code += function(signature)
 code += r'''
 static const unsigned char payload[52]={0x7f,'E','L','F',1,1,1,[16]=2,[18]=8};
@@ -168,6 +174,43 @@ static void verify(AppInstall*in,int update){
 int main(int argc,char**argv){
     assert(argc==3);int update=atoi(argv[1]),crash=atoi(argv[2]);
 
+    if(update==9){
+        /* PS2 game entry: assets with and without a matching icon/artwork, then
+         * the partition, with an interruption at every mutating step. */
+        static const char final[]="part/PP.SLUS-20312.01.FINAL_FANTASY";
+        AppInstall *in=calloc(1,sizeof(*in));GameQueue queue;memset(&queue,0,sizeof(queue));char pending[64];
+        assert(!mkdir("ata0:",0700)&&!mkdir("ata0:/stage",0700)&&!mkdir("part",0700));
+        in->queue=&queue;in->index=in->count=1;strcpy(in->stage,"ata0:/stage");
+        assert(!hddGameInspect("ata0:/DVD/Final Fantasy X.iso","SLUS_203.12",&in->game));
+        snprintf(pending,sizeof(pending),"part/%s",in->game.pending);
+        if(crash<0){
+            asset_case=-crash;int ret=gameAssets(in);
+            if(asset_case==2){assert(ret==-EIO&&downloads==2&&!create_count);free(in);return 0;} /* a network error is not "no icon" */
+            assert(!ret&&downloads==6&&metadata_requests==3); /* generic disc icon and artwork */
+            unsigned char*d=NULL;unsigned n=0;assert(!readFile("ata0:/stage/LIST.ICO",&d,&n,100)&&n==17&&!memcmp(d,"generic disc icon",17));free(d);
+            free(in);return 0;
+        }
+        assert(!gameAssets(in)&&downloads==4&&metadata_requests==3);
+        assert(!strcmp(in->settings,"PS2X\ntitle0=Final Fantasy X\ntitle1=\n"));
+        assert(!gameAssets(in)&&downloads==7&&metadata_requests==3); /* next game of the queue: template and versions kept */
+        operation=0;fault_at=crash;
+        if(!setjmp(crashed))gameApply(in);
+        else {
+            fault_at=0;
+            for(int i=0;i<32;i++)if(directories[i]){closedir(directories[i]);directories[i]=NULL;}
+            for(int fd=3;fd<256;fd++)close(fd);
+            unlink("pfs3:");in->mounted=0;
+            /* Never visible half-built; a retry reuses the private partition. */
+            if(access(final,F_OK)){unsigned before=create_count;gameApply(in);assert(create_count<=1||before==0);}
+            else in->result=0;
+        }
+        assert(in->result==0&&!access(final,F_OK)&&access(pending,F_OK)<0&&create_count==1&&header_count>=1);
+        char file[128];unsigned char*d=NULL;unsigned n=0;
+        snprintf(file,sizeof(file),"%s/res/info.sys",final);assert(!readFile(file,&d,&n,1024)&&strstr((char*)d,"title_id = SLUS-20312\n"));free(d);d=NULL;
+        snprintf(file,sizeof(file),"%s/res/jkt_001.png",final);assert(!readFile(file,&d,&n,100)&&!memcmp(d,"\211PNG",4));free(d);
+        if(!crash)assert(access("ata0:/stage",F_OK)<0);
+        printf("PASS operations=%d\n",operation);free(in);return 0;
+    }
     if(update==8){
         AppInstall *in=calloc(1,sizeof(*in));setup(in,0);
         rawFile("ata0:/stage/PACKAGE.NEW.PSU","partial",7);
@@ -273,4 +316,13 @@ with tempfile.TemporaryDirectory(prefix="hdd-app-install-") as tmp:
         for crash in range(1, operations + 1):
             with tempfile.TemporaryDirectory(dir=tmp) as work:
                 subprocess.run([str(tmp / "test"), str(update), str(crash)], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    for case in (-1, -2):
+        with tempfile.TemporaryDirectory(dir=tmp) as work:
+            subprocess.run([str(tmp / "test"), "9", str(case)], cwd=work, check=True)
+    with tempfile.TemporaryDirectory(dir=tmp) as work:
+        output = subprocess.check_output([str(tmp / "test"), "9", "0"], cwd=work, text=True)
+    for crash in range(1, int(re.search(r"operations=(\d+)", output)[1]) + 1):
+        with tempfile.TemporaryDirectory(dir=tmp) as work:
+            subprocess.run([str(tmp / "test"), "9", str(crash)], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    print("PASS: PS2 game entry assets, generic fallbacks, queue reuse and interruption at every step")
     print("PASS: app assets, cache verification, protected staging, pending ownership, hidden launcher updates and interruption replay")

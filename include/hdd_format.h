@@ -4,8 +4,12 @@
 #include <stdint.h>
 #include "hdd_filesystem.h"
 
-enum { HDD_FORMAT_APA, HDD_FORMAT_EXFAT, HDD_FORMAT_APA_JAIL };
+/* APA_JAIL is PSBBN DP's A2 layout, which its PC tools need. APA_JAIL_D is
+ * Berion's type D from the PS2 HDD Formatter of PS2 HDD Helper. */
+enum { HDD_FORMAT_APA, HDD_FORMAT_EXFAT, HDD_FORMAT_APA_JAIL, HDD_FORMAT_APA_JAIL_D };
 #define HDD_FORMAT_RECOVERY_MB 32u
+/* Type D: 128 MiB __.recovery and 128 MiB +OPL after the system partitions. */
+#define HDD_FORMAT_D_EXTRA_MB 256u
 #define HDD_FORMAT_CLUSTER_BYTES 32768u
 
 typedef struct {
@@ -21,7 +25,9 @@ typedef struct {
     int (*write)(void *, uint32_t, unsigned, const void *);
     int (*zero)(void *, uint32_t, uint32_t);
     int (*flush)(void *);
-    int (*apa)(void *);
+    /* Runs the existing APA formatter. For type D it also creates __.recovery
+     * (128 MiB, CFS) and +OPL (128 MiB, PFS) directly after __common. */
+    int (*apa)(void *, const HddFormatPlan *);
     void (*progress)(void *, const char *, uint32_t, uint32_t);
 } HddFormatIo;
 
@@ -37,6 +43,20 @@ uint32_t hddFormatUpper(uint32_t value);
  * and predict the driver's first eligible free slot / aligned append. */
 int hddApaLimit(HddFsReadSector read, void *context, uint32_t sectors, uint32_t *limit);
 int hddApaCanAllocate(HddFsReadSector read, void *context, uint32_t sectors, uint32_t size);
+/* Read-only check of an APA-Jail drive's exFAT label: 0 when it is OPL, 1
+ * with the corrected root directory sector for *lba when it is not. */
+int hddFormatLabelFix(HddFsReadSector read, void *context, uint32_t sectors,
+                      unsigned char sector[512], uint32_t *lba, uint32_t *apa);
+/* Read-only check of an A2 drive's MBR disk ID: 0 when it is set, 1 with the
+ * corrected sector 0 in sector when it is zero, negative when the APA header
+ * does not verify or the drive is not A2. */
+int hddFormatDiskIdFix(HddFsReadSector read, void *context, uint32_t serial, unsigned char sector[512]);
+/* Returns 0 when the exFAT label is OPL and 1 when it is not; with apply the
+ * label is then rewritten. The UI reloads the IOP when started is set. */
+int hddFormatRelabel(int apply, int *started, uint32_t *apa);
+/* Same for the disk ID: 0 when set, 1 when it was (or with apply, now is)
+ * zero and is fixed by rewriting sector 0 only. */
+int hddFormatDiskId(int apply, int *started);
 /* EE adapter. Call only with the HDD stack loaded. */
 int hddCheckAllocation(uint32_t sectors);
 int hddGetApaCapacity(uint32_t *sectors);

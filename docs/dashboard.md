@@ -63,7 +63,7 @@ hardware.
 
 ## Sections
 
-![Home dashboard with pinned sample applications](../docs-site/static/assets/ui/theme-osd.png)
+![Default theme (Crystal): floating application icons on a dark blue starfield, thin Emotion Engine lettering and a light-blue selected tab](../docs-site/static/assets/ui/theme-crystal.png)
 
 The five top-level tabs are **HOME, GAMES, FILES, TOOLS, SETTINGS**. Unlike the
 earlier modal browser shortcut, **FILES is now a full dashboard section**.

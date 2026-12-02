@@ -39,6 +39,40 @@ int hddApaLimit(HddFsReadSector read, void *ctx, uint32_t sectors, uint32_t *lim
         *limit = sectors;
         return 0;
     }
+    /* Berion's APA Jail type D: the only MBR entry is the exFAT volume, and
+     * the APA area is everything before it. */
+    if (!memcmp(b + 224, "APAJ-D", 6)) {
+        uint64_t start = get32(b + 454);
+        for (i = 462; i < 510; i++)
+            if (b[i]) return -EIO;
+        if (b[450] != 0x07 || !get32(b + 458) || start + get32(b + 458) > sectors) return -EIO;
+        *limit = (uint32_t)start & ~(APA_MIN_SECTORS - 1);
+        return *limit >= APA_MIN_SECTORS ? 0 : -EIO;
+    }
+    /* Berion's APA Jail type E: protective MBR and GPT. Entry 1 protects the
+     * APA area from sector 2048 and entry 2 is the PC volume. Both entries
+     * are in sector 2, which the APA journal (sector 8 onward) never touches;
+     * the entry array checksum is not tested because the journal breaks it.
+     * The limit is the end of the protection area itself, so no other GPT
+     * partition can lie below it; later entries, which the journal may have
+     * overwritten, need not be read. Entries 3 and 4 must still be unused. */
+    if (!memcmp(b + 224, "APAJ-E", 6)) {
+        static const unsigned char basic_data[16] = {0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44,
+                                                     0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7};
+        uint32_t first, last;
+        if (b[450] != 0xee || memcmp(b + 512, "EFI PART", 8) || get32(b + 512 + 72) != 2 ||
+            get32(b + 512 + 76) || get32(b + 512 + 80) < 2 || get32(b + 512 + 84) != 128) return -EIO;
+        ret = read(ctx, 2, b);
+        if (ret < 0) return ret;
+        first = get32(b + 128 + 32); last = get32(b + 128 + 40);
+        if (get32(b + 32) != 2048 || get32(b + 36) || get32(b + 44) || get32(b + 40) >= first ||
+            memcmp(b + 128, basic_data, 16) || get32(b + 128 + 36) || get32(b + 128 + 44) ||
+            last < first || last >= sectors) return -EIO;
+        for (i = 256; i < 512; i++)
+            if (b[i]) return -EIO;
+        *limit = (get32(b + 40) + 1) & ~(APA_MIN_SECTORS - 1);
+        return *limit >= APA_MIN_SECTORS ? 0 : -EIO;
+    }
     /* APA Jail A2: first MBR entry covers APA; following entries cover
      * recovery and FAT/exFAT. Reject unfamiliar/overlapping hybrid maps. */
     if (b[450] != 0x17 || get32(b + 454) != 2048) return -EIO;

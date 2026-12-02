@@ -30,4 +30,28 @@ assert 'argv[1] = (char *)((handoff_path != NULL) ? handoff_path : filename);' i
 assert 'if (strcmp(driver_name, "mass") == 0) {' in fs
 assert 'strcmp(bd->path, driver_name) == 0' in fs
 
+# Library, Recent and launch-key paths use the unnumbered mass: alias, which
+# the browser lists as usb0: (mapMassPathToFatFsPath). The exFAT build must
+# resolve it the same way before the header check and the loader, never open
+# it raw (raw mass: is mount slot 0, the internal drive when one is present).
+filer = (root / 'src/filer.c').read_text()
+assert 'mass_path[4] == \':\' ? "usb%d:%s" : "mass%d:%s"' in filer
+actions = (root / 'src/main_actions.c').read_text()
+start = actions.index('} else if (!strncmp(path, "mass", 4)) {')
+end = actions.index('} else if (!strncmp(path, "host:", 5)) {', start)
+mass = actions[start:end]
+exfat = mass[mass.index('#ifdef EXFAT'):mass.index('#endif')]
+assert "if (path[4] == ':') {" in exfat
+fix = exfat.index('genFixPath(path, fullpath)')
+check = exfat.index('checkELFheader(fullpath)')
+assert fix < check, 'resolve mass: before the header check'
+assert 'checkELFheader(path)' not in exfat
+assert 'goto ELFchecked;' in exfat
+
+# FMCB's mass:/FREEMCB.CNF means the USB stick, not mount slot 0.
+freemcb = actions[actions.index('static int cardUpdateIgnoresBrowser('):]
+freemcb = freemcb[:freemcb.index('\n}\n')]
+assert '#ifdef EXFAT' in freemcb
+assert freemcb.index('"usb0:/FREEMCB.CNF"') < freemcb.index('#else')
+
 print('ok: USB launches read the ELF from the live usbN: path')

@@ -55,6 +55,30 @@ int main(void) {
     strcpy(save.folder.name,"APP_MY_APP");save.count=1;entry(files,"BOOT.ELF",elf,sizeof(elf));
     assert(hddAppInspect(&save,&app)==0 && !strcmp(app.boot,"BOOT.ELF") && !strcmp(app.partition,"PP.APP_MY_APP"));
     char cnf[512],info[1024],settings[1024];
+    /* PS2 game entries: PSBBN DP's partition name, launcher and metadata. */
+    HddGame game;
+    assert(!hddGameInspect("ata0:/DVD/Final Fantasy X.iso","SLUS_203.12",&game));
+    assert(game.dvd&&!strcmp(game.title,"Final Fantasy X")&&!strcmp(game.title_id,"SLUS-20312"));
+    assert(!strcmp(game.partition,"PP.SLUS-20312.01.FINAL_FANTASY")&&strlen(game.partition)<=31);
+    assert(!strncmp(game.pending,"+LSGAME.",8)&&strlen(game.pending)==16);
+    assert(hddGameSystemCnf(&game,cnf)>0&&!strcmp(cnf,"BOOT2 = PATINFO\nHDDUNITPOWER = NICHDD\n"
+        "path = hdd0:__system:pfs:/launcher/RIPTOPL-RA-UNPAKT.ELF\ntitleid = SLUS_203.12\nnohistory = 1\n"
+        "arg = Final Fantasy X.iso\narg = SLUS_203.12\narg = DVD\narg = ata\nskip_argv0 = 0\n"));
+    assert(hddGameInfo(&game,info)>0&&strstr(info,"title = Final Fantasy X\ntitle_id = SLUS-20312\n")&&strstr(info,"publisher_id = \n"));
+    assert(hddGameIconSettings("create_icon_sys() {\ncat <<EOL\nPS2X\ntitle0=$title\ntitle1=$publisher\nEOL\n}\n",&game,settings)>0&&
+           !strcmp(settings,"PS2X\ntitle0=Final Fantasy X\ntitle1=\n"));
+    /* Older OPL naming, lower-case ID and extension, CD folder, punctuation and length. */
+    assert(!hddGameInspect("ata0:/cd/slus_203.12.Ratchet & Clank - Going Commando (USA) v2.00.ISO","slus_203.12",&game));
+    assert(!game.dvd&&!strcmp(game.id,"SLUS_203.12")&&!strcmp(game.title,"Ratchet & Clank - Going Commando (USA) v2.00"));
+    assert(!strcmp(game.partition,"PP.SLUS-20312.01.RATCHET_CLANK")&&!strcmp(game.file,"slus_203.12.Ratchet & Clank - Going Commando (USA) v2.00.ISO"));
+    assert(hddGameSystemCnf(&game,cnf)>0&&strstr(cnf,"arg = CD\n"));
+    assert(!hddGameInspect("ata0:/DVD/Pok\xc3\xa9mon_.iso","SLES_123.45",&game)&&!strcmp(game.title,"Pokmon_")&&!strcmp(game.partition,"PP.SLES-12345.01.POKMON"));
+    assert(!hddGameInspect("ata0:/DVD/\xe3\x82\xb2.iso","SLPS_123.45",&game)&&!strcmp(game.title,"SLPS-12345")&&!strcmp(game.partition,"PP.SLPS-12345.01.SLPS_12345"));
+    assert(hddGameInspect("mass0:/DVD/a.iso","SLUS_203.12",&game)==-ENOTDIR&&hddGameInspect("ata0:/APPS/a.iso","SLUS_203.12",&game)==-ENOTDIR);
+    assert(hddGameInspect("ata0:/DVD/sub/a.iso","SLUS_203.12",&game)==-EINVAL&&hddGameInspect("ata0:/DVD/a.zso","SLUS_203.12",&game)==-EINVAL);
+    assert(hddGameInspect("ata0:/DVD/a.iso","SLUS-20312",&game)==-EINVAL&&hddGameInspect("ata0:/DVD/a.iso","SLUS_2O3.12",&game)==-EINVAL);
+    assert(hddGameInspect("ata0:/DVD/a\nb.iso","SLUS_203.12",&game)==-EINVAL&&hddGameInspect("ata0:/DVD/.iso","SLUS_203.12",&game)==-EINVAL);
+    {char longname[160]="ata0:/DVD/";memset(longname+10,'A',100);strcpy(longname+110,".iso");assert(hddGameInspect(longname,"SLUS_203.12",&game)==-EINVAL);}
     assert(hddAppSystemCnf(&app,cnf)>0 && strstr(cnf,"path = ata0:/APPS/APP_MY_APP/BOOT.ELF\n"));
     assert(hddAppInfo(&app,info)>0 && strstr(info,"title = [APP] APP_MY_APP\n") && strstr(info,"content_type = 255\n"));
     assert(strstr(info,"title_id = APP-MY-APP\n"));

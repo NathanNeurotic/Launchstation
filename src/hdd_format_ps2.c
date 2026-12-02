@@ -6,6 +6,7 @@
 #include "hdd_install_recovery.h"
 #include "init.h"
 #include "dash_internal.h"
+#include <time.h>
 #include <loadfile.h>
 #include <sifrpc.h>
 
@@ -79,8 +80,39 @@ static int zeroDisk(void *ctx, uint32_t lba, uint32_t count)
 }
 static int flushDisk(void *ctx)
 { (void)ctx; return call(HF_FLUSH, 0, 0, 64, 64); }
-static int apaDisk(void *ctx)
-{ (void)ctx; return hddFormat(); }
+static int apaDisk(void *ctx, const HddFormatPlan *plan)
+{
+    static const char config[] = "hdd_partition=__common\r\n";
+    int ret = hddFormat(), fd, closed;
+    (void)ctx;
+    if (ret < 0 || plan->kind != HDD_FORMAT_APA_JAIL_D) return ret;
+    /* Berion's type D. The driver appends each partition to the chain, so
+     * __.recovery lands directly after __common; the formatter verifies it.
+     * +OPL exists so that an old OPL does not create it on top of exFAT. */
+    fd = fileXioOpen("hdd0:__.recovery,,,128M,CFS", FIO_O_CREAT | FIO_O_EXCL | FIO_O_RDWR, 0);
+    hddInstallLog("FORMAT type D: __.recovery rc=%d", fd);
+    if (fd < 0) return fd;
+    ret = fileXioClose(fd);
+    if (ret < 0) return ret;
+    ret = hddMakeFilesystem(128, "OPL", FS_GROUP_COMMON);
+    hddInstallLog("FORMAT type D: +OPL rc=%d", ret);
+    if (ret < 0) return ret;
+    /* Points OPL at __common, as PS2 HDD Helper does. */
+    ret = fileXioMount("pfs2:", "hdd0:__common", FIO_MT_RDWR);
+    if (ret < 0) return ret;
+    ret = fileXioMkdir("pfs2:/OPL", 0777);
+    if (ret >= 0 || ret == -EEXIST) {
+        fd = ret = fileXioOpen("pfs2:/OPL/conf_hdd.cfg", FIO_O_CREAT | FIO_O_TRUNC | FIO_O_WRONLY, 0666);
+        if (fd >= 0) {
+            ret = fileXioWrite(fd, config, sizeof(config) - 1);
+            ret = ret == (int)sizeof(config) - 1 ? 0 : ret < 0 ? ret : -EIO;
+            closed = fileXioClose(fd); if (ret >= 0) ret = closed;
+        }
+    }
+    closed = fileXioUmount("pfs2:"); if (ret >= 0) ret = closed;
+    hddInstallLog("FORMAT type D: conf_hdd.cfg rc=%d", ret);
+    return ret < 0 ? ret : 0;
+}
 static void progress(void *ctx, const char *stage, uint32_t done, uint32_t total)
 {
     static const char *const stages[] = {"Clearing old disk metadata", "Clearing old GPT backup",
@@ -129,6 +161,50 @@ int hddCheckAllocation(uint32_t sectors)
     int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0);
     if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
     return hddApaCanAllocate(readApa, "hdd0:", (uint32_t)total, sectors);
+}
+
+int hddFormatRelabel(int apply, int *started, uint32_t *apa)
+{
+    unsigned char sector[512] __attribute__((aligned(64))), verify[512] __attribute__((aligned(64)));
+    uint32_t lba = 0;
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret, finish;
+    *started = 0;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    ret = hddFormatLabelFix(readApa, "hdd0:", (uint32_t)total, sector, &lba, apa);
+    if (ret <= 0 || !apply) return ret;
+    /* The FAT driver may hold this directory sector. BEGIN detaches its
+     * volumes first, and the caller's IOP reset mounts them again. */
+    packet.sectors = (uint32_t)total;
+    ret = call(HF_BEGIN, 0, 0, 64, 64);
+    if (ret < 0) return ret;
+    *started = 1;
+    ret = writeDisk(NULL, lba, 1, sector);
+    if (ret >= 0) ret = readDisk(NULL, lba, 1, verify);
+    if (ret >= 0 && memcmp(sector, verify, sizeof(verify))) ret = -EIO;
+    finish = call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish < 0 ? finish : 1;
+}
+
+int hddFormatDiskId(int apply, int *started)
+{
+    unsigned char sector[512] __attribute__((aligned(64))), verify[512] __attribute__((aligned(64)));
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret, finish;
+    *started = 0;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    ret = hddFormatDiskIdFix(readApa, "hdd0:", (uint32_t)time(NULL), sector);
+    if (ret <= 0 || !apply) return ret;
+    /* Sector 0 only. BEGIN detaches the volumes, and the caller's IOP reset
+     * loads the driver again so it does not keep the old header. */
+    packet.sectors = (uint32_t)total;
+    ret = call(HF_BEGIN, 0, 0, 64, 64);
+    if (ret < 0) return ret;
+    *started = 1;
+    ret = writeDisk(NULL, 0, 1, sector);
+    if (ret >= 0) ret = flushDisk(NULL);
+    if (ret >= 0) ret = readDisk(NULL, 0, 1, verify);
+    if (ret >= 0 && memcmp(sector, verify, sizeof(verify))) ret = -EIO;
+    finish = call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish < 0 ? finish : 1;
 }
 
 static int readPhysicalSector(void *ctx, uint32_t lba, void *sector)

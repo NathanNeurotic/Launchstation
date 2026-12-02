@@ -57,6 +57,7 @@ static int boot_init_pending = 1;
 static int muted, suspended, restored, bgm, calls, commit;
 static int shutdown_calls, pad_ended;
 static char opened_path[MAX_PATH];
+static char received_args[1400], neutrino_config_path[MAX_PATH];
 static int active_path_calls, neutrino_smb_calls;
 static jmp_buf launched;
 static void dashLaunchHook(const char *p) { (void)p; }
@@ -64,7 +65,11 @@ static void dashMsgHook(const char *p) { (void)p; }
 static void dashStrCopy(char *d, const char *s, size_t n) { snprintf(d,n,"%s",s); }
 static void LaunchArgsClear(void) {}
 static int LaunchArgsLoadFromBuffer(const char *p, char *a, size_t n, char *m, size_t s) {
-    (void)p; (void)a; (void)n; (void)m; (void)s; return 1;
+    (void)p; (void)m; (void)s;
+    assert(n < sizeof(received_args));
+    memcpy(received_args, a, n);
+    received_args[n] = '\0';
+    return 1;
 }
 static void dashModalMessage(int i, const char *t, const char *b, const char *d) {
     (void)i; (void)t; (void)b; (void)d;
@@ -99,13 +104,22 @@ static void padEnd(void) { pad_ended++; }
 static void closeKeyboardIfOpened(void) {}
 static void dashGfxRestoreLegacyState(void) {}
 static void dashClassicUiInstall(int n) { (void)n; }
-int smbPathKind(const char *p) { return !strncmp(p, "smbold:", 7) ? SMB_PATH_V1 : !strncmp(p, "smb:", 4) ? SMB_PATH_V2 : SMB_PATH_NONE; }
+int smbPathKind(const char *p) {
+    if (!strncmp(p, "nfs:", 4)) return SMB_PATH_NFS;
+    if (!strncmp(p, "smbold:", 7)) return SMB_PATH_V1;
+    return !strncmp(p, "smb:", 4) ? SMB_PATH_V2 : SMB_PATH_NONE;
+}
 int smbSharesActivePath(const char *p, char *out, int size) {
     active_path_calls++;
     return !strncmp(p, "smb:/AUTO/", 10) ? snprintf(out, size, "smbold:/%s", p + 10) < size : snprintf(out, size, "%s", p) < size;
 }
 int smbSharesNeutrino(const char *p, SmbShare *share, char *dvd, size_t size, const char **problem) {
-    (void)p; memset(share, 0, sizeof(*share)); snprintf(dvd, size, "smb:game.iso"); *problem = NULL; neutrino_smb_calls++; return 1;
+    memset(share, 0, sizeof(*share));
+    share->version = smbPathKind(p);
+    snprintf(dvd, size, "%s", share->version == SMB_PATH_NFS ? "nfs:DVD/game.iso" : "smb:game.iso");
+    *problem = NULL;
+    neutrino_smb_calls++;
+    return 1;
 }
 static int openPathForRead(const char *p, char *o, size_t n) {
     snprintf(opened_path, sizeof(opened_path), "%s", p);
@@ -126,10 +140,14 @@ static int genClose(int fd) { (void)fd; return 0; }
 #define FIO_O_WRONLY 2
 #define FIO_O_CREAT 4
 #define FIO_O_TRUNC 8
-static int genOpen(const char *p, int f) { (void)p; (void)f; return -1; }
+static int genOpen(const char *p, int f) {
+    (void)f;
+    snprintf(neutrino_config_path, sizeof(neutrino_config_path), "%s", p);
+    return -1;
+}
 static int genWrite(int fd, const void *data, size_t size) { (void)fd; (void)data; return (int)size; }
 static char ip[16], netmask[16], gw[16];
-int neutrinoSmbConfig(const char *original, const SmbShare *share, const char *address, const char *mask, const char *gateway, char *out, size_t size) {
+int neutrinoShareConfig(const char *original, const SmbShare *share, const char *address, const char *mask, const char *gateway, char *out, size_t size) {
     (void)original; (void)share; (void)address; (void)mask; (void)gateway; (void)out; (void)size; return -1;
 }
 static int addPopstarterCandidate(POPSTARTER_CANDIDATE_LIST *c, const char *p) { (void)p; c->count++; return 1; }
@@ -209,6 +227,12 @@ int main(void) {
     LaunchNeutrinoIso("smb:/AUTO/game.iso", exec_ctx.main_msg, MAX_PATH);
     assert(active_path_calls == 1 && neutrino_smb_calls == 1);
     assert(!strcmp(opened_path, "smbold:/game.iso"));
+    commit = 1;
+    assert(!LaunchNeutrinoIso("nfs:/NAS/DVD/game.iso", exec_ctx.main_msg, MAX_PATH));
+    assert(active_path_calls == 1 && neutrino_smb_calls == 2);
+    assert(!strcmp(received_args, "-bsd=nfs\n-dvd=nfs:DVD/game.iso\n-cwd=usb0:/NEUTRINO/\n"));
+    assert(!strcmp(neutrino_config_path, "usb0:/NEUTRINO/config/bsd-nfs.toml"));
+    assert(!muted && shutdown_calls == 0);
     free(setting);
     puts("PASS: ISO menu audio, cancellation/failure recovery, committed launch and ordinary ELF muting");
 }

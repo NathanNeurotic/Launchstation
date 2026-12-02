@@ -50,8 +50,8 @@ static int fileXioDevctl(const char *dev, int op, void *a, int alen, void *b, in
     return op == HDIOC_TOTALSECTOR ? total : 2048 * 2048;
 }
 static int dashModalSelect(const char *title, const char *const *options, int count, int current) {
-    assert(!strcmp(title, "Format HDD") && count == 3 && current == 0);
-    assert(!strcmp(options[0], "APA") && !strcmp(options[1], "exFAT") && strstr(options[2], "APA Jail"));
+    assert(!strcmp(title, "Format HDD") && count == 4 && current == 0);
+    assert(!strcmp(options[0], "APA") && !strcmp(options[1], "exFAT") && !strcmp(options[2], "APA Jail (APA + exFAT)") && strstr(options[3], "APA Jail type D"));
     return selected;
 }
 static int pickSize(const char *title, int min, int max, int initial) {
@@ -82,9 +82,14 @@ static int dashModalConfirmTable(const char *title,const DashTableRow *rows,int 
     assert(!strcmp(rows[0].label,"Format")&&!strcmp(rows[1].label,"Drive Capacity"));
     if(selected!=HDD_FORMAT_EXFAT)assert(!strcmp(rows[2].label,"APA total space"));
     assert(!confirms);confirms++;
-    assert(!strcmp(reviewValue(rows,count,"Format"),selected==0?"APA":selected==1?"exFAT":"APA Jail (APA + exFAT)"));
-    if(selected!=HDD_FORMAT_APA)assert(!strcmp(reviewValue(rows,count,"exFAT label / cluster"),"PS2 / 32 KiB"));
+    assert(!strcmp(reviewValue(rows,count,"Format"),selected==0?"APA":selected==1?"exFAT":selected==2?"APA Jail (APA + exFAT)":"APA Jail type D (APA + exFAT)"));
+    if(selected!=HDD_FORMAT_APA)assert(!strcmp(reviewValue(rows,count,"exFAT label / cluster"),selected==HDD_FORMAT_APA_JAIL?"OPL / 32 KiB":selected==HDD_FORMAT_APA_JAIL_D?"GAMES / 32 KiB":"PS2 / 32 KiB"));
     if(selected==HDD_FORMAT_APA_JAIL)assert(!strcmp(reviewValue(rows,count,"Recovery"),"32 MiB"));
+    if(selected==HDD_FORMAT_APA_JAIL_D){
+        assert(strstr(reviewValue(rows,count,"Recovery"),"FAT16"));
+        assert(!strcmp(reviewValue(rows,count,"Additional APA space"),"512 MiB"));
+        assert(!strcmp(reviewValue(rows,count,"Software"),"No software, format only"));
+    }
     if(install_flags&HDD_INSTALL_PSBBN){
         assert(!strcmp(reviewValue(rows,count,"PSBBN language"),"French"));
         assert(!strcmp(reviewValue(rows,count,"Music"),"1024 MiB"));
@@ -96,7 +101,7 @@ void dashHddInstallDebugBegin(HddInstall *in,const HddFormatPlan *p) { (void)in;
 void dashHddInstallDebugEnd(HddInstall *in,int ret) { (void)in;(void)ret; }
 void hddInstallLog(const char *format,...) { (void)format; }
 void hddInstallPhase(unsigned phase) { assert(phase==HDD_INSTALL_PHASE_FORMAT||phase==HDD_INSTALL_PHASE_DOWNLOAD); }
-int dashHddInstallChoose(HddInstall *in, int jail) { in->jail = jail; in->flags = install_flags; return 1; }
+int dashHddInstallChoose(HddInstall *in, int jail) { assert(selected != HDD_FORMAT_APA_JAIL_D); in->jail = jail; in->flags = install_flags; return 1; }
 int dashHddInstallConfigure(HddInstall *in,unsigned max) { assert(max>=2048); in->music_mb=in->contents_mb=1024; return 1; }
 int dashHddInstallPrepare(HddInstall *in) { assert(!confirms && !jobs); strcpy(in->language.name,"French"); return 1; }
 int dashHddInstallPrepareStorage(HddInstall *in) { assert(confirms == 2 && reset == 1 && jobs == 1); strcpy(in->stage, in->jail ? "ata0:/PSBBN_DP_TEMP" : "pfs2:/PSBBN_DP_TEMP"); return 0; }
@@ -151,13 +156,17 @@ int main(void) {
     }
     clear(); load_error = -EIO; actFormat(); assert(confirms == 2 && loaded == 1 && !jobs && !stopped && freed == 1);
     clear(); queue_error = 1; actFormat(); assert(jobs == 1 && freed == 1 && !reset && maintained && bgm && !changed);
-    for (int kind = HDD_FORMAT_APA; kind <= HDD_FORMAT_APA_JAIL; kind++) {
-        clear(); selected = kind; actFormat();
+    for (int kind = HDD_FORMAT_APA; kind <= HDD_FORMAT_APA_JAIL_D; kind++) {
+        clear(); selected = kind; if (kind == HDD_FORMAT_APA_JAIL_D) total = 64 * 1024 * 2048; actFormat();
         assert(confirms == 2 && loaded == 1 && jobs == 1 && freed == 1);
         assert(reset == 1 && reloaded == 1 && maintained == 1 && bgm == 1 && toasts == 1 && !messages);
-        assert(actual.kind == (unsigned)kind && actual.reserve_mb == (kind == HDD_FORMAT_APA_JAIL ? 512 : 0));
+        assert(actual.kind == (unsigned)kind && actual.reserve_mb == (kind == HDD_FORMAT_APA_JAIL || kind == HDD_FORMAT_APA_JAIL_D ? 512 : 0));
         assert(sel == 0 && top == 0 && top_anim == -1 && changed == 1);
     }
+    /* Type D is refused on a drive without the fixed 2 GiB system area, and never offers software. */
+    clear(); selected = HDD_FORMAT_APA_JAIL_D; actFormat(); assert(messages == 1 && !confirms && !loaded && !jobs);
+    clear(); selected = HDD_FORMAT_APA_JAIL_D; total = 64 * 1024 * 2048; actFormat();
+    assert(confirms == 2 && jobs == 1 && !downloads && !installed && actual.kind == HDD_FORMAT_APA_JAIL_D && actual.exfat_start == actual.apa_sectors);
     clear(); job_error = -EIO; actFormat();
     assert(messages == 1 && !toasts && reset == 1 && reloaded == 1 && changed == 1);
     clear(); job_error = -EBUSY; started = 0; actFormat();
@@ -172,7 +181,7 @@ int main(void) {
     assert(downloads == 1 && installed == 1 && confirms == 2 && toasts == 1 && !messages);
     clear(); total = 100 * 1024 * 2048; reserve = 8192; install_flags = 7; cancel_confirm = 2; actFormat();
     assert(confirms == 2 && !downloads && !jobs);
-    puts("PASS: format-before-download, internal staging, failed-install cache retention, three format choices, PSX/FTP/capacity guards, two confirmations, cancellation, queue/load failures and storage reload after success/failure");
+    puts("PASS: format-before-download, internal staging, failed-install cache retention, four format choices, PSX/FTP/capacity guards, two confirmations, cancellation, queue/load failures and storage reload after success/failure");
 }
 '''
 compiler = shutil.which("gcc") or shutil.which("cc")
@@ -191,6 +200,8 @@ browser = (root / "src/filer_browser.c").read_text()
 vmc_unmount = browser[browser.index("int filerUnmountVmc(int slot)\n{"):browser.index("/* Writes icon.sys", browser.index("int filerUnmountVmc(int slot)\n{"))]
 job_start = source.index("static void hddJobRun(void *arg)\n{")
 job = source[job_start:source.index("static void hddJobFree(HddJob *j)\n{", job_start)]
+release_start = source.index("static int releaseForRawWrite(void)\n{")
+release = source[release_start:source.index("\n}\n", release_start) + 3]
 job_types = source[source.index("enum {\n\tHOP_SCAN"):source.index("} HddJob;") + len("} HddJob;")]
 vmc_code = r'''
 #include <assert.h>
@@ -226,6 +237,7 @@ static int fileXioRemove(const char *path) { (void)path; return 0; }
 static int fileXioRename(const char *a, const char *b) { (void)a; (void)b; return 0; }
 static int HdlRenameGame(char *a, char *b) { (void)a; (void)b; return 0; }
 int hddFormatDisk(const HddFormatPlan *plan, int *started) { (void)plan; (void)started; format_calls++; return 0; }
+int hddFormatDiskId(int apply, int *started) { (void)apply; (void)started; return 0; }
 int InjectHddPartitionHeaderFromSource(const char *a, const char *b, char *dir, size_t size, int *copied, int *error) {
     (void)a; (void)b; (void)dir; (void)size; (void)copied; (void)error; return 0;
 }
@@ -255,7 +267,8 @@ static int unmountForRename(const char *p){(void)p;return 0;}
 static void systemAppRun(HddJob*j){j->ret=-ENOENT;}
 static int pfsProbeMount(const char*p,char d[16],int*slot){(void)p;(void)d;(void)slot;return -ENOENT;}
 static int pfsProbeClose(int slot,int result){(void)slot;return result;}
-''' + vmc_unmount + "\n" + job + r'''
+static void dpRepairRun(HddJob*j){j->ret=-ENOENT;}
+''' + vmc_unmount + "\n" + release + job + r'''
 int main(void) {
     HddJob j = {0};
     j.op = HOP_FORMAT;
@@ -284,5 +297,16 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-vmc-") as temp:
 library = (root / "ee_libs/hdd/libhdd.c").read_text()
 assert library.count("hddCheckAllocation((u32)partSize * 2048)") == 3
 assert "ee_libs/hdd/libhdd.c" in (root / "ps2.yaml").read_text()
-assert source.index("filerUnmountVmc(i)", source.index("case HOP_FORMAT:")) < source.index("hddFormatDisk(&j->format_plan")
+assert "filerUnmountVmc(i)" in release
+assert source.index("releaseForRawWrite()", source.index("case HOP_FORMAT:")) < source.index("hddFormatDisk(&j->format_plan")
+# A2 disk ID repair: a dry run decides first, the volumes are released before
+# the raw write, and the adapter writes sector 0 and nothing else.
+case = source[source.index("case HOP_DISK_ID_REPAIR:"):]
+case = case[:case.index("break;")]
+assert case.index("hddFormatDiskId(0") < case.index("releaseForRawWrite()") < case.index("hddFormatDiskId(1")
+adapter = (root / "src/hdd_format_ps2.c").read_text()
+adapter = adapter[adapter.index("int hddFormatDiskId("):]
+adapter = adapter[:adapter.index("\n}\n")]
+assert adapter.count("writeDisk(") == 1 and "writeDisk(NULL, 0, 1, sector)" in adapter
+assert adapter.index("hddFormatDiskIdFix(") < adapter.index("HF_BEGIN") < adapter.index("writeDisk(")
 print("PASS: shared create/expand guards in both builds; VMC unmount precedes formatting")

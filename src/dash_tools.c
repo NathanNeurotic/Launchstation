@@ -32,6 +32,7 @@ enum ToolAction {
 	TA_IGR_SETUP,
 	TA_CLOUD,
 	TA_SKIP_CARD_UPDATE,
+	TA_RESTART,
 	TA_SMB
 };
 
@@ -68,6 +69,7 @@ static const Tool tools[] = {
     {TA_SKIP_CARD_UPDATE, DI_APP, "PS2 system browser (skip card update)", "Open the console's own Browser without running the memory card system update. Use it if the Browser entry opens your card's menu instead.", "Circle in the Browser then shows the console's own two-item menu until the next restart.", 2, MISC(Misc_PS2Browser), NULL},
     {TA_MISC, DI_APP, "OSDSYS", "Start the console's OSD (or the OSDSYS path configured in Launchstation).", NULL, 2, MISC(Misc_OSDSYS), NULL},
     {TA_SKIP_CARD_UPDATE, DI_APP, "OSDSYS (skip card update)", "Start the console's own OSDSYS menu without running the memory card system update.", NULL, 2, MISC(Misc_OSDSYS), NULL},
+    {TA_RESTART, DI_REFRESH, "Restart console", "Leave Launchstation and start the console's system software as at power-on. A memory card menu such as FMCB or OSDMenu loads as it does when the console is switched on.", NULL, 2, MISC(Misc_OSDSYS), NULL},
 #ifdef ETH
     {TA_MISC, DI_SHARE, "FTP / Remote access", "Start FTP and PS2Link on demand, accept remote commands, and receive staged/resumable ISO transfers from MrRexD-compatible PC tools.", "Network and HDD drivers stay unloaded until you start this tool.", 0, MISC(Misc_PS2Net), NULL},
     {TA_SMB, DI_SHARE, "SMB server (memory cards)", "Share both memory cards with a PC over SMB2/SMB3, as \\\\<PS2 IP>\\mc0 and \\\\<PS2 IP>\\mc1.", "The login is ps2 / ps2 until you change it in Settings > Network. Run it only on a network you trust.", 0, 0, NULL},
@@ -1666,6 +1668,11 @@ static void runTool(const Tool *t)
 			break;
 		case TA_SKIP_CARD_UPDATE:
 			SkipCardUpdate = 1;
+			dashRunMisc((const char *)setting + t->misc_offset);
+			SkipCardUpdate = 0;
+			break;
+		case TA_RESTART:
+			SkipCardUpdate = 2;
 			dashRunMisc((const char *)setting + t->misc_offset);
 			SkipCardUpdate = 0;
 			break;

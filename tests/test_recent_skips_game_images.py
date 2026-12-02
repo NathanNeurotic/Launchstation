@@ -19,6 +19,8 @@ code = r'''
 #define DASH_MAX_RECENT 4
 static struct { char recent[DASH_MAX_RECENT][DASH_PATH_MAX]; int nrecent; } dashLists;
 static int saves;
+enum { SAVE_LISTS };
+static int save_failed[1];
 static int genCmpFileExt(const char *f, const char *e) {
     const char *d = strrchr(f, '.'); return d && !strcasecmp(d + 1, e);
 }
@@ -37,7 +39,12 @@ int main(void) {
     assert(dashLists.nrecent == 0 && saves == 0);
     dashStorePushRecent("mass:/APPS/OPL.ELF");
     dashStorePushRecent("mass:/APPS/OPL.ELF");
-    assert(dashLists.nrecent == 1 && saves == 2 && !strcmp(dashLists.recent[0], "mass:/APPS/OPL.ELF"));
+    /* The repeat changes nothing, so it must not queue a second save (issue 394). */
+    assert(dashLists.nrecent == 1 && saves == 1 && !strcmp(dashLists.recent[0], "mass:/APPS/OPL.ELF"));
+    save_failed[SAVE_LISTS] = 1; /* a failed save is still owed: the repeat retries it */
+    dashStorePushRecent("mass:/APPS/OPL.ELF");
+    assert(dashLists.nrecent == 1 && saves == 2);
+    save_failed[SAVE_LISTS] = 0;
     dashStorePushRecent("mass:/ISO.ELF"); /* extension, not substring */
     assert(dashLists.nrecent == 2);
     puts("ok");

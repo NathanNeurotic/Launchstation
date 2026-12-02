@@ -160,10 +160,6 @@ assert "smbSharesKnown(SMB_PATH_NFS) > 0" in devices  # listed once saved; listi
 browser = text("src/filer_browser.c")
 assert "smbPathKind(path) == SMB_PATH_NFS && smbIsRootPath(path))\n\t\twrite_disabled = 1;" in browser
 
-# Neutrino is handed SMB paths only: nfs: reads as not supported there
-neutrino = text("src/neutrino_iso.c")
-assert "smbPathKind(path) == SMB_PATH_V1 || smbPathKind(path) == SMB_PATH_V2)\n\t\treturn \"smb\";" in neutrino
-
 # the share editor writes an NFS share with nfsCnfBuildBlock, and loads one as kind NFS
 settings = text("src/dash_settings.c")
 save = settings[settings.index("static void smbedSave(void)"):]

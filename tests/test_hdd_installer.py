@@ -146,7 +146,39 @@ with tempfile.TemporaryDirectory(prefix='hdd-installer-') as directory:
         assert ('ata0:/APPS/' in text) == bool(jail)
         assert ('hdd0:__common:pfs:/APPS/' in text) == bool(flags & 2 and not jail)
         assert lib.hddInstallConfig(c.byref(settings), 0, config, 12) < 0
-    print('PASS: commit/asset/version metadata bounds and layout-specific boot settings')
+    # version.txt on the exFAT root: the keys PSBBN DP's PC tools read (Game-Installer.sh needs APA_SIZE and LANG)
+    lib.hddInstallVersionText.argtypes = [c.POINTER(Install), c.c_uint, c.c_char_p, c.c_void_p, c.c_size_t]
+    def version(flags, lang=b'', channels=b'', jail=1, apa=8192, osd=b'1.3.0\n', size=256):
+        settings = Install(flags=flags, jail=jail, language=lang, channels=channels)
+        settings.archives[0].value = b'psbbn-definitive-patch-v4.2.0.tar.gz'
+        settings.archives[1].value = b'language-pak-' + (lang or b'eng') + b'-v1.0.10.tar.gz'
+        out = c.create_string_buffer(size)
+        ret = lib.hddInstallVersionText(c.byref(settings), apa, osd, out, size)
+        return ret, out.value.decode()
+    ret, text = version(7, b'eng')
+    assert text == '4.2.0\nAPA_SIZE = 8192\nLANG = eng\nLANG_VER = 1.0.10\nCHAN_VER = \nENTER = X\nSCREEN = 4:3\nOSDMenu = 1.3.0\n' and ret == len(text)
+    assert text.splitlines()[0] == '4.2.0'  # DP reads its version with head -n 1
+    ret, text = version(15, b'jpn', b'channels-jpn-v2.0.1.tar.gz')
+    assert 'LANG = jpn\n' in text and 'CHAN_VER = 2.0.1\n' in text and 'ENTER = O\n' in text
+    ret, text = version(3)  # HOSDMenu without PSBBN, as DP's HOSDMenu-Installer.sh writes it
+    assert text == 'OSDMenu = 1.3.0\nAPA_SIZE = 8192\nLANG = eng\n'
+    assert version(7, b'eng', jail=0)[0] < 0 and version(7, b'eng', apa=0)[0] < 0
+    assert version(7, b'eng', osd=b'<html>')[0] < 0 and version(7, b'eng', size=20)[0] < 0
+    bad = Install(flags=7, jail=1, language=b'eng'); out = c.create_string_buffer(256)
+    assert lib.hddInstallVersionText(c.byref(bad), 8192, b'1.3.0', out, 256) < 0  # no archive version known
+    # Repair of a drive an older build installed: the PSBBN DP release is not
+    # recorded there, so the file carries the oldest one DP's Game Installer accepts.
+    lib.hddInstallRepairVersionText.argtypes = [c.c_char_p, c.c_uint, c.c_char_p, c.c_void_p, c.c_size_t]
+    def repair(language, apa=8192, osd=b'1.3.0\n', size=256):
+        out = c.create_string_buffer(size)
+        return lib.hddInstallRepairVersionText(language, apa, osd, out, size), out.value.decode()
+    ret, text = repair(b'eng\nname_OSDSYS_ITEM_1 = x\n')
+    assert text == '4.0.0\nAPA_SIZE = 8192\nLANG = eng\nLANG_VER = \nCHAN_VER = \nENTER = X\nSCREEN = 4:3\nOSDMenu = 1.3.0\n' and ret == len(text)
+    assert 'LANG = jpn\n' in repair(b'jap\n')[1] and 'ENTER = O\n' in repair(b'jap\n')[1]
+    assert 'LANG = ger\n' in repair(b'ger\r\n')[1] and 'LANG = eng\n' in repair(b'?')[1]
+    assert repair(None)[1] == 'OSDMenu = 1.3.0\nAPA_SIZE = 8192\nLANG = eng\n'  # HOSDMenu only
+    assert repair(b'eng', apa=0)[0] < 0 and repair(b'eng', osd=b'')[0] < 0 and repair(b'eng', size=20)[0] < 0
+    print('PASS: commit/asset/version metadata bounds, layout-specific boot settings and DP version.txt')
 
     disk = Disk(d / 'batch-failure.img', 128); fs = c.c_void_p()
     assert lib.installExt2Create(c.byref(fs), c.byref(disk.io), 0, disk.size // 512, 1) == 0

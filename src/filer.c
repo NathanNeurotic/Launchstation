@@ -10,6 +10,7 @@
 #include "init.h"
 #include "main_startup.h"
 #include "dash.h"
+#include "debug_log.h"
 
 #define MC_ATTR_norm_folder 0x8427  //Normal folder on PS2 MC
 #define MC_ATTR_norm_file 0x8497    //file (PS2/PS1) on PS2 MC
@@ -118,6 +119,8 @@ int nclipFiles, nmarks;
 unsigned int clipIopResetGeneration;
 #ifdef DVRP
 static int ndvrpparties;
+static int dvrpListRead; /* the list opened, even with no PFS partition in it */
+static int setDVRPPartyList(int log);
 char mountedDVRPParty[MOUNT_LIMIT][MAX_NAME];
 int latestDVRPMount = -1;
 #endif
@@ -840,6 +843,10 @@ int filerDirReadNeedsPrep(const char *path)
 	if (!strncmp(path, "hdd", 3) && getHddDeviceFromPath(path, dev) >= 0 &&
 	    (unit = getHddUnitFromDevice(dev)) >= 0 && hddNparties[unit] == 0)
 		return TRUE;
+#ifdef DVRP
+	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && !dvrpListRead)
+		return TRUE;
+#endif
 	return FALSE;
 }
 
@@ -880,19 +887,38 @@ int filerPrepareDirRead(const char *path)
 	if (!strncmp(path, "hdd", 3) && getHddDeviceFromPath(path, dev) >= 0 &&
 	    (unit = getHddUnitFromDevice(dev)) >= 0 && hddNparties[unit] == 0)
 		setPartyListForDevice(dev);
+#ifdef DVRP
+	/* As for hdd0: the recorder's partition list is read here, not on the
+	 * dashboard worker (wLaunchELF reads it on its only thread). */
+	if (console_is_PSX && !strcmp(path, "dvr_hdd0:/") && !dvrpListRead &&
+	    setDVRPPartyList(1) < 0)
+		return FALSE;
+#endif
 	return TRUE;
 }
 #ifdef DVRP
-void setDVRPPartyList(void)
+/* log: write each step to the Debug log (UI thread callers only) */
+static int setDVRPPartyList(int log)
 {
 	iox_dirent_t dirEnt;
-	int hddFd;
+	int hddFd, ret, entries = 0;
 
 	ndvrpparties = 0;
+	dvrpListRead = 0;
 
-	if ((hddFd = fileXioDopen("dvr_hdd0:")) < 0)
-		return;
-	while (fileXioDread(hddFd, &dirEnt) > 0) {
+	if (log)
+		debugLog("DVR HDD: opening the partition list");
+	hddFd = fileXioDopen("dvr_hdd0:");
+	if (log)
+		debugLog("DVR HDD: open returned %d", hddFd);
+	if (hddFd < 0)
+		return hddFd;
+	dvrpListRead = 1;
+	while ((ret = fileXioDread(hddFd, &dirEnt)) > 0) {
+		entries++;
+		if (log)
+			debugLog("DVR HDD: entry %d: %.32s attr 0x%x mode 0x%x", entries, dirEnt.name,
+			         (unsigned)dirEnt.stat.attr, (unsigned)dirEnt.stat.mode);
 		if (ndvrpparties >= MAX_PARTITIONS)
 			break;
 		if ((dirEnt.stat.attr != ATTR_MAIN_PARTITION) || (dirEnt.stat.mode != FS_TYPE_PFS))
@@ -924,7 +950,12 @@ void setDVRPPartyList(void)
 			ndvrpparties++;
 		}
 	}
-	fileXioDclose(hddFd);
+	if (log)
+		debugLog("DVR HDD: last read returned %d, %d PFS partitions", ret, ndvrpparties);
+	ret = fileXioDclose(hddFd);
+	if (log)
+		debugLog("DVR HDD: close returned %d", ret);
+	return ndvrpparties;
 }
 //--------------------------------------------------------------
 #endif
@@ -935,6 +966,7 @@ void invalidatePartitionCaches(void)
 	hddNparties[1] = 0;
 #ifdef DVRP
 	ndvrpparties = 0;
+	dvrpListRead = 0;
 #endif
 }
 
@@ -1142,10 +1174,10 @@ int genFixPath(const char *inp_path, char *gen_path)
 		sprintf(party, "dvr_hdd0:%s", loc_path);
 		//If partition is __xdata, use dvr_pfs1:
 		gen_path[7] = (getDVRPPartyMountIndex(party) == 1) ? '1' : '0';
-		if (ndvrpparties == 0) {
-			//No partitions recognized? Load modules & populate partition list.
+		if (!dvrpListRead) {
+			//Partition list not read yet? Load modules & populate partition list.
 			loadDVRPHddModules();
-			setDVRPPartyList();
+			setDVRPPartyList(0);
 		}
 		//Mount the partition.
 		if ((part_ix = mountDVRPParty(party)) >= 0)
@@ -1323,9 +1355,9 @@ int readHDDDVRP(const char *path, FILEINFO *info, int max)
 	if (!console_is_PSX)
 		return 0;
 
-	if (ndvrpparties == 0) {
+	if (!dvrpListRead) {
 		loadDVRPHddModules();
-		setDVRPPartyList();
+		setDVRPPartyList(0);
 	}
 
 	if (!strcmp(path, "dvr_hdd0:/")) {

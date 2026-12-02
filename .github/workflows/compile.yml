@@ -57,6 +57,7 @@ jobs:
           python3 tests/test_mx4sio_detect_unlock.py
           python3 tests/test_scanlines.py
           python3 tests/test_pad_rumble.py
+          python3 tests/test_issue394_followups.py
           python3 tests/test_fresh_install_defaults.py
           python3 tests/test_rounded_borders.py
           python3 tests/test_browser_sort.py
@@ -158,6 +159,8 @@ jobs:
           python3 tests/test_picker_multiselect.py
           python3 tests/test_hdd_format_ui.py
           python3 tests/test_hdd_installer.py
+          python3 tests/test_zip_extract_here.py
+          python3 tests/test_mc_icon3d.py
           python3 tests/test_hdd_installer_finish.py
           python3 tests/test_hdd_installer_boot.py
           python3 tests/test_hdd_installer_stage.py
@@ -247,6 +250,7 @@ jobs:
           python3 tests/test_cloud_menu.py
           python3 tests/test_root_mc_poll.py
           python3 tests/test_mc1_mx4sio_handoff.py
+          python3 tests/test_dvr_partition_prep.py
           python3 tests/test_exploit_folder_warning.py
           python3 tests/test_pad_icon_order.py
           python3 tests/test_header_icon.py
@@ -533,17 +537,14 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full
-          mkdir -p build/companion
           for attempt in 1 2 3 4; do
-            if gh release download latest --repo ps2max32/neutrino --dir build/companion --pattern '*.7z' --clobber; then
+            if archive="$(timeout 120s bash scripts/neutrino_release.sh build/companion)"; then
               break
             fi
             test "${attempt}" -lt 4 || { echo "::warning::Could not download the Neutrino release; the full kit is skipped" >&2; exit 1; }
             sleep $((attempt * 15))
           done
-          mapfile -t cores < <(find build/companion -maxdepth 1 -name 'neutrino_*.7z' -type f)
-          test "${#cores[@]}" -eq 1 || { echo "::warning::Expected one neutrino_*.7z, found ${#cores[@]}; the full kit is skipped" >&2; exit 1; }
-          echo "NEUTRINO_ARCHIVE=${cores[0]}" >> "$GITHUB_ENV"
+          echo "NEUTRINO_ARCHIVE=$archive" >> "$GITHUB_ENV"
 
       - name: Stage the pinned POPS and EMBER externals
         id: kit_externals

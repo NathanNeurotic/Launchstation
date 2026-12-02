@@ -2,8 +2,12 @@
 
 This is a host-side workflow test. It does not publish anything.
 """
+import hashlib
+import json
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
 workflow = (root / ".github/workflows/compile.yml").read_text()
@@ -76,7 +80,60 @@ assert "python3 tests/test_kit_package.py" in workflow
 assert "scripts/package_kit.py fetch --cache build/kit-externals" in workflow
 assert "scripts/package_kit.py package" in workflow and "--output artifacts/LAUNCHSTATION.zip" in workflow
 assert workflow.index("--output artifacts/LAUNCHSTATION.zip") < workflow.index(marker)
-assert "gh release download latest --repo ps2max32/neutrino" in workflow
+assert "bash scripts/neutrino_release.sh build/companion" in workflow
+assert '--neutrino "$NEUTRINO_ARCHIVE"' in workflow
+watcher = (root / ".github/workflows/neutrino-watch.yml").read_text()
+assert "bash scripts/neutrino_release.sh" in watcher
+
+# Test release selection and checksum verification without contacting GitHub.
+selector = ["bash", str(root / "scripts/neutrino_release.sh")]
+asset_name = "neutrino_v1.9.0-beta.7z"
+payload = b"fixture Neutrino archive"
+digest = hashlib.sha256(payload).hexdigest()
+
+
+def release(tag, name, published_at, **asset_fields):
+    return {
+        "tag_name": tag,
+        "draft": False,
+        "published_at": published_at,
+        "assets": [{"name": name, "digest": f"sha256:{digest}", **asset_fields}],
+    }
+
+
+with tempfile.TemporaryDirectory() as folder:
+    directory = Path(folder)
+    gh = directory / "gh"
+    gh.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "api --paginate repos/ps2max32/neutrino/releases?per_page=100" ]]; then
+    cat "$TEST_RELEASES"
+else
+    [[ $# == 10 && "$1 $2 $3 $4 $5 $6" == "release download v1.9.0-beta --repo ps2max32/neutrino --dir" ]]
+    [[ "$8 $9 ${10}" == "--pattern neutrino_v1.9.0-beta.7z --clobber" ]]
+    cp "$TEST_ASSET" "$7/$9"
+fi
+""")
+    gh.chmod(0o755)
+    payload_file = directory / "asset"
+    payload_file.write_bytes(payload)
+    metadata_file = directory / "releases.json"
+    moving_name = "neutrino_v1.8.0-61-g7be8de2.7z"
+    moving = release("latest", moving_name, "2026-08-31T10:38:50Z")
+    beta = release("v1.9.0-beta", asset_name, "2026-12-01T10:40:56Z")
+    draft = {**release("v1.9.0", "neutrino_v1.9.0.7z", "2026-12-02T00:00:00Z"), "draft": True}
+    metadata_file.write_text(json.dumps([moving, draft]) + "\n" + json.dumps([beta]) + "\n")
+    env = dict(os.environ, PATH=f"{directory}{os.pathsep}{os.environ['PATH']}",
+               TEST_RELEASES=str(metadata_file), TEST_ASSET=str(payload_file))
+    assert subprocess.check_output(selector, env=env, text=True).strip() == f"v1.9.0-beta\t{asset_name}\t{digest}"
+    destination = directory / "companion"
+    archive = subprocess.check_output([*selector, str(destination)], env=env, text=True, stderr=subprocess.PIPE).strip()
+    assert Path(archive) == destination / asset_name and Path(archive).read_bytes() == payload
+    payload_file.write_bytes(b"corrupted archive")
+    assert subprocess.run([*selector, str(destination)], env=env, capture_output=True).returncode != 0
+    moving["assets"][0]["updated_at"] = "2026-12-03T00:00:00Z"
+    metadata_file.write_text(json.dumps([beta, moving]))
+    assert subprocess.check_output(selector, env=env, text=True).strip() == f"latest\t{moving_name}\t{digest}"
 # The kit is optional for publication (CodeRabbit #257): an upstream Neutrino outage
 # or a failed kit check must not block the app ZIPs, PSUs and ELFs. Its steps
 # continue on error, the kit joins the assets only when it exists, and older kits

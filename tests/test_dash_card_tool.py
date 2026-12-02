@@ -583,7 +583,7 @@ P = "mass:/P.ps2"
 put(P, fx.standard_card(8, True)[0])
 p_snap = sha(P)
 lines = run(mix, "p" + P)                                                # batch import refuses it before asking
-assert kind(lines, "MESSAGE|1|Cannot use this card|Saves with sub-folders, and PCSX2 .ps2 cards, can only be read here.") \
+assert kind(lines, "MESSAGE|1|Cannot use this card|Saves with sub-folders, and cards with ECC (.ps2, .vm2), can only be read here.") \
     and not kind(lines, "CONFIRM|") and sha(P) == p_snap, lines
 lines = run(P, "m3")
 menu = kind(lines, "MENU|P.ps2|")[0].split("|")
@@ -595,6 +595,24 @@ lines = run(P, "m3", "m0", "pmass:/out/x.mcd")                    # copying out 
 blank("mass:/out/x.mcd")
 lines = run(P, "m3", "m0", "pmass:/out/x.mcd", "c1")
 assert kind(lines, "TOAST|1|Save copied"), lines
+
+# View 3D icon on a save with a sub-folder (read here only for copying out): a plain note
+c = fx.Card(8, False)
+icon_sys = bytearray(fx.icon_sys(b"Apps", 0))
+icon_sys[260:324] = b"list.icn".ljust(64, b"\0")
+inner = c.alloc_chain(1)
+c.write_chain(inner, fx.dirent(fx.MODE_DIR, 2, inner[0], ".") + fx.dirent(fx.MODE_DIR, 0, 0, ".."))
+ents = [(fx.MODE_DIR, 2, 0, "."), (fx.MODE_DIR, 0, 0, ".."),
+        (fx.MODE_FILE, len(icon_sys), c.add_file(bytes(icon_sys)), "icon.sys"),
+        (fx.MODE_FILE, 4, c.add_file(b"icon"), "list.icn"), (fx.MODE_DIR, 2, inner[0], "OPL")]
+outer = c.alloc_chain(3)
+ents[0] = (fx.MODE_DIR, 2, outer[0], ".")
+c.write_chain(outer, b"".join(fx.dirent(*e) for e in ents))
+c.root.append((fx.MODE_DIR, len(ents), outer[0], "APPS"))
+put("mass:/S.mcd", c.finish())
+lines = run("mass:/S.mcd", "m3", "m6")
+assert [l for l in kind(lines, "MESSAGE|") if "|No 3D icon to show|This save holds a sub-folder, so its icon is not read here." in l], lines
+assert not kind(lines, "MESSAGE|1|Not done"), lines
 
 
 # 12. which card is served, and the guarded switch (simulated sd2psx)
@@ -1048,6 +1066,10 @@ lines = run("all:mass:/all", "s" + pick, "m0", "m0", "pmass:/all/E.mcd", "c1")
 assert kind(lines, "MESSAGE|4|Done|Nothing copied. 1 already on that card."), lines
 # backing out of the action menu keeps the marks
 lines = run("all:mass:/all", "s" + pick, "m0", "m-1", "m-1")
+assert kind(lines, "MENU|All saves|")[1].split("|")[4:].count("*" + "NOICON~E.mcd: NOICON, 3 KB") == 1, lines
+# so does looking at a save's 3D icon: no card changed, so the cards are not read again
+lines = run("all:mass:/all", "s" + pick, "m" + rows_for("A.mcd: BESLES-12345GAME, 7 KB"), "m6", "m-1")
+assert any("|No 3D icon to show|" in l for l in kind(lines, "MESSAGE|")), lines
 assert kind(lines, "MENU|All saves|")[1].split("|")[4:].count("*" + "NOICON~E.mcd: NOICON, 3 KB") == 1, lines
 # move: from two cards to a third; each card it leaves gets one safety copy, removed only once verified there
 blank("mass:/all/F.mcd")
