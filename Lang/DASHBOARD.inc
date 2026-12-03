@@ -17,6 +17,7 @@
     {"All", LANG_Dashboard_All},
     {"Allow clear-text password", LANG_Dashboard_Allow_clear_text_password},
     {"Allow writing over the network", LANG_Dashboard_Allow_writing_over_the_network},
+    {"Analog stick sensitivity", LANG_Dashboard_Analog_stick_sensitivity},
     {"App artwork background", LANG_Dashboard_App_artwork_background},
     {"Appearance", LANG_Dashboard_Appearance},
     {"Application artwork", LANG_Dashboard_Application_artwork},

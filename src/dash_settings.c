@@ -76,6 +76,7 @@ enum SetId {
 	/* controls */
 	S_CONFIRM,
 	S_RUMBLE,
+	S_ANALOG_SENSITIVITY,
 	S_VKEY,
 	S_USBKBD,
 	S_USBKBD_FILE,
@@ -338,6 +339,7 @@ static const SetItem sound_items[] = {
 static const SetItem control_items[] = {
     {ST_CHOICE, S_CONFIRM, "Confirm button", "Which button confirms. The other one cancels (all screens)."},
     {ST_CHOICE, S_RUMBLE, "Vibration", "Controller vibration on cursor moves and confirmations."},
+    {ST_CHOICE, S_ANALOG_SENSITIVITY, "Analog stick sensitivity", "Adjust how far the left stick must move to navigate."},
     {ST_CHOICE, S_VKEY, "On-screen keyboard layout", NULL},
     {ST_PAGE, P_KEYBOARD, "USB keyboard", "Enable a USB keyboard, choose its driver and set its key map."},
 };
@@ -1051,6 +1053,7 @@ static const char *const igr_sync_names[] = {"Off", "Local backup", "Local + Goo
 static const char *const igr_after_names[] = {"Dashboard", "PS2 system menu", "Application"};
 static const char *const hide_names[] = {"Show all", "Hide HDD1", "Hide HDD0+1", "Hide ATA1", "Hide ATA0+1", "Hide HDD1+ATA1", "Hide all"};
 static const char *const confirm_names[] = {"Circle", "Cross"};
+static const char *const analog_names[] = {"Off", "Low", "Medium", "High"};
 static const char *const hl_names[] = {"Solid bar", "Accent bar", "Outline", "Text colour"};
 static const char *const tile_names[] = {"Memory card", "Rounded", "Chamfered", "Floating object", "Crystal slab"};
 static const char *const corner_names[] = {"Square", "Soft", "Round"};
@@ -1143,6 +1146,9 @@ static int choiceInfo(int id, int *cur, const char *const **names, const char **
 		case S_RUMBLE:
 			*cur = dashCfg.rumble;
 			return 2;
+		case S_ANALOG_SENSITIVITY:
+			*names = analog_names, *cur = dashCfg.analog_sensitivity;
+			return 4;
 		case S_BGM:
 			*cur = dashCfg.bgm;
 			return 2;
@@ -1822,6 +1828,9 @@ static void setChoice(int id, int v)
 			dashCfg.rumble = v;
 			padRumbleEnable(v);
 			padRumbleDecision(); /* a sample of the feel when turned on */
+			break;
+		case S_ANALOG_SENSITIVITY:
+			dashCfg.analog_sensitivity = v;
 			break;
 		case S_SCUSTOM:
 			dashCfg.custom_sounds = v;

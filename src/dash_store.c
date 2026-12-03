@@ -17,7 +17,7 @@
 #include "smb_shares.h"
 #endif
 
-DashSettings dashCfg;
+DashSettings dashCfg = {.analog_sensitivity = 1};
 DashUserLists dashLists;
 
 static char store_dir[MAX_PATH];
@@ -263,6 +263,7 @@ void dashStoreDefaults(void)
 	dashCfg.intro_done = 0;
 	dashCfg.sound = 1;
 	dashCfg.sound_vol = 80;
+	dashCfg.analog_sensitivity = 1;
 	dashCfg.custom_sounds = 0;
 	dashCfg.bgm = 1;
 	dashCfg.bgm_vol = 80;
@@ -388,6 +389,8 @@ static int settingsKv(const char *key, char *value, void *user)
 	}
 	else if (!stricmp(key, "Dash_Vibration"))
 		dashCfg.rumble = clampInt(value, 0, 1, 0);
+	else if (!stricmp(key, "Dash_AnalogSensitivity"))
+		dashCfg.analog_sensitivity = strictClampInt(value, 0, 3, 1);
 	else if (!stricmp(key, "Dash_TemperatureFahrenheit"))
 		dashCfg.temp_fahrenheit = clampInt(value, 0, 1, 0);
 	else if (!stricmp(key, "Dash_ClockZone"))
@@ -627,7 +630,8 @@ char *dashStoreSettingsText(const DashSettings *c, int *out_len)
 	                "Dash_TemperatureFahrenheit = %d\r\n"
 	                "Dash_ClockZone = %d\r\n"
 	                "Dash_ClockSummer = %d\r\n"
-	                "Dash_Vibration = %d\r\n",
+	                "Dash_Vibration = %d\r\n"
+	                "Dash_AnalogSensitivity = %d\r\n",
 	                c->enabled, c->start_section, c->view, c->effects, c->bg_detail,
 	                c->anim, c->autoscan, c->artwork, c->recent_count,
 	                c->legacy_theme, c->intro_done, c->software_clock, c->sound, c->sound_vol, c->custom_sounds,
@@ -635,7 +639,8 @@ char *dashStoreSettingsText(const DashSettings *c, int *out_len)
 	                c->home_shortcuts, c->icon_backing, c->disabled_tabs & DASH_TAB_MASK, c->show_unavailable_devices, c->dev_auto,
 	                c->mmce_backup_keep, c->mmce_backup_format, c->mmce_backup_saves,
 	                c->igr_auto_backup, c->igr_cloud_sync, c->igr_backup_path,
-	                c->igr_after, c->igr_after_path, c->temp_fahrenheit, c->clock_zone, c->clock_summer, c->rumble);
+	                c->igr_after, c->igr_after_path, c->temp_fahrenheit, c->clock_zone, c->clock_summer, c->rumble,
+	                c->analog_sensitivity);
 	for (i = 0; i < c->nscan && len < cap - DASH_PATH_MAX - 16; i++)
 		len += snprintf(buf + len, cap - len, "Dash_Scan = %s\r\n", c->scan[i]);
 	/* theme: preset name, plus a full snapshot once customised */

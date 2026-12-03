@@ -29,6 +29,26 @@ static int physical_sample_valid;
 //--------------------------------------------------------------
 // Input
 //--------------------------------------------------------------
+u32 dashLeftStickDirections(int x, int y)
+{
+	/* Match RiptOPL's per-axis thresholds, including its default (Low). */
+	static const int deadzones[] = {128, 100, 80, 60};
+	const int deadzone = deadzones[dashCfg.analog_sensitivity];
+	u32 directions = 0;
+
+	if (deadzone == 128)
+		return 0;
+	if (x < 127 - deadzone)
+		directions |= PAD_L3_H0;
+	else if (x > 127 + deadzone)
+		directions |= PAD_L3_H1;
+	if (y < 127 - deadzone)
+		directions |= PAD_L3_V0;
+	else if (y > 127 + deadzone)
+		directions |= PAD_L3_V1;
+	return directions;
+}
+
 void dashInputPoll(DashInput *in)
 {
 	dashInputPollEx(in, 1);
