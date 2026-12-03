@@ -23,7 +23,9 @@ irow = num(s, r"irow = (\d+)")
 lists.append(("Settings", 2, irow - 5, s, r"dashTextFit\(ix \+ 38, y \+ ([\d.]+)f, iw - 70, localizeDashboardText\(it->label", SMALL))
 lists.append(("Settings value", 2, irow - 5, s, r"dashTextFit\(vx, y \+ ([\d.]+)f, maxw, v,", SMALL))
 t = src("dash_tools.c")
-lists.append(("Tools", 0, num(t, r"ly = 102, row_h = (\d+)") - 3, t, r"dashTextFit\(lx \+ 34, y \+ ([\d.]+)f, lw - 44, localizeDashboardText\(tools\[i\]\.name", SMALL))
+tools_height = num(t, r"ly = 102, row_h = (\d+)") - 3
+tools_center = num(t, r"dashTextFit\(lx \+ 34, y \+ ([\d.]+)f - 16\.0f \* DASH_FS_SMALL, lw - 44,\s*localizeDashboardText\(tools\[i\]\.name")
+assert abs(tools_center - tools_height / 2) <= 1.0, "Tools text is off center"
 a = src("dash_apps.c")
 lists.append(("Applications", 0, num(a, r"#define LIST_ROW_H ([\d.]+)f") - 3, a, r"dashTextFit\(lx \+ 38, y \+ ([\d.]+), lw - 64, e->title", SMALL))
 b = src("dash_browser.c")
