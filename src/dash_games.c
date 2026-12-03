@@ -17,6 +17,34 @@
 #include "popstarter_internal.h"
 #include "gui_neutrino.h"
 
+/* The devices this build reads ISO images from, for the empty Games screen. */
+#ifdef MX4SIO
+#define GAMES_ISO_MX4SIO ", MX4SIO"
+#else
+#define GAMES_ISO_MX4SIO ""
+#endif
+#ifdef MMCE
+#define GAMES_ISO_MMCE ", MMCE"
+#else
+#define GAMES_ISO_MMCE ""
+#endif
+#ifdef ILINK
+#define GAMES_ISO_ILINK ", iLink"
+#else
+#define GAMES_ISO_ILINK ""
+#endif
+#ifdef UDPFS
+#define GAMES_ISO_UDPFS ", UDPFS"
+#else
+#define GAMES_ISO_UDPFS ""
+#endif
+#ifdef SMB
+#define GAMES_ISO_SMB ", SMB"
+#else
+#define GAMES_ISO_SMB ""
+#endif
+#define GAMES_ISO_DEVICES "USB, exFAT HDD" GAMES_ISO_MX4SIO GAMES_ISO_MMCE GAMES_ISO_ILINK GAMES_ISO_UDPFS GAMES_ISO_SMB
+
 enum { GAME_PS2, GAME_VCD, GAME_EMBER };
 #define EMBER_GAMES_MAX 256
 
@@ -479,7 +507,7 @@ static void gamesDraw(void)
 			dashDrawEmptyState(320, 238, DI_DISC, "Looking for games...", "The DVD, CD, POPS and EMBER folders of your devices are being scanned.");
 		else
 			dashDrawEmptyState(320, 238, DI_DISC, "No games found",
-			                   "Put PS2 ISO images in the DVD or CD folder of a USB, MX4SIO, MMCE, iLink, exFAT HDD, UDPFS or SMB device, "
+			                   "Put PS2 ISO images in the DVD or CD folder of a device (" GAMES_ISO_DEVICES "), "
 			                   "PS1 VCDs in POPS, or PS1 games in EMBER/games/<Game>/. "
 			                   "Open the device in Files first if it is not running, then press the confirm button to scan.");
 		return;

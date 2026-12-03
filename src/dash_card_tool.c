@@ -27,6 +27,17 @@
 #include "mc_save_export.h"
 #include <libcdvd.h>
 
+/* Where a card image too large for a memory card can go, naming only devices in this build. */
+#if defined(MMCE) && defined(ETH)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD, MMCE or the network."
+#elif defined(MMCE)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD or MMCE."
+#elif defined(ETH)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD or the network."
+#else
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB or HDD."
+#endif
+
 #define CT_BLOCK 4096
 #define CT_WAYS 4
 #define CT_MAX_SAVES 250
@@ -1801,7 +1812,7 @@ void dashCardNewBlank(const char *folder)
 
 	if (!strncmp(folder, "mc", 2) || !strncmp(folder, "vmc", 3)) {
 		dashModalMessage(DI_WARNING, "Choose another folder",
-		                 "A card image does not fit on a memory card. Choose a folder on USB, HDD, MMCE or the network.",
+		                 "A card image does not fit on a memory card. " DASH_IMAGE_FOLDER_HINT,
 		                 folder);
 		return;
 	}

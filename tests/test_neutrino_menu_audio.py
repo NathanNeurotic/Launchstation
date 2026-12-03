@@ -27,6 +27,7 @@ code = r'''
 #include <string.h>
 #include <setjmp.h>
 #include "smb_shares.h"
+#define VMC_GAME_DEVICES "USB"
 #define SMB 1
 #define MAX_PATH 1024
 #define DASH_TITLE_MAX 64

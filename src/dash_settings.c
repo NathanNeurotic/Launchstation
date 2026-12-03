@@ -235,6 +235,33 @@ enum SetPageId {
 	P_CLASSIC, P_COUNT
 };
 
+/* Help text that names only features this build has. */
+#ifdef MMCE
+#define HIDE_MC_HELP "Also hides unused MMCE entries in the File Browser."
+#else
+#define HIDE_MC_HELP "Hides memory card slots with no card in the File Browser."
+#endif
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+#define SYNC_ALL_HELP "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."
+#else
+#define SYNC_ALL_HELP "Back up every changed MMCE card now."
+#endif
+#ifdef MMCE
+#define RECOVER_LOCAL_HELP "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."
+#else
+#define RECOVER_LOCAL_HELP "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an existing card."
+#endif
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+#define IGR_SYNC_HELP "What happens after OPL returns through WLE-IGR: Off, verified local backup, or local backup plus Google Drive."
+#else
+#define IGR_SYNC_HELP "What happens after OPL returns through WLE-IGR: Off or verified local backup."
+#endif
+#ifdef ETH
+#define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."
+#else
+#define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard settings are saved separately."
+#endif
+
 static const SetItem root_items[] = {
     {ST_PAGE, P_APPEARANCE, "Appearance", "Theme, text, clock, animation and screen calibration."},
     {ST_PAGE, P_APPS, "Home & applications", "Start screen, application view, artwork and library folders."},
@@ -359,7 +386,7 @@ static const SetItem device_items[] = {
     {ST_PAGE, P_MMCE_BACKUP, "Card backup recovery", "Recover card images from an existing backup history."},
 #endif
     {ST_CHOICE, S_HIDE_HDD, "Internal HDD / ATA units", "Which HDD and exFAT units appear in the File Browser."},
-    {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", "Also hides unused MMCE entries in the File Browser."},
+    {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", HIDE_MC_HELP},
     {ST_CHOICE, S_SHOW_UNAVAILABLE, "Show unavailable devices", "On keeps disconnected/probe-only device families visible; Off shows only devices that are ready."},
     {ST_PAGE, P_AUTOSTART, "Start devices automatically", "The boot device always stays enabled. Starting other drivers takes effect immediately."},
 };
@@ -385,13 +412,13 @@ static const SetItem autostart_items[] = {
 static const SetItem mmce_backup_items[] = {
 #ifdef MMCE
     {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the parent folder for WLE-MMCE-Backups. Existing history stays where it is. Reinstall the IGR helper after changing this folder."},
-    {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."},
+    {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", SYNC_ALL_HELP},
 #else
     {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the folder that contains your existing WLE-MMCE-Backups directory."},
 #endif
-    {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."},
+    {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", RECOVER_LOCAL_HELP},
 #ifdef MMCE
-    {ST_CHOICE, S_IGR_SYNC_MODE, "Automatic sync", "What happens after OPL returns through WLE-IGR: Off, verified local backup, or local backup plus Google Drive."},
+    {ST_CHOICE, S_IGR_SYNC_MODE, "Automatic sync", IGR_SYNC_HELP},
     {ST_ACTION, S_IGR_HELPER, "IGR helper", "Install, update or remove the verified WLE-IGR helper used by OPL Exit-to."},
     {ST_CHOICE, S_IGR_AFTER, "After IGR, open", "Choose where to go after the IGR backup/sync step: Launchstation, the PS2 system menu, or a selected application."},
     {ST_PATH, S_IGR_AFTER_APP, "IGR application", "Application started after IGR when 'After IGR, open' is set to Application."},
@@ -805,7 +832,7 @@ static const SetItem system_items[] = {
     {ST_CHOICE, S_CLOCK_SUMMER, "Summer time", "Adds one hour to the chosen time zone. Not used while Time zone is Console."},
     {ST_CHOICE, S_TEMP_UNITS, "PS2 Temperature Units (50K and later)", "Celsius or Fahrenheit beside the clock. Hidden automatically when the console has no supported temperature sensor."},
     {ST_PATH, S_CNF_PATH, "Configuration folder", "Optional save target for LAUNCHSTATION.CNF. Loading searches the start folder, then mcN:/SYS-CONF/ on the launch card, then the other card."},
-    {ST_ACTION, S_SAVE_AS, "Save launch & tool settings to...", "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."},
+    {ST_ACTION, S_SAVE_AS, "Save launch & tool settings to...", SAVE_AS_HELP},
     {ST_PAGE, P_CLASSIC, "Classic screen settings", "Appearance of classic dialogs and the legacy launch menu."},
     {ST_CHOICE, S_DEBUG_LOG, "Debug log", "Writes LAUNCHSTATION.LOG beside the program: warnings and memory card tool steps, a new file each time it is switched on. Off by default."},
     {ST_ACTION, S_INTRO, "Show welcome message again", "Show the introduction the next time the dashboard checks for it."},

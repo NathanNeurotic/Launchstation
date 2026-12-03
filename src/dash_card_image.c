@@ -32,6 +32,17 @@
 #include "dash_card_tool.h"
 #include "debug_log.h"
 
+/* Where a card image too large for a memory card can go, naming only devices in this build. */
+#if defined(MMCE) && defined(ETH)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD, MMCE or the network."
+#elif defined(MMCE)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD or MMCE."
+#elif defined(ETH)
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB, HDD or the network."
+#else
+#define DASH_IMAGE_FOLDER_HINT "Choose a folder on USB or HDD."
+#endif
+
 #define CI_CHUNK 8448 /* one erase block with its spare bytes */
 
 typedef struct {
@@ -252,7 +263,7 @@ void dashCardBackupReal(const char *folder)
 
 	if (!strncmp(folder, "mc", 2) || !strncmp(folder, "vmc", 3)) {
 		dashModalMessage(DI_WARNING, "Choose another folder",
-		                 "A card image does not fit on a memory card. Choose a folder on USB, HDD, MMCE or the network.", folder);
+		                 "A card image does not fit on a memory card. " DASH_IMAGE_FOLDER_HINT, folder);
 		return;
 	}
 	/* Outside MemoryCards/ on MMCE, where the firmware never looks for cards */
