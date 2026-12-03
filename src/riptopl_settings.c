@@ -66,8 +66,6 @@ enum {
 
 static const char *onoff(int v) { return v ? "On" : "Off"; }
 
-/* Set while the dialog edits a disc. The loader row is then fixed: a disc always starts with RiptOPL. */
-static int sDisc;
 #define DISC_DEFAULT_PAD (PAD_PORT_EMU(0) | PAD_PORT_VIB(0)) /* port 1 from USB, vibration on port 1 */
 
 /* Reads "$key=value" from the CFG text. Returns 1 when the key is present. */
@@ -115,13 +113,16 @@ static int readCfg(const char *path, char *buf, int cap)
 }
 
 /* Writes a complete temporary file first and only then replaces the CFG, so a failed write never leaves
- * the game with a partial file. The caller has already copied the old file to .bak. */
-static int writeFile(const char *path, const char *data, int len)
+ * the game with a partial file. The old file is removed only once the ".new" is known-good, and if the
+ * rename to the live path fails the ".bak" copy (when one was taken) is renamed back, so a failed save
+ * never ends with no CFG at all. "bak" is the backup path, or NULL when the caller kept no backup. */
+static int writeFile(const char *path, const char *data, int len, const char *bak)
 {
 	char tmp[MAX_PATH];
 	int fd;
 
-	snprintf(tmp, sizeof(tmp), "%s.new", path);
+	if (snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
+		return 0; /* a truncated ".new" path would open and rename the wrong file */
 	fd = genOpen(tmp, FIO_O_CREAT | FIO_O_WRONLY | FIO_O_TRUNC);
 	if (fd < 0)
 		return 0;
@@ -130,9 +131,19 @@ static int writeFile(const char *path, const char *data, int len)
 		genRemove(tmp);
 		return 0;
 	}
-	genClose(fd);
+	/* The live CFG must not be removed until the ".new" is fully flushed and closed. */
+	if (genClose(fd) < 0) {
+		genRemove(tmp);
+		return 0;
+	}
 	genRemove(path);
-	return genRenameNoReplace(tmp, path) >= 0;
+	if (genRenameNoReplace(tmp, path) >= 0)
+		return 1;
+	/* Rename failed (e.g. unsupported on the target filesystem). The live CFG is already gone; put the
+	 * backup back so the game keeps a working CFG, and leave the ".new" behind for recovery. */
+	if (bak != NULL && wleExists(bak))
+		genRenameNoReplace(bak, path);
+	return 0;
 }
 
 static int isManagedLine(const char *line, size_t len)
@@ -214,8 +225,9 @@ static int cfgPathFor(const char *iso_path, const char *gameID, char *out, size_
 
 	if (colon == NULL || colon[1] != '/')
 		return 0;
-	if (!strncmp(iso_path, "smb:/", 5)) {
-		/* smb:/<share>/... : the share is the root, so the CFG goes in smb:/<share>/CFG/ */
+	if (!strncmp(iso_path, "smb:/", 5) || !strncmp(iso_path, "nfs:/", 5)) {
+		/* smb:/<share>/... and nfs:/<export>/... : the share/export is the root, so the CFG goes in
+		 * smb:/<share>/CFG/ (writing nfs:/CFG/ would land outside the export). */
 		const char *share_end = strchr(iso_path + 5, '/');
 		if (share_end == NULL)
 			return 0;
@@ -281,22 +293,18 @@ int riptoplDiscArgLine(const char *game_id, char *out, size_t cap)
 	return snprintf(out, cap, "disc,%d,%u,%u", s.pad_enable ? 1 : 0, s.pad, s.macro) < (int)cap;
 }
 
-static void setPadBit(unsigned int *word, unsigned int bit, int on)
-{
-	if (on)
-		*word |= bit;
-	else
-		*word &= ~bit;
-}
-
-static void toggle(RiptoplGameSettings *s, int item)
+static void toggle(RiptoplGameSettings *s, int item, int is_disc)
 {
 	unsigned int amt;
 
 	switch (item) {
-	case I_LOADER:      if (!sDisc) s->loader_riptopl = !s->loader_riptopl; break;
+	case I_LOADER:      if (!is_disc) s->loader_riptopl = !s->loader_riptopl; break;
 	case I_PAD_ENABLE:  s->pad_enable = !s->pad_enable; break;
-	case I_MODE:        s->pad ^= PAD_MODE_BT; break;
+	case I_MODE:
+		/* The mode byte (bits 0..7) is one value: 0 = USB, 1 = Bluetooth. Set it outright so an
+		 * existing CFG with another value (e.g. RiptOPL's RA network mode 2) is not turned into 3. */
+		s->pad = (s->pad & ~0xFFu) | (((s->pad & 0xFFu) == 0) ? PAD_MODE_BT : 0u);
+		break;
 	case I_P1_EMU:      s->pad ^= PAD_PORT_EMU(0); break;
 	case I_P2_EMU:      s->pad ^= PAD_PORT_EMU(1); break;
 	case I_P1_VIB:      s->pad ^= PAD_PORT_VIB(0); break;
@@ -335,7 +343,7 @@ static void toggle(RiptoplGameSettings *s, int item)
 }
 
 /* Text shown on each row, from the current values. Written into the caller's buffers. */
-static void describe(const RiptoplGameSettings *s, int item, char *label, size_t lcap, char *detail, size_t dcap)
+static void describe(const RiptoplGameSettings *s, int item, int is_disc, char *label, size_t lcap, char *detail, size_t dcap)
 {
 	static const char *const labels[I_COUNT] = {
 	    "Start with", "Pad emulator", "Pad emulator mode", "Port 1 emulation", "Port 2 emulation",
@@ -348,9 +356,9 @@ static void describe(const RiptoplGameSettings *s, int item, char *label, size_t
 	snprintf(label, lcap, "%s", labels[item]);
 	detail[0] = '\0';
 	switch (item) {
-	case I_LOADER:      snprintf(detail, dcap, "%s", sDisc ? "RiptOPL (discs)" : (s->loader_riptopl ? "RiptOPL" : "Neutrino")); break;
+	case I_LOADER:      snprintf(detail, dcap, "%s", is_disc ? "RiptOPL (discs)" : (s->loader_riptopl ? "RiptOPL" : "Neutrino")); break;
 	case I_PAD_ENABLE:  snprintf(detail, dcap, "%s", onoff(s->pad_enable)); break;
-	case I_MODE:        snprintf(detail, dcap, "%s", (s->pad & PAD_MODE_BT) ? "Bluetooth" : "USB"); break;
+	case I_MODE:        snprintf(detail, dcap, "%s", (s->pad & 0xFFu) ? "Bluetooth" : "USB"); break;
 	case I_P1_EMU:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_EMU(0))); break;
 	case I_P2_EMU:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_EMU(1))); break;
 	case I_P1_VIB:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_VIB(0))); break;
@@ -373,30 +381,51 @@ static void describe(const RiptoplGameSettings *s, int item, char *label, size_t
 	}
 }
 
-/* Opens the per-game settings list for a game. Save rewrites only the managed keys; Cancel changes nothing. */
-void dashRiptoplSettings(const char *iso_path, const char *title)
+/* Devices RiptOPL's boot-argument launch can start an ISO from (bdm transports and the internal HDD).
+ * ISOs on smb:, nfs:, mmce:, udpfs: or an APA hdd0: partition are offered the settings dialog elsewhere,
+ * but RiptOPL cannot boot them, so the user is warned before a save that would only fail at launch. */
+static int riptoplLaunchablePath(const char *iso_path)
 {
-	char gameID[NEUTRINO_GAME_ID_SIZE], cfg[MAX_PATH];
-	char text[CFG_MAX], out[CFG_MAX];
+	if (iso_path == NULL)
+		return 0;
+	return !strncmp(iso_path, "mass", 4) || !strncmp(iso_path, "usb", 3) ||
+	       !strncmp(iso_path, "mx4sio", 6) || !strncmp(iso_path, "ilink", 5) ||
+	       !strncmp(iso_path, "ata", 3);
+}
+
+/* Opens the per-game settings list for a game (is_disc == 0) or the disc in the drive (is_disc == 1,
+ * path carries the disc's Game ID). Save rewrites only the managed keys; Cancel changes nothing. */
+static void riptoplSettingsDialog(const char *path, const char *title, int is_disc)
+{
+	char gameID[NEUTRINO_GAME_ID_SIZE], cfg[MAX_PATH], bak[MAX_PATH];
+	/* These stay off the EE stack: 16 KB of CFG scratch would sit under dashModalMenu() and the
+	 * filesystem calls it runs. dashRiptoplSettings() is never re-entered, so static is safe. */
+	static char text[CFG_MAX], out[CFG_MAX];
 	static char labels[I_COUNT][48], details[I_COUNT][40];
 	DashMenuItem items[I_COUNT];
 	RiptoplGameSettings s;
 	int exists, sel = 0, r, i, len;
 
-	if (sDisc) {
-		/* iso_path carries the disc's Game ID here. */
-		snprintf(gameID, sizeof(gameID), "%s", iso_path);
+	/* With RiptOPL off there is nothing to configure, and a NULL path has no CFG to write. */
+	if (path == NULL || (setting != NULL && setting->disable_riptopl))
+		return;
+
+	if (is_disc) {
+		/* path carries the disc's Game ID here. */
+		snprintf(gameID, sizeof(gameID), "%s", path);
 		if (!discCfgPath(gameID, cfg, sizeof(cfg))) {
 			dashModalMessage(DI_WARNING, title, "RIPTOPL.ELF was not found, so the disc's settings have nowhere to go.", "Set its path in Settings > Disc & image loaders.");
 			return;
 		}
 	} else {
-		if (!IsNeutrinoIsoPath(iso_path))
+		if (!IsNeutrinoIsoPath(path))
 			return;
-		if (!prepareNeutrinoGameID(iso_path, gameID, sizeof(gameID)) || !cfgPathFor(iso_path, gameID, cfg, sizeof(cfg))) {
+		if (!prepareNeutrinoGameID(path, gameID, sizeof(gameID)) || !cfgPathFor(path, gameID, cfg, sizeof(cfg))) {
 			dashModalMessage(DI_WARNING, title, "This game has no readable Game ID, so its RiptOPL settings cannot be saved.", NULL);
 			return;
 		}
+		if (!riptoplLaunchablePath(path))
+			dashModalMessage(DI_WARNING, title, "RiptOPL starts games from USB, MX4SIO, iLink or the internal HDD only. These settings are saved, but this game will not launch with RiptOPL.", path);
 	}
 	exists = readCfg(cfg, text, sizeof(text));
 	if (exists < 0) {
@@ -404,7 +433,7 @@ void dashRiptoplSettings(const char *iso_path, const char *title)
 		return;
 	}
 	loadSettings(exists == 1 ? text : NULL, &s);
-	if (sDisc) {
+	if (is_disc) {
 		unsigned int v;
 		int loader = 0; /* no CFG yet: keep Neutrino for the ISO. A disc always starts with RiptOPL regardless. */
 
@@ -423,7 +452,7 @@ void dashRiptoplSettings(const char *iso_path, const char *title)
 	for (;;) {
 		memset(items, 0, sizeof(items));
 		for (i = 0; i < I_COUNT; i++) {
-			describe(&s, i, labels[i], sizeof(labels[i]), details[i], sizeof(details[i]));
+			describe(&s, i, is_disc, labels[i], sizeof(labels[i]), details[i], sizeof(details[i]));
 			items[i].label = labels[i];
 			items[i].detail = details[i];
 			items[i].icon = (i == I_SAVE || i == I_CANCEL) ? DI_INFO : DI_SETTINGS;
@@ -433,26 +462,12 @@ void dashRiptoplSettings(const char *iso_path, const char *title)
 			return;
 		if (r == I_SAVE)
 			break;
-		toggle(&s, r);
+		toggle(&s, r, is_disc);
 		sel = r;
 	}
 
-	/* Keep a copy of the file as it was before this write. */
-	if (exists == 1) {
-		char bak[MAX_PATH];
-		snprintf(bak, sizeof(bak), "%s.bak", cfg);
-		if (!writeFile(bak, text, (int)strlen(text))) {
-			dashModalMessage(DI_WARNING, title, "Could not write the backup of the CFG, so nothing was saved.", bak);
-			return;
-		}
-	}
-	len = buildCfg(exists == 1 ? text : "", &s, out, sizeof(out));
-	if (len < 0) {
-		dashModalMessage(DI_WARNING, title, "The settings do not fit in the game's CFG file.", NULL);
-		return;
-	}
-	if (sDisc) {
-		/* The CFG folder may not exist on a memory card yet. */
+	/* The parent CFG/ folder may not exist yet on either a disc's memory card or an ISO's drive. */
+	{
 		char dir[MAX_PATH];
 		char *slash;
 
@@ -463,18 +478,37 @@ void dashRiptoplSettings(const char *iso_path, const char *title)
 			genMkdir(dir, 0777);
 		}
 	}
-	if (!writeFile(cfg, out, len)) {
+
+	/* Keep a copy of the file as it was before this write, and name it so a failed final write restores it. */
+	bak[0] = '\0';
+	if (exists == 1) {
+		snprintf(bak, sizeof(bak), "%s.bak", cfg);
+		if (!writeFile(bak, text, (int)strlen(text), NULL)) {
+			dashModalMessage(DI_WARNING, title, "Could not write the backup of the CFG, so nothing was saved.", bak);
+			return;
+		}
+	}
+	len = buildCfg(exists == 1 ? text : "", &s, out, sizeof(out));
+	if (len < 0) {
+		dashModalMessage(DI_WARNING, title, "The settings do not fit in the game's CFG file.", NULL);
+		return;
+	}
+	if (!writeFile(cfg, out, len, bak[0] ? bak : NULL)) {
 		dashModalMessage(DI_WARNING, title, "The CFG file could not be written. Check that its CFG folder exists.", cfg);
 		return;
 	}
 	dashModalMessage(DI_INFO, title, "RiptOPL settings saved for this game.", cfg);
 }
+
+/* Opens the per-game settings list for an ISO. */
+void dashRiptoplSettings(const char *iso_path, const char *title)
+{
+	riptoplSettingsDialog(iso_path, title, 0);
+}
 /* The same list for the disc in the drive, keyed by its Game ID. */
 void dashRiptoplDiscSettings(const char *game_id, const char *title)
 {
-	sDisc = 1;
-	dashRiptoplSettings(game_id, title);
-	sDisc = 0;
+	riptoplSettingsDialog(game_id, title, 1);
 }
 //--------------------------------------------------------------
 //End of file: riptopl_settings.c
