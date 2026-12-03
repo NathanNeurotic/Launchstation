@@ -68,6 +68,9 @@ ps1_start = ps1.index('char entry_name[', ps1.index('int mcman_setinfo1('))
 ps1_call = ps1.index('r = mcman_getPS1direntry(', ps1_start)
 ps1_end = ps1.index(';', ps1_call) + 1
 assert 'mcman_getdirinfo(port, slot, &mfe, entry_name, NULL, 1)' in ps2
+ps1_receiver = ps1[ps1.index('int mcman_setinfo1('):ps1.index('int mcman_getdir1(')]
+assert ps1_receiver.index('strncpy(fse2->name,') < ps1_receiver.index('fse2->edc = mcman_calcEDC((void *)fse2, 127);')
+assert ps1_receiver.index('fse2->edc =') < ps1_receiver.index('McFlushCache(port, slot)')
 code += r'''
 #define sceMcResNoEntry -4
 static int mcman_chrpos(const char *s, int c) { const char *p = strchr(s,c); return p ? p-s : -1; }

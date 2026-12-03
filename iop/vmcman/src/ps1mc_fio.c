@@ -516,14 +516,10 @@ int mcman_setinfo1(int port, int slot, const char *filename, sceMcTblGetDir *inf
 #endif
 
 	r = mcman_getPS1direntry(port, slot, filename, &fse2, 1);
-
-	if ((fse2->mode & 0xf0) == 0)
-		r = sceMcResNoEntry;
-
 	if (r < 0)
 		return r;
 
-	if (ret != sceMcResSucceed)
+	if ((fse2->mode & 0xf0) == 0 || ret != sceMcResSucceed)
 		return sceMcResNoEntry;
 
 	mce = mcman_get1stcacheEntp();
@@ -584,6 +580,7 @@ int mcman_setinfo1(int port, int slot, const char *filename, sceMcTblGetDir *inf
 		strncpy(fse2->name, info->EntryName, 20);
 
 	fse2->field_1e = 0;
+	fse2->edc = mcman_calcEDC((void *)fse2, 127);
 
 	r = McFlushCache(port, slot);
 
