@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-03T06:41:08+00:00",
+  "updated_at": "2026-12-03T09:29:01+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4632,
+  "total_downloads": 4634,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -12971,12 +12971,12 @@
       "release": "latest"
     },
     "825656818": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "APP_LAUNCHSTATION-1308.zip",
       "release": "latest"
     },
     "825656831": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "APP_LAUNCHSTATION.psu",
       "release": "latest"
     },
