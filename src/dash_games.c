@@ -506,12 +506,16 @@ static void gamesMenu(void)
 		dashLaunchApp(g, 0);
 	else if (r == M_SETTINGS)
 		gameSettings(g);
-	else if (r == M_RIPTOPL_SET)
-		if (isDisc(g))
-			dashRiptoplDiscSettings(g->category, g->title);
-		else
-			dashRiptoplSettings(g->path, g->title);
-	else if (r == M_DETAILS)
+	else if (r == M_RIPTOPL_SET) {
+		/* Both RiptOPL dialogs read and write the loader CFG on the UI thread; wait for any
+		 * dashboard worker first and skip them if the wait is cancelled, as the launch path does. */
+		if (dashWorkerAwaitAll("Finishing up")) {
+			if (isDisc(g))
+				dashRiptoplDiscSettings(g->category, g->title);
+			else
+				dashRiptoplSettings(g->path, g->title);
+		}
+	} else if (r == M_DETAILS)
 		showDetails(g);
 	else if (r == M_SHOW) {
 		const char *slash = strrchr(g->path, '/');
