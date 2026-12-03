@@ -436,9 +436,15 @@ static int settingsKv(const char *key, char *value, void *user)
 
 static int listsKv(const char *key, char *value, void *user)
 {
+	char path[DASH_PATH_MAX];
+
 	(void)user;
 	if (value[0] == '\0' || strlen(value) >= DASH_PATH_MAX)
 		return 0;
+	dashStrCopy(path, value, sizeof(path));
+	if (!dashAppNormalizeUsbPath(path, sizeof(path)))
+		return 0;
+	value = path;
 	if (!stricmp(key, "Favorite") && dashLists.nfav < DASH_MAX_FAV)
 		dashStrCopy(dashLists.fav[dashLists.nfav++], value, DASH_PATH_MAX);
 	else if (!stricmp(key, "Pinned") && dashLists.npin < DASH_MAX_FAV)

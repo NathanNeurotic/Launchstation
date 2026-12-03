@@ -847,6 +847,7 @@ void dashDevicesConfirmScannedDisks(unsigned int units, unsigned int generation,
 const char *dashDiscStatus(void);
 int dashMcPresent(int port);
 int dashDevicePathReady(const char *path);
+int dashAppNormalizeUsbPath(char *path, size_t cap);
 
 //--------------------------------------------------------------
 // Input
