@@ -60,6 +60,7 @@ typedef struct {
     unsigned applied, populated, committed;
     unsigned apa_sectors;
     unsigned resumed;
+    unsigned no_resume;
     uint32_t pfs_start[HDD_INSTALL_PFS_COUNT];
     unsigned pfs_intent;
     char linux_archive_item[96];

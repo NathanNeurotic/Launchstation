@@ -44,6 +44,20 @@ the user explicitly chooses to replace them.
   `hddExistingMergeMenuRiptopl`) installs the launcher runtime on A2 or Type D,
   preserves `ata0:/settings_riptopl.cfg` and existing `OSDMENU.CNF` items, and
   creates or updates `PP.LAUNCHER` only when requested.
+- Existing-drive installer fixes landed on top of `9a2fade`:
+  - `hddExistingMbrInfo()` in `src/hdd_format_ps2.c` derives `HDD_FS_APA` from
+    `HDIOC_STATUS == 0` and combines it with `hddProbeFilesystem()` (which
+    reports only non-APA filesystems), using `total >= -4095 && total <= 0` for
+    capacity validation above `1 TiB` (matched in `hddBackupExistingMbr()`).
+  - `HddInstall.no_resume` (`include/hdd_install.h`,
+    `src/hdd_install_resume_ps2.c`, `src/dash_hdd.c`) skips format-resume
+    journal writes and removals for standalone existing-drive HOSDMenu and
+    RiptOPL actions (`actExistingHosd`, `actRiptoplSetup`), cleans up owned
+    temporary staging folders on failure via `cleanupOwnedStage()`, and populates
+    `in->error` with the failing status code when empty.
+  - `hddInstallExistingMbr()` in `src/hdd_format_ps2.c` fixed the inverted
+    `hddInstallHex(mbr_sha1, 40)` return check (`!hddInstallHex(...)`, since
+    `hddInstallHex()` returns `1` on valid hex).
 
 Base at the start of the work was `master` at `d54e93d`. Type D format-only
 support and the A2 nonzero disk ID fix were already on that base. The latter
@@ -66,10 +80,11 @@ sparse images unless the copy operation preserves sparse ranges (such as Win32
 
 - All 31 `tests/test_hdd_*.py` host suites (including `test_hdd_existing_hosd.py`
   and `test_hdd_riptopl_setup.py`) passed under WSL2 `python3` with `gcc` and
-  `zlib`. Windows `python tests/test_hdd_format.py` passed against `libz.dll`.
-- Standard PS2 LLVM build (`ps2build v2026.11.06`) passed and produced
-  `wLaunchELF-packed.elf` (`2,038,272` bytes packed). The docs site build passed
-  on the earlier checkpoint (`e0ba663`).
+  `zlib`. Windows `python tests/test_hdd_format.py` passed on the earlier
+  checkpoint against `libz.dll`.
+- Standard PS2 LLVM build (`ps2build v2026.11.06`) passed after the final edits
+  and produced `wLaunchELF-packed.elf` (`2,038,352` bytes packed). The docs site
+  build passed on `e0ba663`.
 - Two 40 GiB Type D sparse baselines formatted in patched PCSX2
   (`type-d-patched-min.raw` with `0 MiB` additional reserve and
   `type-d-patched-res2g.raw` with `2048 MiB` additional reserve) passed host
@@ -98,7 +113,14 @@ sparse images unless the copy operation preserves sparse ranges (such as Win32
     Launchstation writes `apa_index.gz` and `README.TXT` in `__.recovery`, while
     `ps2hdh_dlc22` `PS2 HDD Tasker.sh` Option C reads `apa_index.xz`.
   - `exfatprogs 1.2.2` (`fsck.exfat -n`): clean on initial exFAT slices and clean
-    (`directories 2, files 0`) after creating a directory from the PS2 UI.
+    (`directories 2, files 0`) after creating `ata0:/qw` from the PS2 UI.
+  - Berion `PFS Shell.elf` inspection on `type-d-hosd-test.raw` (with
+    `cd /path` before `ls`): confirmed `hddInstallExistingHosdCopy()` populated
+    `__system:/osdmenu/hosdmenu.elf` and `version.txt`, all 7 files in
+    `__system:/osd100` (`OSDSYS_A.XLF`, `FNTOSD`, `ICOIMAGE`, `JISUCS`,
+    `SKBIMAGE`, `SNDIMAGE`, `TEXIMAGE`), and `__sysconf:/osdmenu/OSDMBR.CNF` +
+    `OSDMENU.CNF` before `hddInstallExistingMbr()` hit the pre-fix `-EINVAL`
+    hex check; `fsck.exfat -n` stayed clean with `ata0:/qw` intact.
 
 ### Emulator verification
 
@@ -133,11 +155,40 @@ and `emu-patched` verified:
   keeping `Enable HDD boot flag...` separate. Opening `ata0:/` in the File
   Browser created folder `qw`, which persisted across a second cold restart.
 
-Still pending in the emulator: fresh PSBBN DP install on A2, interruption and
-resume across all stages, cold PSBBN boot, CosmicScale PC-tool validation on a
-clone, live HOSDMenu + RiptOPL installation and menu-entry launch checks on
-existing plain APA / A2 / Type D drives, standalone HDD-OSD, and Type E journal
-and `>2 TiB` tests.
+Still pending in the emulator (next checkpoint):
+
+- Isolated networked profile `emu-patched-net` (`HostFs=false`,
+  `EthEnable=true`, `EthApi=Sockets`, `InterceptDHCP=true`, isolated profile
+  BIOS copy so boot-flag NVM tests never touch shared lab BIOS files) works
+  with an unfiltered 8 MiB `.ps2` memory card (`ca-mc0.ps2`, valid Sony
+  inverted Hamming ECC and `0xFF`-erased backup blocks 1022/1023) holding
+  `/SYS-CONF/WLE-UPDATE-CA.PEM` and `/SYS-CONF/IPCONFIG.DAT` set to
+  `192.0.2.100 255.255.255.0 192.0.2.1` to match PCSX2's Sockets NAT
+  endpoints (PCSX2 Folder Memory Cards filter out `SYS-CONF`).
+- TLS 1.3 `-29056` (`MBEDTLS_ERR_SSL_INVALID_MAC`) isolation: PCSX2's EE
+  Recompiler (`EnableEE = true`, both with and without `EnableFastmem`) fails
+  TLS 1.3 handshake MAC verification against `api.github.com`. Switching to the
+  EE Interpreter (`EnableEE = false`) passes TLS 1.3, CA verification, and
+  HTTPS transfers cleanly (`Check for updates` reached the commit-history modal;
+  `Install HOSDMenu...` downloaded all 6 assets on `type-d-hosd-test.raw` and
+  wrote the PFS files and configs before hitting the inverted
+  `hddInstallExistingMbr()` hex check, now fixed). Use `EnableEE = false` for
+  emulator runs that make HTTPS requests and `EnableEE = true` for pure local
+  formatting and cold HDD boots.
+- Two minor Type D UI items remain to fix and test in `src/dash_hdd.c`:
+  `Resume installation...` displays `"Check failed. Reopen Options."` when
+  `ata0:` is probed before BDM attachment finishes (`findResume()` in
+  `src/hdd_install_resume_ps2.c` maps non-`-ENOENT` errors to `-EINVAL`), and
+  `Repair A2 disk ID...` (`dp_repair`) appears on Type D instead of A2 only. Also
+  confirm `ata0:/PSBBN_DP_TEMP/owner.bin` removal after a passing standalone
+  HOSDMenu run.
+- Pending live emulator verification: rerun `Install HOSDMenu...` from a fresh
+  Type D clone using the rebuilt ELF (`2,038,352` bytes), verify `Repair / update HOSDMenu...`,
+  idempotent `Set up RiptOPL game launcher...` twice, boot flag, and cold HDD
+  boot + launch; repeat on fresh plain APA and existing A2 clones; complete
+  fresh PSBBN DP install on A2, interruption and resume across stages, cold
+  PSBBN boot -> HOSDMenu -> launch item, CosmicScale PC-tool validation on a
+  clone, standalone HDD-OSD, and Type E journal and `>2 TiB` tests.
 
 ### Real-console verification
 
@@ -153,7 +204,7 @@ sibling `launchstation-hdd-lab-20261202` directory.
 | Shared disk compatibility | Contain every allocation within the verified APA reservation. Test plain APA, legacy A2, Berion D/E and unknown or damaged layouts, including reduced reserves and mixed 8/128 MiB extents. Verify labels and read-back without trusting the advisory word at 0xE8. Preserve in-place data and identify nonstandard variants without silently repairing them. |
 | APA Jail D | Fresh formatting (0 MiB and +2048 MiB reserves), cold reopen across restarts, `GAMES` exFAT R/W (`ata0:`), `fsck.fat`/`fsck.exfat`, FAT16 `__.recovery` at `2151677952`, `apa_index.gz` byte-for-byte restore, and Berion chain checks passed on host and patched PCSX2. Remaining: decide whether to also emit or support `apa_index.xz` for `ps2hdh_dlc22` `PS2 HDD Tasker.sh` interoperability, and test on real console hardware. |
 | PSBBN DP on A2 | Complete fresh install from the CosmicScale package, then boot PSBBN, enter HOSDMenu and launch an installed item. Test resume before payload publication, during payload writes, during bootstrap publication and after publication before cleanup. Run minimal and ample reserve cases. Check CosmicScale's PC tooling against a clone of the finished disk, including MBR partition 3, `OPL`, `version.txt`, restore metadata and preservation of games, apps and saves. Keep PSBBN's own online updater as the update path once installed. |
-| HOSDMenu on an existing drive | Implemented and host-tested on plain APA, A2 and Type D (`src/hdd_install_existing.c`, `test_hdd_existing_hosd.py`); Options row verified in emulator on Type D. Remaining: emulator install/repair, interruption, retry and HOSDMenu cold boot on existing plain APA, A2 and Type D drives, plus real console tests. |
+| HOSDMenu on an existing drive | Implemented and host-tested on plain APA, A2 and Type D (`src/hdd_install_existing.c`, `test_hdd_existing_hosd.py`); Type D confirmation dialog, HTTPS download, and PFS file/config population verified in emulator (with `hddExistingMbrInfo()`, `no_resume`, and `!hddInstallHex()` fixed). Remaining: rerun Type D MBR activation and repair (`OSDMBR.XLF.bak`/`hosdmenu.elf.bak`), verify clean `PSBBN_DP_TEMP` removal, test interruption, retry and HOSDMenu cold boot on existing plain APA, A2 and Type D drives, plus real console tests. |
 | HOSDMenu games and apps | Explicit, idempotent RiptOPL setup implemented and host-tested (`hddInstallRiptoplApply`, `test_hdd_riptopl_setup.py`). Remaining: live emulator RiptOPL setup, ISO entry display/rename/hide/removal and launch verification on A2/D, plain-APA PFS-backed PSU workflow investigation, and real console tests. |
 | HDD-OSD | Identify the supported Sony HDD-OSD versions, BIOS/region combinations, startup entry and required on-disk files from available reference installations. First test adding a native Browser entry to an existing installation through its own install path. Then implement standalone install and restore using user-supplied payloads and verified backups. Test icons, list entries, launch/return, cold boot and recovery from an interrupted write. Verify which entries require native executable metadata instead of HOSDMenu's PATINFO launch convention. |
 | APA Jail E creation and use | Confirm the scope of journal overlap and how the actual PS2/PC readers behave after boots, writes and recovery. Berion's journal backup range is 254 sectors starting at LBA 8 (8–261 inclusive). Verify restore and allocator behavior before exposing any new write path. Widen capacity and sector addressing through the ATA, BDM and format paths before offering full E format and mounting above 2 TiB. Exercise small, exact-boundary and >2 TiB sparse fixtures before console acceptance. |

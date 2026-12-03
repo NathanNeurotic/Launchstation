@@ -573,6 +573,15 @@ static void existingInspectRun(HddJob *j)
 #endif
 }
 
+static void cleanupOwnedStage(HddInstall *in, int *stage_mounted)
+{
+	if (!in || !in->owned || hddInstallRecoveryFault()) return;
+	if (!*stage_mounted && hddInstallMountStage(in) >= 0)
+		*stage_mounted = 1;
+	if (*stage_mounted)
+		hddInstallCleanup(in);
+}
+
 static void existingHosdRun(HddJob *j)
 {
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
@@ -583,14 +592,14 @@ static void existingHosdRun(HddJob *j)
 	filerSizeCacheInvalidate("hdd0:/");
 	if (in->jail) filerSizeCacheInvalidate("ata0:/");
 	ret = hddInstallMountStage(in);
-	if (ret < 0) { j->ret = ret; return; }
+	if (ret < 0) goto out;
 	stage_mounted = 1;
 	ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
 	if (ret >= 0) ret = hddInstallDownload(in);
 	{ int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
 	stage_mounted = 0;
-	if (ret < 0) { j->ret = ret; return; }
-	if ((ret = releaseForRawWrite()) < 0) { j->ret = ret; return; }
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
 	if (fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDWR) >= 0) {
 		int mk = genMkdir("pfs1:/osdmenu", 0777);
 		if (mk >= 0 || mk == -EEXIST)
@@ -598,23 +607,33 @@ static void existingHosdRun(HddJob *j)
 		else
 			ret = mk;
 		{ int closed = fileXioUmount("pfs1:"); if (ret >= 0) ret = closed; }
-		if (ret < 0) { j->ret = ret; return; }
+		if (ret < 0) goto out;
 	} else {
-		j->ret = -EIO;
-		return;
+		ret = -EIO;
+		goto out;
 	}
 	ret = hddInstallExistingHosdCopy(in, &j->existing);
-	if (ret < 0) { j->ret = ret; return; }
-	if ((ret = releaseForRawWrite()) < 0) { j->ret = ret; return; }
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
 	ret = hddInstallMountStage(in);
-	if (ret < 0) { j->ret = ret; return; }
+	if (ret < 0) goto out;
 	stage_mounted = 1;
 	if (in->owned) ret = hddInstallFindStage(in);
 	if (ret >= 0) {
 		snprintf(mbr, sizeof(mbr), "%s/OSDMBR.XLF", in->stage);
 		ret = hddInstallExistingMbr(mbr, in->hashes[HI_MBR], &j->format_started);
 	}
-	if (ret >= 0) ret = hddInstallCleanup(in);
+out:
+	if (ret >= 0) {
+		if (in->owned) {
+			if (!stage_mounted && hddInstallMountStage(in) >= 0) stage_mounted = 1;
+			if (stage_mounted) ret = hddInstallCleanup(in);
+		}
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "HOSDMenu installation failed (error %d).", ret);
+	}
 	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
 	j->ret = ret;
 #else
@@ -627,7 +646,7 @@ static void riptoplSetupRun(HddJob *j)
 {
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
 	HddInstall *in = j->installer;
-	int update_pp = 0, ret;
+	int update_pp = 0, ret, stage_mounted = 0;
 	if (!in) { j->ret = -EINVAL; return; }
 	filerSizeCacheInvalidate("hdd0:/");
 	filerSizeCacheInvalidate("ata0:/");
@@ -642,13 +661,21 @@ static void riptoplSetupRun(HddJob *j)
 		update_pp = 1;
 	}
 	ret = hddInstallMountStage(in);
-	if (ret < 0) { j->ret = ret; return; }
+	if (ret < 0) goto out;
+	stage_mounted = 1;
 	ret = hddInstallRiptoplResolve(in);
 	if (ret >= 0) ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
 	if (ret >= 0) ret = hddInstallRiptoplDownload(in);
 	if (ret >= 0) ret = hddInstallRiptoplApply(in, &j->existing, update_pp);
-	if (ret >= 0) ret = hddInstallCleanup(in);
-	{ int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+out:
+	if (ret >= 0) {
+		if (in->owned) ret = hddInstallCleanup(in);
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "RiptOPL setup failed (error %d).", ret);
+	}
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
 	j->ret = ret;
 #else
 	(void)j;
@@ -2027,6 +2054,7 @@ static void actExistingHosd(void)
 	memset(&install, 0, sizeof(install));
 	install.flags = HDD_INSTALL_HOSD;
 	install.jail = state.layout != HDD_EXISTING_PLAIN_APA;
+	install.no_resume = 1;
 	if (dashHddInstallPrepare(&install) <= 0) {
 		hddInstallRelease(&install);
 		return;
@@ -2115,6 +2143,7 @@ static void actRiptoplSetup(void)
 
 	memset(&install, 0, sizeof(install));
 	install.jail = 1;
+	install.no_resume = 1;
 	install.game_launcher = profile ? HDD_GAME_RIPTOPL_NEUTRINO : HDD_GAME_RIPTOPL;
 	if (!dashHttpsCaPath(install.ca_path, sizeof(install.ca_path)) || hddInstallLoadCa(&install) < 0) {
 		dashModalMessage(DI_WARNING, "Installer needs the CA bundle",

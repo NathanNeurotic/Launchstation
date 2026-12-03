@@ -90,14 +90,16 @@ int hddExistingMbrInfo(unsigned *layout, uint32_t *sectors,
                        uint32_t *mbr_start, uint32_t *mbr_sectors)
 {
     unsigned char sector0[512] __attribute__((aligned(64)));
+    int status = fileXioDevctl("hdd0:", HDIOC_STATUS, NULL, 0, NULL, 0);
     int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret;
-    unsigned fs = 0, detected = HDD_EXISTING_NONE;
+    unsigned fs = HDD_FS_APA, additional = 0, detected = HDD_EXISTING_NONE;
     uint32_t apa = 0, limit = 0, start = 0, len = 0;
-    if (total <= 0) return total < 0 ? total : -ENODEV;
-    ret = hddProbeFilesystem(readApa, "hdd0:", (uint32_t)total, &fs);
+    if (status != 0) return status < 0 ? status : -EINVAL;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    ret = hddProbeFilesystem(readApa, "hdd0:", (uint32_t)total, &additional);
     if (ret < 0) return ret;
+    fs |= additional;
     if (fs & HDD_FS_APA_JAIL_E) return -ENOTSUP;
-    if (!(fs & HDD_FS_APA)) return -EINVAL;
     ret = hddApaLimit(readApa, "hdd0:", (uint32_t)total, &apa);
     if (ret < 0) return ret;
     ret = readApa("hdd0:", 0, sector0);
@@ -126,7 +128,7 @@ int hddBackupExistingMbr(uint32_t start, uint32_t sectors, const char *path)
         return 0;
     }
     total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0);
-    if (total <= 0) return total < 0 ? total : -ENODEV;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
     if (start > (uint32_t)total || sectors > (uint32_t)total - start) return -EINVAL;
     fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_EXCL);
     if (fd < 0) return fd;
@@ -161,7 +163,7 @@ int hddInstallExistingMbr(const char *mbr, const char *mbr_sha1, int *started)
     uint32_t bytes = 0, copied = 0;
     s64 length;
     int fd = -1, ret = 0, finish, active_mbr = 0;
-    if (!started || !mbr || !*mbr || !mbr_sha1 || hddInstallHex(mbr_sha1, 40) != 0)
+    if (!started || !mbr || !*mbr || !mbr_sha1 || !hddInstallHex(mbr_sha1, 40))
         return -EINVAL;
     *started = 0;
     ret = hddExistingMbrInfo(NULL, &total, &expected_apa, &write_limit, NULL, NULL);
