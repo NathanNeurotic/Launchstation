@@ -673,6 +673,7 @@ targets:
       - src/dash_theme.c
       - src/dash_themes.c
       - src/dash_sound.c
+      - src/dash_bios_sound.c
       - src/dash_worker.c
       - src/dash_widgets.c
       - src/dash_info.c

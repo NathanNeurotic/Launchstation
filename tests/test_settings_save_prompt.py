@@ -32,7 +32,7 @@ code = r"""
 #include <stdlib.h>
 #include <string.h>
 typedef uint64_t u64;
-typedef struct { int sound, bgm, recent_count, artwork, custom_sounds, rumble; char path[64], software_clock[24]; } DashSettings;
+typedef struct { int sound, bgm, recent_count, artwork, custom_sounds, bios_sounds, rumble; char path[64], software_clock[24]; } DashSettings;
 typedef struct { int color; } DashTheme;
 typedef struct {
     int TV_mode, screen_x, screen_y, language, swapKeys;
@@ -54,8 +54,8 @@ static int dashThemeBasePreset(void) { return preset; }
 static int dashThemeIsCustom(void) { return custom; }
 static int dashStoreSettingsFailed(void) { return store_failed && !store_pending; }
 static char *dashStoreSettingsText(const DashSettings *c,int *len) {
-    char s[256]; *len=snprintf(s,sizeof(s),"%d/%d/%d/%d/%d/%d/%s/%s/%d/%d/%d",
-        c->sound,c->bgm,c->recent_count,c->artwork,c->custom_sounds,c->rumble,c->path,c->software_clock,
+    char s[256]; *len=snprintf(s,sizeof(s),"%d/%d/%d/%d/%d/%d/%d/%s/%s/%d/%d/%d",
+        c->sound,c->bgm,c->recent_count,c->artwork,c->custom_sounds,c->bios_sounds,c->rumble,c->path,c->software_clock,
         dashTheme.color,preset,custom);
     return strdup(s);
 }
@@ -143,6 +143,8 @@ int main(void) {
     /* Discarding a Custom sounds change must reload the saved choice's effects (and only then). */
     clean(); effect_reloads=0; dashCfg.custom_sounds=1; modal_result=1;
     assert(settingsLeave()==1 && dashCfg.custom_sounds==0 && effect_reloads==1);
+    clean(); effect_reloads=0; dashCfg.bios_sounds=1; modal_result=1;
+    assert(settingsLeave()==1 && dashCfg.bios_sounds==0 && effect_reloads==1);
     clean(); effect_reloads=0; dashCfg.sound++; modal_result=1;
     assert(settingsLeave()==1 && effect_reloads==0);
     /* Discarding a Vibration change turns the motors' gate back to the saved value. */

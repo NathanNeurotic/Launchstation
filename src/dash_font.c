@@ -674,10 +674,11 @@ static float drawRun(float x, float y, const unsigned char *s, const unsigned ch
 		return x + dashTextWidthN((const char *)s, end ? (int)(end - s) : -1, scale);
 	facesInit();
 	pickFace(scale, &sel);
-	/* Shared by every face, title, caption and bitmap pad run. Quantize
-	 * translation only: glyph metrics, dimensions and advances stay intact. */
-	top = dashGfxTextY(y + sel.yshift);
-	y += top - (y + sel.yshift);
+	/* Snap the common centerline, so small and large faces on the same row
+	 * share one field phase. Keep each glyph's offset and advance intact. */
+	const float center = y + 16.0f * scale;
+	y += dashGfxTextY(center) - center;
+	top = y + sel.yshift;
 	/* Roboto/System synthesize Bold. Emotion Engine has its own Bold face. */
 	bold_dx = dashTheme.bold && dashTheme.font != DASH_FONT_EMOTION_ENGINE
 	              ? (sel.px < 16.0f ? 0.5f : 0.7f) : 0.0f;
@@ -772,13 +773,15 @@ static float drawRun(float x, float y, const unsigned char *s, const unsigned ch
 					gc = '?';
 				gd = &sel.f->glyphs[gc - DASH_FONT_FIRST];
 				if (gd->w > 0) {
-					float gx = x + gd->xoff * sel.s;
-					float gy = top + gd->yoff * sel.s;
+					/* Include a transparent texel on all four sides. Linear sampling
+					 * can otherwise clip edge strokes on fractional glyph bounds. */
+					float gx = x + (gd->xoff - 1) * sel.s;
+					float gy = top + (gd->yoff - 1) * sel.s;
 					float k;
 					for (k = 0.0f; k <= bold_dx; k += (bold_dx > 0.0f ? bold_dx : 1.0f))
-						dashSpriteBatchAdd(gx + k, gy, gd->x, gd->y,
-						                   gx + k + gd->w * sel.s, gy + gd->h * sel.s,
-						                   gd->x + gd->w, gd->y + gd->h);
+						dashSpriteBatchAdd(gx + k, gy, gd->x - 1, gd->y - 1,
+						                   gx + k + (gd->w + 2) * sel.s, gy + (gd->h + 2) * sel.s,
+						                   gd->x + gd->w + 1, gd->y + gd->h + 1);
 				}
 			}
 			x += glyphAdv(&sel, gc);

@@ -4,7 +4,8 @@
 <!-- project-links:end -->
 
 <p align="center">
-  <img src="docs-site/static/assets/launchstation-logo.avif" alt="Launchstation — PlayStation 2 dashboard and file manager" width="800">
+  <a href="https://nathanneurotic.github.io/Launchstation/downloads.html"><img src="docs-site/static/assets/launchstation-logo.avif" alt="Launchstation — PlayStation 2 dashboard and file manager" width="800"></a><br>
+  <a href="https://nathanneurotic.github.io/Launchstation/downloads.html">https://nathanneurotic.github.io/Launchstation/downloads.html</a>
 </p>
 
 # Launchstation

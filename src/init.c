@@ -1910,7 +1910,7 @@ static int emberStartSio2man(void)
 /* A massN: mount is not necessarily a USB device. It is a shared BDM
  * slot (ATA, MX4SIO and i.Link can be present). Follow launcHER's slot
  * provenance check instead of treating every numbered mass path as USB. */
-static int emberUsbSourceIsUsb(const char *path)
+int isUsbStoragePath(const char *path)
 {
 #ifdef EXFAT
 	char root[16], driver[32];
@@ -2045,8 +2045,8 @@ int prepareEmberUsbHandoffIop(const char *ember_path, const char *game_image,
 
 	if (!resolved || !resolved_size || !game_image ||
 	    !emberUsbProbePath(ember_path, probe, sizeof(probe)) ||
-	    !emberUsbSourceIsUsb(ember_path) ||
-	    !emberUsbSourceIsUsb(game_image) ||
+	    !isUsbStoragePath(ember_path) ||
+	    !isUsbStoragePath(game_image) ||
 	    !emberUsbIdentifyFile(game_image, &image_identity)) {
 		DPRINTF("[EMBER USB] selected source cannot be verified as USB: %s\n",
 		        ember_path != NULL ? ember_path : "(null)");

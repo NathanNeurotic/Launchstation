@@ -104,6 +104,9 @@ static int isMiscAboutWlePath(const char *path)
 	if (!stricmp(path, current_path))
 		return TRUE;
 
+	snprintf(legacy_path, sizeof(legacy_path), "%sAbout wLE", setting->Misc);
+	if (!stricmp(path, legacy_path))
+		return TRUE;
 	snprintf(legacy_path, sizeof(legacy_path), "%sAbout uLE", setting->Misc);
 	return !stricmp(path, legacy_path);
 }

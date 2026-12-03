@@ -2,6 +2,7 @@
 // File name:   pad.c
 //---------------------------------------------------------------------------
 #include "launchelf.h"
+#include "dash.h"
 #include "hdd_install_recovery.h"
 
 static char padBuf_t[2][256] __attribute__((aligned(64)));
@@ -99,19 +100,9 @@ int readpad_no_KB(void)
 					} else if (buttons_t[port].rjoy_v >= 0xbf) {
 						paddata_t[port] |= PAD_R3_V1;
 						joy_value = buttons_t[port].rjoy_v - 0xbf;
-					} else if (buttons_t[port].ljoy_h >= 0xbf) {
-						paddata_t[port] |= PAD_L3_H1;
-						joy_value = buttons_t[port].ljoy_h - 0xbf;
-					} else if (buttons_t[port].ljoy_h <= 0x40) {
-						paddata_t[port] |= PAD_L3_H0;
-						joy_value = -(buttons_t[port].ljoy_h - 0x40);
-					} else if (buttons_t[port].ljoy_v <= 0x40) {
-						paddata_t[port] |= PAD_L3_V0;
-						joy_value = -(buttons_t[port].ljoy_v - 0x40);
-					} else if (buttons_t[port].ljoy_v >= 0xbf) {
-						paddata_t[port] |= PAD_L3_V1;
-						joy_value = buttons_t[port].ljoy_v - 0xbf;
 					}
+					if ((buttons_t[port].mode >> 4) == 7)
+						paddata_t[port] |= dashLeftStickDirections(buttons_t[port].ljoy_h, buttons_t[port].ljoy_v);
 				}
 				new_pad_t[port] = paddata_t[port] & ~old_pad_t[port];
 				if (old_pad_t[port] == paddata_t[port]) {

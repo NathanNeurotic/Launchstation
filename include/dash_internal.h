@@ -605,6 +605,8 @@ typedef struct
 	int sound_vol;
 	int custom_sounds; /* 1: effects from <name>.ADP beside the boot ELF, built-in when missing */
 	int rumble;        /* 1: controller vibration on cursor moves and decisions (off by default) */
+	int analog_sensitivity;
+	int bios_sounds;
 	char software_clock[24]; /* optional local seed; resumes saved time without RTC */
 	int bgm;
 	int bgm_vol;
@@ -846,6 +848,7 @@ void dashDevicesConfirmScannedDisks(unsigned int units, unsigned int generation,
 const char *dashDiscStatus(void);
 int dashMcPresent(int port);
 int dashDevicePathReady(const char *path);
+int dashAppNormalizeUsbPath(char *path, size_t cap);
 
 //--------------------------------------------------------------
 // Input
