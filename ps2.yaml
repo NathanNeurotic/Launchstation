@@ -762,6 +762,9 @@ targets:
       - dvrfile
       - mmceman
       - mx4sio_bd_fork:mx4sio_bd
+      # Use the same SDK iLink pair as build 972 for dashboard mounts.
+      - iLinkman
+      - IEEE1394_bd_mini:IEEE1394_bd
       - sio2man
       - padman
       - mtapman

@@ -1,5 +1,4 @@
-"""Launchstation's own i.LINK pair is RiptOPL's fixed build, and an i.LINK Neutrino launch prefers an
-install that carries the same pair (ship/neutrino-ilink/README.txt)."""
+"""The dashboard uses the SDK i.LINK pair. Neutrino prefers the separately packaged pair."""
 import hashlib
 import re
 from pathlib import Path
@@ -10,11 +9,11 @@ blobs = (root / "src/embed_blobs.S").read_text(encoding="utf-8")
 iso = (root / "src/neutrino_iso.c").read_text(encoding="utf-8")
 kit = (root / "scripts/package_kit.py").read_text(encoding="utf-8")
 
-# The dashboard embeds the shipped files, not the SDK pair.
-assert 'EMBED_FILE(iLinkman_irx, "ship/neutrino-ilink/iLinkman.irx")' in blobs
-assert 'EMBED_FILE(IEEE1394_bd_irx, "ship/neutrino-ilink/IEEE1394_bd_mini.irx")' in blobs
+# The dashboard embeds the SDK pair, as build 972 did.
+assert "EMBED_FILE(iLinkman_irx," not in blobs
+assert "EMBED_FILE(IEEE1394_bd_irx," not in blobs
 main = yaml[yaml.index("  - name: wLaunchELF"):]
-assert "      - iLinkman\n" not in main and "IEEE1394_bd_mini:IEEE1394_bd" not in main
+assert "      - iLinkman\n" in main and "IEEE1394_bd_mini:IEEE1394_bd" in main
 
 # Those files are the digests the kit verifies for neutrino/modules/.
 for name in ("iLinkman.irx", "IEEE1394_bd_mini.irx"):
@@ -33,4 +32,4 @@ assert 'openPathForRead(list->entry[i].path, card_path, sizeof(card_path))' in p
 assert prefer.index("card_path, sizeof(card_path)") < prefer.index("neutrinoIlinkPairIsOurs(list->entry[i].path)")
 assert iso.index("neutrinoIlinkPairIsOurs(selected)") < iso.index('CleanUpForKeepIopExec("Preparing Neutrino")')
 
-print("PASS: Launchstation runs the fixed i.LINK pair and prefers a Neutrino install that carries it")
+print("PASS: SDK i.LINK pair for the dashboard and the packaged pair for Neutrino")
