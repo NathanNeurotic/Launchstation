@@ -21,13 +21,16 @@ on:
       - scripts/configure_ds34.py
       - scripts/package_apps.py
       - include/self_update.h
+      - igr/wle_igr.c
+      - src/embed_blobs.S
+      - tests/test_modular_variants.py
 
 permissions:
   contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'master' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -97,7 +100,8 @@ jobs:
             if python3 scripts/configure_variant.py "${code}" &&
                ps2build build -c .ps2-variant.yaml -o build-variant &&
                python3 scripts/configure_variant.py --check "$LLVM_BIN/llvm-nm" \
-                 build-variant/obj/wLaunchELF/wLaunchELF.unstripped.elf "${code}" &&
+                 build-variant/obj/wLaunchELF/wLaunchELF.unstripped.elf "${code}" \
+                 build-variant/obj/wle_igr/wle_igr.unstripped.elf &&
                python3 scripts/check_toolchain_purity.py "$LLVM_BIN/llvm-readobj" \
                  build-variant/obj/wLaunchELF/wLaunchELF.unstripped.elf &&
                python3 scripts/check_stack_realign.py build-variant/obj/wLaunchELF/wLaunchELF.unstripped.elf &&
@@ -131,8 +135,7 @@ jobs:
           path: artifacts/
           retention-days: 1
 
-      # All 62 built and checked, or nothing is published. MODULAR.json, which the updaters
-      # read, goes up last, so it never names packages that are not there yet.
+      # Verify published package digests before advancing the updater manifest.
       - name: Publish the modular release
         if: github.event_name == 'workflow_run'
         shell: bash
@@ -156,25 +159,29 @@ jobs:
             printf 'Builds without NT have no updater: download them again to update. The full builds are the standard and DS downloads on the [latest release](https://github.com/%s/releases/tag/latest).\n\n' "${GITHUB_REPOSITORY}"
             printf 'Not tested on a PS2.\n'
           } > "${notes}"
-          if ! gh release view "${tag}" >/dev/null 2>&1; then
-            gh release create "${tag}" --title "Launchstation Modular ${build}" --notes-file "${notes}" \
-              --target "${SHA}" --prerelease --latest=false
-          fi
           uploads=()
           for file in artifacts/*; do
             [ "$(basename "${file}")" = MODULAR.json ] || uploads+=("${file}")
           done
-          gh release upload "${tag}" "${uploads[@]}" --clobber
-          gh release upload "${tag}" artifacts/MODULAR.json --clobber
-          # Check GitHub's own digest of every uploaded file, without downloading (that would count).
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${uploads[@]}" --clobber
+          else
+            gh release create "${tag}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
+              --notes-file "${notes}" --target "${SHA}" --prerelease --latest=false
+          fi
+          # Check GitHub's reported digest without inflating download counts.
           release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
           gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100" --paginate \
             --jq '.[] | "\(.name) \(.size) \(.digest)"' > "${RUNNER_TEMP}/remote.txt"
-          for file in artifacts/*; do
+          for file in "${uploads[@]}"; do
             name="$(basename "${file}")"
             expected="${name} $(stat -c '%s' "${file}") sha256:$(sha256sum "${file}" | cut -d' ' -f1)"
             grep -qxF "${expected}" "${RUNNER_TEMP}/remote.txt" || { echo "Release asset verification failed: ${name}" >&2; exit 1; }
           done
+          gh release upload "${tag}" artifacts/MODULAR.json --clobber
+          manifest_digest="sha256:$(sha256sum artifacts/MODULAR.json | cut -d' ' -f1)"
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100" \
+            --paginate --jq '.[] | select(.name == "MODULAR.json") | .digest')" = "${manifest_digest}"
           if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" -f sha="${SHA}" -F force=true
           fi

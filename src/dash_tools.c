@@ -9,7 +9,6 @@
 #include "dash_sound.h"
 #include "mmce_igr.h"
 #include "mmce_backup.h"
-#include "mmce_igr.h"
 #include "cloud_google.h"
 #include "self_update.h"
 #include "init.h"
@@ -63,7 +62,9 @@ static const Tool tools[] = {
     {TA_USB_DIAG, DI_USB, "USB unit diagnostics", "Inspect the cached USB drive mask without IO, or manually probe logical USB unit 0 or 1 one at a time.", "Each manual probe is a synchronous IOP request and could freeze a failing console. Logical units may not match physical USB ports.", 0, 0, NULL},
     {TA_MISC, DI_HDD_MANAGER, "HDD Manager", "Create, remove, rename and expand APA partitions, view HDL game information and format the internal HDD.", "Partition changes and formatting are permanent.", 0, MISC(Misc_HddManager), NULL},
     {TA_MISC, DI_MC, "Memory card exploit installer", "Install a memory card system-update exploit for this console, another model or region, or PSX/DESR.", "Writes system folders to the memory card. Follow the on-screen checks carefully.", 1, MISC(Misc_Exploit_Installer), NULL},
+#ifdef MMCE
     {TA_IGR_SETUP, DI_MC, "OPL IGR automatic MMCE backup", "Set up verified automatic backup of every MMCE card image when OPL exits a game through IGR.", "Installs or updates WLE-IGR.ELF on the required boot medium and tells you the exact OPL Exit-to path.", 0, 0, NULL},
+#endif
     {TA_HEADER, -1, "SYSTEM", NULL, NULL, 0, 0, NULL},
     {TA_MISC, DI_APP, "PS2 system browser", "Leave Launchstation and open the console's own Browser. A memory card menu such as OSDMenu loads first.", NULL, 2, MISC(Misc_PS2Browser), NULL},
     {TA_SKIP_CARD_UPDATE, DI_APP, "PS2 system browser (skip card update)", "Open the console's own Browser without running the memory card system update. Use it if the Browser entry opens your card's menu instead.", "Circle in the Browser then shows the console's own two-item menu until the next restart.", 2, MISC(Misc_PS2Browser), NULL},
@@ -121,6 +122,7 @@ static void toolsEnter(void)
 		tMove(1);
 }
 
+#ifdef MMCE
 void dashToolsIgrBackupSetup(void)
 {
 	static const char *const actions[] = {"Install / update", "Remove helper"};
@@ -173,6 +175,7 @@ void dashToolsIgrBackupSetup(void)
 	} else
 		dashModalMessage(DI_WARNING, "OPL IGR setup incomplete", result[0] ? result : "Setup failed.", NULL);
 }
+#endif
 
 
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
@@ -424,7 +427,11 @@ static void mmceStatusRun(void *arg)
 			j->total.failed += one.failed;
 		}
 	}
+#ifdef MMCE
 	j->igr_status = wleIgrStatus(j->root, &j->igr);
+#else
+	j->igr_status = WLE_IGR_STATUS_UNKNOWN;
+#endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 	j->google_linked = cloudGoogleIsLinked();
 #endif
@@ -582,6 +589,7 @@ const char *dashToolsGoogleStatus(void)
 }
 #endif
 
+#ifdef MMCE
 static void mmceSyncProgress(const char *source, int done, int total, int permille)
 {
 	const char *leaf = source != NULL ? strrchr(source, '/') : NULL;
@@ -593,7 +601,9 @@ static void mmceSyncProgress(const char *source, int done, int total, int permil
 	else
 		dashLoadingStatus(name, (done > 0 ? done - 1 : 0) * 1000 + permille, total * 1000);
 }
+#endif
 
+#if defined(MMCE) || (defined(ETH) && defined(WLE_NATIVE_CLOUD))
 static int chooseMmceBackupRoot(char *out, size_t out_size, int change)
 {
 	char start[MAX_PATH];
@@ -623,7 +633,9 @@ static int chooseMmceBackupRoot(char *out, size_t out_size, int change)
 	dashStoreFlush(1);
 	return 1;
 }
+#endif
 
+#ifdef MMCE
 void dashToolsSyncAllMmceCards(void)
 {
 	/* Explicit backup: full compare (verify = 1); IGR uses the fingerprint. */
@@ -721,6 +733,7 @@ void dashToolsSyncAllMmceCards(void)
 	                 "Link Google Drive to upload this history too.");
 	dashToolsRefreshMmceStatus();
 }
+#endif
 
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 static int releaseJsonString(const char *json, const char *key, char *out, int out_size)
@@ -1432,7 +1445,7 @@ void dashToolsCloudBackup(void)
 
 	for (;;) {
 		DashMenuItem items[7];
-		int ids[7], n = 0;
+		int ids[7], n = 0, link_item;
 
 		error[0] = '\0';
 		if (cloudGoogleGetClientConfig(client_id, sizeof(client_id),
@@ -1447,12 +1460,15 @@ void dashToolsCloudBackup(void)
 		linked = configured && cloudGoogleIsLinked();
 		has_token = cloudGoogleHasLocalToken();
 
+#ifdef MMCE
 		items[n].icon = DI_REFRESH;
 		items[n].label = "Back up cards & upload";
 		items[n].detail = linked ? "Create changed card backups, then upload history" : "Link Google Drive before backing up and uploading";
 		items[n].disabled = !linked;
 		ids[n++] = 4;
+#endif
 
+		link_item = n;
 		items[n].icon = DI_NETWORK;
 		items[n].label = linked ? "Relink Google Drive" : "Link Google Drive";
 		items[n].detail = linked ? "Request a new Google authorization" :
@@ -1493,7 +1509,7 @@ void dashToolsCloudBackup(void)
 
 		r = dashModalMenu("Google Drive backups",
 		                  linked ? "Linked" : configured ? "Not linked yet" : "Setup required",
-		                  items, n, selected >= 0 ? selected : (linked ? 0 : configured ? 1 : n - 1));
+		                  items, n, selected >= 0 ? selected : (linked ? 0 : configured ? link_item : n - 1));
 		selected = r;
 		if (r < 0)
 			return;
@@ -1510,9 +1526,11 @@ void dashToolsCloudBackup(void)
 				dashToolsRefreshMmceStatus();
 				continue;
 			}
+#ifdef MMCE
 			case 4:
 				dashToolsSyncAllMmceCards();
 				continue;
+#endif
 			case 0:
 				cloudSetupGui();
 				continue;
@@ -1627,7 +1645,9 @@ static void showMiscCommands(void)
 	    {setting->Misc_PS2Disc, DI_DISC},
 	    {setting->Misc_FileBrowser, DI_FOLDER},
 	    {setting->Misc_PS2Browser, DI_APP},
+#ifdef ETH
 	    {setting->Misc_PS2Net, DI_SHARE},
+#endif
 	    {setting->Misc_PS2PowerOff, DI_POWER},
 	    {setting->Misc_HddManager, DI_HDD},
 	    {setting->Misc_TextEditor, DI_TEXT},
@@ -1694,9 +1714,11 @@ static void runTool(const Tool *t)
 		case TA_USB_DIAG:
 			dashToolsUsbUnitDiagnostics();
 			break;
+#ifdef MMCE
 		case TA_IGR_SETUP:
 			dashToolsIgrBackupSetup();
 			break;
+#endif
 		case TA_SKIP_CARD_UPDATE:
 			SkipCardUpdate = 1;
 			dashRunMisc((const char *)setting + t->misc_offset);

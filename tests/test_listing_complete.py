@@ -566,7 +566,6 @@ autostart = r'''
 #define DASH_DEV_READY 1
 static struct { int dev_auto; } dashCfg;
 static int console_is_PSX, hdd_count, ata_count, dvr_count, usb_count;
-static int dashBootDeviceBit(void){return 0;}
 static int isUsbMassStackLoaded(void){return usb_count>0;}
 static int isPathDeviceStackLoaded(const char *p){
     return !strcmp(p,"hdd0:")&&hdd_count>0;

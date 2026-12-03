@@ -242,7 +242,9 @@ static const SetItem root_items[] = {
     {ST_PAGE, P_INPUT, "Input", "Confirm button, on-screen keyboard and USB keyboard."},
     {ST_PAGE, P_LAUNCH, "Launching", "Automatic start, button shortcuts, loaders and compatibility."},
     {ST_PAGE, P_DEVICES, "Storage & devices", "Device visibility and which devices start automatically."},
+#if defined(ETH) || defined(UDPFS)
     {ST_PAGE, P_NETWORK, "Network", "Console address and network write access."},
+#endif
     {ST_PAGE, P_SYSTEM, "System", "Language, save-file options, configuration locations, updates and About."},
     {ST_ACTION, S_MISC_COMMANDS, "Built-in commands", "Open MISC, including configuration and system tools."},
 };
@@ -351,7 +353,11 @@ static const SetItem loader_items[] = {
 };
 
 static const SetItem device_items[] = {
+#ifdef MMCE
     {ST_PAGE, P_MMCE_BACKUP, "MMCE backups", "Versioned backup history, output format and automatic IGR backup preferences."},
+#else
+    {ST_PAGE, P_MMCE_BACKUP, "Card backup recovery", "Recover card images from an existing backup history."},
+#endif
     {ST_CHOICE, S_HIDE_HDD, "Internal HDD / ATA units", "Which HDD and exFAT units appear in the File Browser."},
     {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", "Also hides unused MMCE entries in the File Browser."},
     {ST_CHOICE, S_SHOW_UNAVAILABLE, "Show unavailable devices", "On keeps disconnected/probe-only device families visible; Off shows only devices that are ready."},
@@ -362,18 +368,29 @@ static const SetItem autostart_items[] = {
     {ST_CHOICE, S_DEVA_USB, "Auto-start USB storage", "Load the USB drivers when the dashboard starts. Off: load manually from DEVICES."},
     {ST_CHOICE, S_DEVA_HDD, "Auto-start internal HDD", "Load the HDD drivers when the dashboard starts."},
     {ST_CHOICE, S_DEVA_ATA, "Auto-start exFAT HDD", "Load the exFAT/ATA drivers when the dashboard starts."},
+#ifdef MMCE
     {ST_CHOICE, S_DEVA_MMCE, "Auto-start MMCE SD card", "Load the MMCE drivers when the dashboard starts."},
+#endif
+#ifdef MX4SIO
     {ST_CHOICE, S_DEVA_MX4SIO, "Auto-start MX4SIO", "Load the MX4SIO drivers when the dashboard starts."},
+#endif
 #ifdef ILINK
     {ST_CHOICE, S_DEVA_ILINK, "Auto-start iLink / FireWire", "Load the IEEE1394 storage drivers when the dashboard starts. Leave off unless this console has a physical i.Link port."},
 #endif
+#ifdef UDPFS
     {ST_CHOICE, S_DEVA_UDPFS, "Auto-start network (UDPFS)", "Start the UDPFS network client when the dashboard starts."},
+#endif
 };
 
 static const SetItem mmce_backup_items[] = {
+#ifdef MMCE
     {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the parent folder for WLE-MMCE-Backups. Existing history stays where it is. Reinstall the IGR helper after changing this folder."},
     {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."},
+#else
+    {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the folder that contains your existing WLE-MMCE-Backups directory."},
+#endif
     {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."},
+#ifdef MMCE
     {ST_CHOICE, S_IGR_SYNC_MODE, "Automatic sync", "What happens after OPL returns through WLE-IGR: Off, verified local backup, or local backup plus Google Drive."},
     {ST_ACTION, S_IGR_HELPER, "IGR helper", "Install, update or remove the verified WLE-IGR helper used by OPL Exit-to."},
     {ST_CHOICE, S_IGR_AFTER, "After IGR, open", "Choose where to go after the IGR backup/sync step: Launchstation, the PS2 system menu, or a selected application."},
@@ -382,6 +399,7 @@ static const SetItem mmce_backup_items[] = {
     {ST_NUMBER, S_MMCE_BACKUP_KEEP, "Backups per card", "0 keeps every verified version. Otherwise keep the newest 1-99 versions per card."},
     {ST_CHOICE, S_MMCE_BACKUP_FORMAT, "Backup format", "Native .mcd avoids writes when unchanged. PCSX2 .ps2 adds ECC/spare bytes and verifies the converted image."},
     {ST_CHOICE, S_MMCE_BACKUP_SAVES, "Per-save versions", "Also keep each changed save as a .psu in WLE-Saves beside its card's history, uploaded to Google Drive with the cards. Backups per card limits each save."},
+#endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
     {ST_ACTION, S_GOOGLE_ACCOUNT, "Google account", "Link, relink, sync or disconnect the native Google Drive backup account."},
 #endif
@@ -786,7 +804,11 @@ static const SetItem system_items[] = {
     {ST_CHOICE, S_DEBUG_LOG, "Debug log", "Writes LAUNCHSTATION.LOG beside the program: warnings and memory card tool steps, a new file each time it is switched on. Off by default."},
     {ST_ACTION, S_INTRO, "Show welcome message again", "Show the introduction the next time the dashboard checks for it."},
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+#ifdef LS_VARIANT
+    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Check the modular release for a newer build with these same features."},
+#else
     {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."},
+#endif
 #endif
     {ST_ACTION, S_ABOUT_PROJECT, "About Launchstation", "Version, commit, project origin, upstream credits and contributors."},
 };
@@ -901,7 +923,11 @@ static const SetPage pages[P_COUNT] = {
     [P_GAMEID] = PAGE("Game ID output", DI_APP, "Identification for compatible OSD/HDMI adapters.", gameid_items),
     [P_DEVICES] = PAGE("Storage & devices", DI_DEVICES, "Visible devices and driver startup preferences.", device_items),
     [P_AUTOSTART] = PAGE("Start devices automatically", DI_DEVICES, "Drivers start immediately when enabled. Discard restores preferences, not driver state.", autostart_items),
+#ifdef MMCE
     [P_MMCE_BACKUP] = PAGE("MMCE backup & sync", DI_MC, "Backup, cloud and IGR return controls in one place.", mmce_backup_items),
+#else
+    [P_MMCE_BACKUP] = PAGE("Card backup recovery", DI_MC, "Choose an existing backup folder and recover a saved card image.", mmce_backup_items),
+#endif
     [P_NETWORK] = PAGE("Network", DI_NETWORK, "Console address for FTP, PS2Link and UDPFS.", net_items),
 #ifdef SMB
     [P_SMB] = PAGE("SMB shares", DI_NETWORK, "Saved in LAUNCHSTATION.CNF; an old SMB2.CNF is read until the first save. Each share is a folder in Files > Network (SMB).", smb_items),
@@ -1790,6 +1816,7 @@ static void setChoice(int id, int v)
 			                (id == S_DEVA_ILINK) ? DASH_DEVA_ILINK : DASH_DEVA_UDPFS;
 			const int boot_bit = dashBootDeviceBit();
 
+#if defined(MMCE) && defined(MX4SIO)
 			/* MMCE and MX4SIO cannot coexist in one IOP storage stack. Never
 			 * switch away from either one when it is the device we booted
 			 * from; otherwise enabling one disables the other's auto-start. */
@@ -1803,6 +1830,7 @@ static void setChoice(int id, int v)
 				dashCfg.dev_auto &= ~DASH_DEVA_MX4SIO;
 			else if (v && bit == DASH_DEVA_MX4SIO)
 				dashCfg.dev_auto &= ~DASH_DEVA_MMCE;
+#endif
 
 			/* the boot device is always started: its driver is already running */
 			if (v || boot_bit == bit)
@@ -3380,10 +3408,12 @@ static void runAction(int id)
 		case S_LAUNCHKEYS:
 			openPage(P_LKEY);
 			break;
+#ifdef MMCE
 		case S_MMCE_SYNC_ALL:
 			dashToolsSyncAllMmceCards();
 			dashToolsRefreshMmceStatus();
 			break;
+#endif
 		case S_MMCE_RECOVER_LOCAL: {
 			char history[MAX_PATH], snapshot[MAX_PATH];
 			const char *parent = dashCfg.igr_backup_path;
@@ -3412,6 +3442,7 @@ static void runAction(int id)
 			dashBrowserRecoverCardPath(snapshot);
 			break;
 		}
+#ifdef MMCE
 		case S_IGR_HELPER:
 			dashToolsIgrBackupSetup();
 			dashToolsRefreshMmceStatus();
@@ -3419,6 +3450,7 @@ static void runAction(int id)
 		case S_MMCE_LANGUAGE:
 			openPage(P_LANGUAGE);
 			break;
+#endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 		case S_GOOGLE_ACCOUNT:
 			dashToolsCloudBackup();
