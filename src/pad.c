@@ -12,6 +12,9 @@ u32 paddata, paddata_t[2];
 u32 old_pad = 0, old_pad_t[2] = {0, 0};
 u32 new_pad, new_pad_t[2];
 u32 joy_value = 0;
+/* Last padRead result per port, kept so the controller tester can tell a port that was read this
+ * frame from an unplugged one (whose zero-initialized btns would otherwise look like every button). */
+int ret[2] = {0, 0};
 static u64 rpt_time[2];
 static int rpt_count[2];
 static int pad_reopen_active;
@@ -35,8 +38,9 @@ void clearPadPressState(void)
 //---------------------------------------------------------------------------
 int readpad_noKBnoRepeat(void)
 {
-	int port, state, ret[2] = {0, 0};
+	int port, state;
 
+	ret[0] = ret[1] = 0;
 	for (port = 0; port < 2; port++) {
 		new_pad_t[port] = 0;
 		paddata_t[port] = 0;
@@ -74,8 +78,9 @@ int readpad_noKBnoRepeat(void)
 //---------------------------------------------------------------------------
 int readpad_no_KB(void)
 {
-	int port, state, ret[2] = {0, 0};
+	int port, state;
 
+	ret[0] = ret[1] = 0;
 	for (port = 0; port < 2; port++) {
 		new_pad_t[port] = 0;
 		paddata_t[port] = 0;
