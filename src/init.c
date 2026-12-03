@@ -598,6 +598,13 @@ static void idleDev9StorageBeforeReset(void)
 #ifdef DVRP
 		fileXioDevctl("dvr_pfs:", PDIOC_CLOSEALL, NULL, 0, NULL, 0);
 #endif
+		/* On a PSX the recorder processor sits behind DEV9 and is started by
+		 * the console firmware, not by us. Powering DEV9 off before an IOP
+		 * reset can leave it unable to answer DVRFILE, and dvr_hdd0: hangs.
+		 * Keep it powered, as wLaunchELF does; console poweroff still
+		 * switches it off. */
+		if (console_is_PSX)
+			return;
 		idleDev9StorageForPoweroff();
 
 		while (retry-- > 0) {
