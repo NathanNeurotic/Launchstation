@@ -864,7 +864,7 @@ query:
         return -EIO;
 
     // check there's no error
-    switch (QPIRsp->smbH.Eclass | (QPIRsp->smbH.Ecode << 16)) {
+    switch ((u16)QPIRsp->smbH.Eclass | ((u32)(u16)QPIRsp->smbH.Ecode << 16)) {
         // check there's no error
         case STATUS_SUCCESS:
             break;
@@ -963,7 +963,7 @@ int smb_NTCreateAndX(int UID, int TID, char *filename, s64 *filesize, int mode)
     if (NTCRsp->smbH.Magic != SMB_MAGIC)
         return -EIO;
 
-    switch (NTCRsp->smbH.Eclass | (NTCRsp->smbH.Ecode << 16)) {
+    switch ((u16)NTCRsp->smbH.Eclass | ((u32)(u16)NTCRsp->smbH.Ecode << 16)) {
         // check there's no error
         case STATUS_SUCCESS:
             break;

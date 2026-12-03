@@ -228,13 +228,102 @@ int main(void)
 }
 '''
 
+smb1_create = r'''
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef int64_t s64;
+#include "smb.h"
+
+#define ZERO_PKT_ALIGNED(packet, size) memset(packet, 0, ((size) + 3) & ~3)
+
+static server_specs_t server_specs;
+static struct {
+    union {
+        u8 u8buff[MAX_SMB_BUF + MAX_SMB_BUF_HDR];
+        NTCreateAndXRequest_t ntCreateAndXRequest;
+        NTCreateAndXResponse_t ntCreateAndXResponse;
+        QueryPathInformationRequest_t queryPathInformationRequest;
+        QueryPathInformationResponse_t queryPathInformationResponse;
+    } smb;
+} SMB_buf;
+static unsigned int request_disposition, reply_status;
+
+static int setStringField(char *out, const char *name)
+{
+    strcpy(out, name);
+    return strlen(name) + 1;
+}
+static void nb_SetSessionMessage(u32 size)
+{
+    assert(size > sizeof(SMBHeader_t));
+}
+static int GetSMBServerReply(int mode, void *data, int size)
+{
+    SMBHeader_t *reply = &SMB_buf.smb.queryPathInformationResponse.smbH;
+
+    (void)mode;
+    (void)data;
+    (void)size;
+    if (reply->Cmd == SMB_COM_NT_CREATE_ANDX) {
+        request_disposition = SMB_buf.smb.ntCreateAndXRequest.CreateDisposition;
+        reply = &SMB_buf.smb.ntCreateAndXResponse.smbH;
+        SMB_buf.smb.ntCreateAndXResponse.FID = 7;
+        SMB_buf.smb.ntCreateAndXResponse.FileSize = 25;
+    } else {
+        assert(reply->Cmd == SMB_COM_TRANSACTION2);
+    }
+    reply->Magic = SMB_MAGIC;
+    reply->Eclass = (u16)reply_status;
+    reply->Ecode = (u16)(reply_status >> 16);
+    return 1;
+}
+''' + function('iop/smbman/smb.c', 'int smb_NTCreateAndX(') + function('iop/smbman/smb.c', 'int smb_QueryPathInformation(') + r'''
+int main(void)
+{
+    char name[] = "ember.elf";
+    s64 size = -1;
+    PathInformation_t info;
+
+    assert(smb_NTCreateAndX(1, 2, name, &size, O_WRONLY | O_CREAT | O_EXCL) == 7);
+    assert(size == 25 && request_disposition == 0x02);
+    reply_status = STATUS_OBJECT_NAME_COLLISION;
+    assert(smb_NTCreateAndX(1, 2, name, &size, O_WRONLY | O_CREAT | O_EXCL) == -EEXIST);
+    assert(request_disposition == 0x02);
+    reply_status = STATUS_SUCCESS;
+    assert(smb_NTCreateAndX(1, 2, name, &size, O_WRONLY | O_CREAT) == 7);
+    assert(request_disposition == 0x03);
+    assert(smb_NTCreateAndX(1, 2, name, &size, O_WRONLY | O_CREAT | O_TRUNC) == 7);
+    assert(request_disposition == 0x05);
+
+    reply_status = STATUS_OBJECT_NAME_NOT_FOUND;
+    assert(smb_QueryPathInformation(1, 2, &info, name) == -ENOENT);
+    reply_status = STATUS_OBJECT_PATH_NOT_FOUND;
+    assert(smb_QueryPathInformation(1, 2, &info, name) == -ENOENT);
+    reply_status = STATUS_ACCESS_DENIED;
+    assert(smb_QueryPathInformation(1, 2, &info, name) == -EACCES);
+}
+'''
+
 with tempfile.TemporaryDirectory(prefix='ember-staging-') as scratch:
-    for name, program in [('staging', staging), ('fat_open', fat_open)]:
+    (Path(scratch) / 'ps2smb.h').write_text(
+        'typedef struct ShareEntry ShareEntry_t;\n'
+        'typedef struct smbQueryDiskInfo_out smbQueryDiskInfo_out_t;\n'
+    )
+    for name, program in [('staging', staging), ('fat_open', fat_open), ('smb1_create', smb1_create)]:
         c_file = Path(scratch) / f'{name}.c'
         exe = Path(scratch) / name
         c_file.write_text(program)
         subprocess.run([shutil.which('cc') or shutil.which('gcc'), '-std=c11', '-Wall', '-Wextra',
-                        '-Werror', str(c_file), '-o', str(exe)], check=True)
+                        '-Werror', '-I', scratch, '-I', str(ROOT / 'iop/smbman'),
+                        str(c_file), '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True, timeout=5)
 
-print('PASS: Ember staging uses the resolved USB, BDM or APA destination and preserves existing files on failures; FAT creates exclusively')
+print('PASS: Ember stages on the resolved device; FAT and SMB1 honor exclusive creation')
