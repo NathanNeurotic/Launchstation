@@ -307,6 +307,7 @@ static int ensureLocalEmber(const char *umbrella, char *ember_elf, size_t ember_
  */
 static int prepareEmberNetworkIop(const char *ember_elf)
 {
+#ifdef SMB
 	int version, tries;
 
 	if (!strncmp(ember_elf, SMB_DEVICE_V1, strlen(SMB_DEVICE_V1)))
@@ -328,6 +329,10 @@ static int prepareEmberNetworkIop(const char *ember_elf)
 		DelayThread(1000000);
 	}
 	return 0;
+#else
+	(void)ember_elf;
+	return 1;
+#endif
 }
 
 int LaunchEmberGame(const char *path, char *message, size_t message_size)

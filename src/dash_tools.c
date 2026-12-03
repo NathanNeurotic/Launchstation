@@ -1560,6 +1560,13 @@ void dashToolsCloudBackup(void)
 		}
 	}
 }
+#else
+int dashHttpsCaPath(char *path, int path_size)
+{
+	if (path != NULL && path_size > 0)
+		path[0] = '\0';
+	return 0;
+}
 #endif
 
 /* Explicit hardware diagnostic for two connected USB drives. Never called by

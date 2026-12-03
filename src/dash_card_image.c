@@ -145,12 +145,14 @@ static int ciPickSlot(const char *title, int want_type)
 /* The memory card file servers share mcman's state with this tool */
 static int ciServersIdle(void)
 {
+#ifdef ETH
 	if (isFtpServerRunning() || isSmbServerRunning()) {
 		dashModalMessage(DI_WARNING, "Stop the servers first",
 		                 "The FTP or SMB server is running and can reach the memory cards. Stop it in Network settings, then try again.",
 		                 NULL);
 		return 0;
 	}
+#endif
 	return 1;
 }
 

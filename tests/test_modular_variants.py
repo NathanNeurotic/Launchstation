@@ -53,7 +53,7 @@ cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 assert cc, "A host C preprocessor is required for the modular menu checks"
 menus = "\n".join("\n".join(line for line in (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
                             if not line.lstrip().startswith("#include"))
-                  for filename in ("dash_settings.c", "dash_tools.c", "dash_devices.c"))
+                  for filename in ("dash_settings.c", "dash_tools.c", "dash_devices.c", "dash_browser.c"))
 for code in ("CORE", "NT", "MM", "MX", "IL", "PX", "NTDSMMMXPX"):
     features = variant.parse(code)
     defines = [flag for feature in features for flag in variant.REMOVE[feature][0]]
@@ -63,7 +63,9 @@ for code in ("CORE", "NT", "MM", "MX", "IL", "PX", "NTDSMMMXPX"):
     for feature, labels in {
         "NT": ('P_NETWORK, "Network"', '"FTP / Remote access"', '{setting->Misc_PS2Net, DI_SHARE}',
                '"Auto-start network (UDPFS)"', '"Check for updates"'),
-        "MM": ('"Auto-start MMCE SD card"', '"OPL IGR automatic MMCE backup"', '"Back up cards & upload"'),
+        "MM": ('"Auto-start MMCE SD card"', '"OPL IGR automatic MMCE backup"', '"Back up cards & upload"',
+               '"Store NEW snapshot on MMCE..."', '"Install as NEW selectable MMCE card..."',
+               '"Install as MMCE Game ID card..."'),
         "MX": ('"Auto-start MX4SIO"', '"MX4SIO SD Slot 2"'),
         "IL": ('"Auto-start iLink / FireWire"', '"FireWire iLink Port"'),
         "PX": ('"PSX DVR HDD"', '"PSX Internal Flash"'),

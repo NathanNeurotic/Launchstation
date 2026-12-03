@@ -30,6 +30,7 @@ program=r'''
 #include <stdlib.h>
 #include <string.h>
 #define MAX_PATH 256
+#define MMCE 1
 typedef struct { int keep,format; } MmceBackupOptions;
 typedef struct { int candidates,pending,unchanged,failed; } MmceBackupScanStats;
 typedef struct { int placeholder; } WleIgrStatusStats;

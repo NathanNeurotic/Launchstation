@@ -14,10 +14,10 @@
 #include "config_private.h"
 #include "dash_sound.h"
 #include "debug_log.h"
+#include "init.h"
 #include "main_title.h"
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "cloud_google.h"
-#include "init.h"
 #endif
 #ifdef SMB
 #include "smb_shares.h"
@@ -791,6 +791,12 @@ static const SetItem psu_items[] = {
     {ST_CHOICE, S_PSU_NOOVER, "PSU: never overwrite existing files", "Enabling this also enables dated names. Turning dated names off disables this option."},
 };
 
+#ifdef LS_VARIANT
+#define CHECK_UPDATES_HELP "Check the modular release for a newer build with these same features."
+#else
+#define CHECK_UPDATES_HELP "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."
+#endif
+
 static const SetItem system_items[] = {
     {ST_PAGE, P_LANGUAGE, "Language", "Built-in language and external translations for file operations and tools."},
     {ST_PAGE, P_PSU, "Memory card backup files", "PSU naming and overwrite rules used by File Browser operations."},
@@ -804,11 +810,7 @@ static const SetItem system_items[] = {
     {ST_CHOICE, S_DEBUG_LOG, "Debug log", "Writes LAUNCHSTATION.LOG beside the program: warnings and memory card tool steps, a new file each time it is switched on. Off by default."},
     {ST_ACTION, S_INTRO, "Show welcome message again", "Show the introduction the next time the dashboard checks for it."},
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
-#ifdef LS_VARIANT
-    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Check the modular release for a newer build with these same features."},
-#else
-    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."},
-#endif
+    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", CHECK_UPDATES_HELP},
 #endif
     {ST_ACTION, S_ABOUT_PROJECT, "About Launchstation", "Version, commit, project origin, upstream credits and contributors."},
 };

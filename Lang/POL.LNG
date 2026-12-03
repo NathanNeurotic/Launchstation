@@ -725,3 +725,4 @@ lang(722, Dashboard_Allow_clear_text_password, "Zezwalaj na haslo jawnym tekstem
 lang(723, Dashboard_Time_zone, "Strefa czasowa")
 lang(724, Dashboard_Summer_time, "Czas letni")
 lang(725, Dashboard_Debug_log, "Dziennik debugowania")
+lang(726, Dashboard_Card_backup_recovery, "Odzyskiwanie kopii kart")

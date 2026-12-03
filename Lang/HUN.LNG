@@ -725,3 +725,4 @@ lang(722, Dashboard_Allow_clear_text_password, "Titkositatlan jelszo engedelyeze
 lang(723, Dashboard_Time_zone, "Idozona")
 lang(724, Dashboard_Summer_time, "Nyari idoszamitas")
 lang(725, Dashboard_Debug_log, "Hibakeresesi naplo")
+lang(726, Dashboard_Card_backup_recovery, "Kartya menteseinek helyreallitasa")

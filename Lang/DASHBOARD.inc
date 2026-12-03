@@ -74,6 +74,7 @@
     {"Cancel", LANG_Cancel},
     {"Cancel and return to MC Exploit Installer", LANG_Exploit_Cancel_return_installer},
     {"Cancel receiving this game?", LANG_PC_Recv_Cancel},
+    {"Card backup recovery", LANG_Dashboard_Card_backup_recovery},
     {"Carousel", LANG_Dashboard_Carousel},
     {"Caution: Creating protected partition.\nThese cannot be deleted within Launchstation\nContinue ?", LANG_Protected_Partition_Create_Warning},
     {"Caution: Exploit folder for other region consoles!", LANG_Exploit_Folder_Other_Region_Warning},

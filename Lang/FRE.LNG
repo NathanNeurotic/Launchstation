@@ -725,3 +725,4 @@ lang(722, Dashboard_Allow_clear_text_password, "Autoriser le mot de passe en cla
 lang(723, Dashboard_Time_zone, "Fuseau horaire")
 lang(724, Dashboard_Summer_time, "Heure d'ete")
 lang(725, Dashboard_Debug_log, "Journal de debogage")
+lang(726, Dashboard_Card_backup_recovery, "Restauration de sauvegardes de carte")

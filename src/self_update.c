@@ -1,6 +1,7 @@
 //--------------------------------------------------------------
 // Native self-update for Launchstation: download into RAM, verify, overwrite the running ELF in place.
 //--------------------------------------------------------------
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "launchelf.h"
 #include "cloud_http.h"
 #include "filer_shared.h"
@@ -432,3 +433,4 @@ int selfUpdateInstall(const char *ca_path, const char *expected_sha256, int pack
     }
     return installed;
 }
+#endif
