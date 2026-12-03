@@ -3193,7 +3193,10 @@ static void actionsMenu(void)
 			activate();
 			break;
 		case F_RIPTOPL:
-			if (f != NULL && fullPath(f, path, sizeof(path)))
+			/* dashRiptoplSettings reads and writes the loader CFG on the UI thread; a dashboard
+			 * worker must not still be touching those files. Wait for it, and skip opening the
+			 * dialog if the wait is cancelled, like every other UI-thread CFG path. */
+			if (f != NULL && fullPath(f, path, sizeof(path)) && dashWorkerAwaitAll("Finishing up"))
 				dashRiptoplSettings(path, f->name);
 			break;
 		case F_COPY:
