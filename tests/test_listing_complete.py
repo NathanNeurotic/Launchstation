@@ -421,6 +421,8 @@ scanner = r'''
 #define debugLog(...) (log_calls++)
 typedef struct { struct { int attr, mode; } stat; char name[256]; } iox_dirent_t;
 static int ndvrpparties, dvrpListRead, hddNparties[2], log_calls;
+static const char *status;
+static void DashStorageProbeStatus(const char *text){status=text;}
 static char dvrParties[MAX_PARTITIONS][MAX_PART_NAME+1];
 static int count, pos, fail_at=-1, open_error, close_error, open_count, close_count;
 static int fileXioDopen(const char *p){
@@ -454,6 +456,7 @@ int main(void){
     open_error=0;count=0;assert(setDVRPPartyList(0)==0&&dvrpListRead&&!ndvrpparties);
     assert(open_count==6&&close_count==5);
     count=2;assert(setDVRPPartyList(1)==2&&dvrpListRead&&log_calls>0);
+    assert(!strcmp(status,"Reading DVR partitions..."));
     return 0;
 }
 '''
@@ -473,21 +476,26 @@ driver = r'''
 #include <string.h>
 #define DVRP 1
 #define EXFAT 1
+#define BLOCK_STACK_HDD 1
 #define DPRINTF(...) ((void)0)
 #define debugLog(...) ((void)0)
-static int console_is_PSX, have_ata_bd, have_ps2atad, have_ps2hdd, have_ps2fs;
+static int console_is_PSX, have_ata_bd, have_ps2hdd, have_ps2fs;
 static int have_dvrdrv, have_dvrfile, have_DVRP_HDD_modules, ps2dev9_loaded;
-static int worker, fail_module, calls[16], n, notice, power, core_ok=1;
-static char ps2atad_irx[1], ps2hdd_irx[1], ps2fs_irx[1], dvrdrv_irx[1], dvrfile_irx[1], ata_bd_irx[1];
-#define size_ps2atad_irx 1
+static int have_HDD_modules, block_storage_stack_mode, cf_owned;
+static int worker, fail_module, calls[16], n, notice, power, core_ok=1, power_setup;
+static char ps2hdd_irx[1], ps2fs_irx[1], dvrdrv_irx[1], dvrfile_irx[1], ata_bd_irx[1];
 #define size_ps2hdd_irx 1
 #define size_ps2fs_irx 1
 #define size_dvrdrv_irx 1
 #define size_dvrfile_irx 1
 #define size_ata_bd_irx 1
 static int SifExecModuleBuffer(const void *p,int size,int len,const char *args,int *ret){
-    (void)size;(void)len;(void)args;
-    int id=p==ps2atad_irx?1:p==ps2hdd_irx?2:p==ps2fs_irx?3:p==dvrdrv_irx?4:p==dvrfile_irx?5:6;
+    (void)size;
+    int id=p==ata_bd_irx?1:p==ps2hdd_irx?2:p==ps2fs_irx?3:p==dvrdrv_irx?4:5;
+    if(p==ata_bd_irx){
+        if(console_is_PSX) assert(len==sizeof("-apa-only")&&!strcmp(args,"-apa-only"));
+        else assert(len==0&&args==NULL);
+    }
     assert(n<16);calls[n++]=id;*ret=(fail_module==id)?2:0;return id;
 }
 static int load_ps2dev9(void){return ps2dev9_loaded=1;}
@@ -495,48 +503,50 @@ static int loadBdmCoreModules(void){return 1;}
 static void pauseAfterAtaBlockDriverLoad(void){}
 static void prepareDev9Poweroff(void){power++;}
 static void showLoadingModulesMsg(const char *p){(void)p;}
-static void setupPowerOff(void){}
+static void DashStorageProbeStatus(const char *p){(void)p;}
+static void setupPowerOff(void){power_setup++;}
 static int ensureCoreIoStackReady(void){return core_ok;}
 static int dashWorkerOnThread(void){return worker;}
-static void switchPsxHddDriverStack(int mode){(void)mode;}
+static int pcCardCfOwnsBus(void){return cf_owned;}
+static int switchBlockStorageStack(int mode){return mode==BLOCK_STACK_HDD;}
 static void sceCdNoticeGameStart(int a,void *b){(void)a;(void)b;notice++;}
-static int load_ps2atad_stack(void);
-static int loadAtaBlockDriver(void);
 '''
 for sig in (
-    "static int load_ps2atad_stack(void)\n{",
     "static int loadAtaBlockDriver(void)\n{",
-    "static int load_ps2hdd_stack(int with_ata_bd)\n{",
-    "static void load_ps2dvr(void)\n{",
+    "static int load_ps2hdd_stack(void)\n{",
+    "int loadHddModules(void)\n{",
+    "static int load_ps2dvr(void)\n{",
     "int loadDVRPHddModules(void)\n{",
 ):
     driver += extract_function(init, sig)
 driver += r'''
 static void reset(void){
-    have_ata_bd=have_ps2atad=have_ps2hdd=have_ps2fs=0;
+    have_ata_bd=have_ps2hdd=have_ps2fs=0;
     have_dvrdrv=have_dvrfile=have_DVRP_HDD_modules=ps2dev9_loaded=0;
-    n=notice=power=worker=fail_module=0;core_ok=1;
+    have_HDD_modules=block_storage_stack_mode=cf_owned=0;
+    n=notice=power=power_setup=worker=fail_module=0;core_ok=1;
 }
 int main(void){
     console_is_PSX=1;reset();
     worker=1;assert(!loadDVRPHddModules()&&!n);
     worker=0;core_ok=0;assert(!loadDVRPHddModules()&&!n);
+    core_ok=1;cf_owned=1;assert(!loadDVRPHddModules()&&!n);
+    cf_owned=0;
     core_ok=1;assert(loadDVRPHddModules());
     assert(n==5&&calls[0]==1&&calls[1]==2&&calls[2]==3&&calls[3]==4&&calls[4]==5);
-    assert(notice==1&&power==1&&!have_ata_bd);
+    assert(notice==1&&power==1&&power_setup==1&&have_ata_bd&&have_HDD_modules);
     worker=1;assert(loadDVRPHddModules()&&n==5&&notice==1);
-    assert(!loadAtaBlockDriver()&&n==5);
-    reset();have_ata_bd=1;assert(!loadDVRPHddModules()&&!n);
-    reset();fail_module=1;assert(!loadDVRPHddModules()&&n==1&&!have_ps2atad&&!notice);
+    assert(loadHddModules()&&n==5&&power_setup==1);
+    reset();fail_module=1;assert(!loadDVRPHddModules()&&n==1&&!have_ata_bd&&!notice);
     fail_module=0;assert(loadDVRPHddModules()&&n==6&&notice==1);
     reset();fail_module=5;assert(!loadDVRPHddModules()&&n==5&&!have_dvrfile&&!notice);
     fail_module=0;assert(loadDVRPHddModules()&&n==6&&calls[5]==5&&notice==1);
-    reset();assert(load_ps2hdd_stack(1)&&n==3&&calls[0]==1);
-    assert(loadDVRPHddModules()&&n==5&&calls[3]==4&&calls[4]==5);
+    reset();assert(loadHddModules()&&n==3&&calls[0]==1&&!notice);
+    assert(loadDVRPHddModules()&&n==5&&calls[3]==4&&calls[4]==5&&power_setup==1);
     console_is_PSX=0;reset();
     assert(!loadDVRPHddModules()&&!n);
-    assert(load_ps2hdd_stack(1)&&n==3&&calls[0]==6&&calls[1]==2&&calls[2]==3);
-    assert(have_ata_bd&&!have_ps2atad);
+    assert(loadHddModules()&&n==3&&calls[0]==1&&calls[1]==2&&calls[2]==3);
+    assert(have_ata_bd);
     return 0;
 }
 '''
@@ -555,18 +565,18 @@ autostart = r'''
 #define DASH_DEV_PROBE 0
 #define DASH_DEV_READY 1
 static struct { int dev_auto; } dashCfg;
-static int console_is_PSX, dvr_loaded, hdd_count, ata_count, dvr_count, usb_count;
+static int console_is_PSX, hdd_count, ata_count, dvr_count, usb_count;
 static int dashBootDeviceBit(void){return 0;}
 static int isUsbMassStackLoaded(void){return usb_count>0;}
 static int isPathDeviceStackLoaded(const char *p){
-    return !strcmp(p,"dvr_hdd0:")?dvr_loaded:0;
+    return !strcmp(p,"hdd0:")&&hdd_count>0;
 }
-static int storageState(const char *p){(void)p;return DASH_DEV_PROBE;}
+static int storageState(const char *p){return isPathDeviceStackLoaded(p)?DASH_DEV_READY:DASH_DEV_PROBE;}
 static int filerShowHddUnit(int u){(void)u;return 0;}
 static int filerShowAtaUnit(int u){(void)u;return 0;}
 static unsigned int getIopResetGeneration(void){return 1;}
 static int probeMount(const char *p){
-    if(!strcmp(p,"dvr_hdd0:")){dvr_count++;dvr_loaded=1;}
+    if(!strcmp(p,"dvr_hdd0:"))dvr_count++;
     else if(!strncmp(p,"hdd",3))hdd_count++;
     else if(!strncmp(p,"ata",3))ata_count++;
     else if(!strncmp(p,"usb",3))usb_count++;
@@ -582,10 +592,10 @@ int main(void){
     console_is_PSX=1;
     assert(!(safeAutoStartMask()&DASH_DEVA_ATA));
     assert(autoStartNeeded());dashDevicesAutoProbe();
-    assert(dvr_count==1&&!hdd_count&&!ata_count&&usb_count==1&&!autoStartNeeded());
-    dashDevicesAutoProbe();assert(dvr_count==1);
+    assert(!dvr_count&&hdd_count==1&&!ata_count&&usb_count==1&&!autoStartNeeded());
+    dashDevicesAutoProbe();assert(hdd_count==1&&!dvr_count);
     console_is_PSX=0;dashDevicesAutoProbe();
-    assert(hdd_count==1&&ata_count==1&&dvr_count==1);
+    assert(hdd_count==1&&ata_count==1&&!dvr_count);
     return 0;
 }
 '''

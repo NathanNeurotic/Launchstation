@@ -518,7 +518,7 @@ int dashDevicesList(DashDevice *out, int max)
 		addStorage(out, &n, max, DI_HDD, "FireWire iLink Port", "ilink:", "ilink:/", "IEEE1394 storage ready", "No iLink storage found");
 #endif
 
-	if (filerShowHddUnit(0) && !console_is_PSX) {
+	if (filerShowHddUnit(0)) {
 		addStorage(out, &n, max, DI_HDD, "Internal APA HDD", "hdd0:", "hdd0:/", "APA partitions", "No browsable APA storage found");
 	}
 	if (filerShowHddUnit(1) && !console_is_PSX) {
@@ -740,6 +740,8 @@ static int probeMount(const char *m)
 		ok = isUsbMassStackLoaded() && probeUsbMediaAnimated();
 	} else if (!strncmp(m, "hdd", 3)) {
 		ok = loadHddModules();
+		if (ok && console_is_PSX)
+			DashStorageProbeStatus("Opening the APA partition list...");
 		if (ok) ok = probeRoot(m[3] == '1' ? "hdd1:" : "hdd0:", 0);
 	}
 #ifdef EXFAT
@@ -850,17 +852,10 @@ static int autoStartNeeded(void)
 
 	return ((mask & DASH_DEVA_USB) && !isUsbMassStackLoaded()) ||
 	       ((mask & DASH_DEVA_HDD) &&
-#ifdef DVRP
-	        (console_is_PSX ? !isPathDeviceStackLoaded("dvr_hdd0:") :
-#endif
 	        (!isPathDeviceStackLoaded("hdd0:") ||
 	         storageState("hdd0:") == DASH_DEV_PROBE ||
 	         (filerShowHddUnit(1) && !console_is_PSX &&
-	          storageState("hdd1:") == DASH_DEV_PROBE))
-#ifdef DVRP
-	        )
-#endif
-	       )
+	          storageState("hdd1:") == DASH_DEV_PROBE)))
 #ifdef EXFAT
 	       || ((mask & DASH_DEVA_ATA) &&
 	           (!isPathDeviceStackLoaded("ata0:") ||
@@ -1037,22 +1032,15 @@ void dashDevicesAutoProbe(void)
 	for (pass = 0; pass < 2; pass++) {
 		unsigned int generation = getIopResetGeneration();
 		if (mask & DASH_DEVA_HDD) {
-#ifdef DVRP
-			if (console_is_PSX) {
-				if (!isPathDeviceStackLoaded("dvr_hdd0:"))
-					probeMount("dvr_hdd0:");
-			} else
-#endif
-			{
-				if (!isPathDeviceStackLoaded("hdd0:") ||
-				    storageState("hdd0:") == DASH_DEV_PROBE)
-					probeMount("hdd0:");
-				/* Unit 1 has independent presence state despite sharing the IOP stack. */
-				if (filerShowHddUnit(1) && !console_is_PSX &&
-				    isPathDeviceStackLoaded("hdd0:") &&
-				    storageState("hdd1:") == DASH_DEV_PROBE)
-					probeMount("hdd1:");
-			}
+			/* Start APA here. The DESR recorder drivers load on first use. */
+			if (!isPathDeviceStackLoaded("hdd0:") ||
+			    storageState("hdd0:") == DASH_DEV_PROBE)
+				probeMount("hdd0:");
+			/* Unit 1 has independent presence state despite sharing the IOP stack. */
+			if (filerShowHddUnit(1) && !console_is_PSX &&
+			    isPathDeviceStackLoaded("hdd0:") &&
+			    storageState("hdd1:") == DASH_DEV_PROBE)
+				probeMount("hdd1:");
 		}
 #ifdef EXFAT
 		if (mask & DASH_DEVA_ATA) {

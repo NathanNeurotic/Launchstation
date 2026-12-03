@@ -908,8 +908,10 @@ static int setDVRPPartyList(int log)
 	ndvrpparties = 0;
 	dvrpListRead = 0;
 	DPRINTF(" [DVR] dopen begin\n");
-	if (log)
+	if (log) {
+		DashStorageProbeStatus("Opening the DVR partition list...");
 		debugLog("DVR HDD: opening the partition list");
+	}
 	hddFd = fileXioDopen("dvr_hdd0:");
 	DPRINTF(" [DVR] dopen result=%d\n", hddFd);
 	if (log)
@@ -917,6 +919,8 @@ static int setDVRPPartyList(int log)
 	if (hddFd < 0)
 		return hddFd;
 
+	if (log)
+		DashStorageProbeStatus("Reading DVR partitions...");
 	while (1) {
 		DPRINTF(" [DVR] dread begin\n");
 		ret = fileXioDread(hddFd, &dirEnt);

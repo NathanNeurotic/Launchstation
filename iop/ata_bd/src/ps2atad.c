@@ -67,6 +67,9 @@ IRX_ID(MODNAME, 2, 7);
 
 static int ata_devinfo_init = 0;
 static int ata_evflg        = -1;
+#ifdef ATA_ENABLE_BDM
+static int ata_publish_bdm = 1;
+#endif
 
 // Workarounds
 static u8 ata_dvrp_workaround = 0; // Please read the comments in _start().
@@ -350,6 +353,9 @@ int _start(int argc, char *argv[])
 #endif
 
 #ifdef ATA_ENABLE_BDM
+    /* DESR shares this ATA driver between APA and DVR. Keep the recorder
+       disk out of the BDM filesystem namespace. */
+    ata_publish_bdm = !(argc > 1 && strcmp(argv[1], "-apa-only") == 0);
     {
         int i;
 
@@ -1377,8 +1383,10 @@ static int ata_init_devices(ata_devinfo_t *devinfo)
 #endif
 
 #ifdef ATA_ENABLE_BDM
-        g_ata_bd[i].sectorCount = devinfo[i].total_sectors_lba48;
-        bdm_connect_bd(&g_ata_bd[i]);
+        if (ata_publish_bdm) {
+            g_ata_bd[i].sectorCount = devinfo[i].total_sectors_lba48;
+            bdm_connect_bd(&g_ata_bd[i]);
+        }
 #endif
     }
     return 0;

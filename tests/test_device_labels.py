@@ -36,6 +36,8 @@ for name in ('"Memory Card Slot %d"', '"Multitap Memory Card Slot %d-%c"', '"USB
 # mc0 and mc1 keep the plain slot name with or without a multitap on the port.
 assert 'if (MC_UNIT_SLOT(port) == 0)\n\t\t\tsnprintf(name, sizeof(name), "Memory Card Slot %d", port + 1);' in devices
 assert 'Slot %d-A' not in devices
+assert re.search(r'if \(filerShowHddUnit\(0\)\) \{\s+addStorage\([^\n]+"hdd0:/"', devices)
+assert devices.index('"Internal APA HDD"') < devices.index('"PSX DVR HDD"') < devices.index('"PSX Internal Flash"')
 
 for old in ('"MASS"', '"MASS %d"', '"mc%d (Slot %d)"', '"MMCE Slot 1"', '"Internal HDD (APA)"',
             '"Network (UDPFS)"', '"Network Host"', '"iLink / FireWire"', '"PC CARD CF"'):
