@@ -410,6 +410,133 @@ static int walkDir(McView *v, uint32_t first, uint32_t count, McWalkFn fn, void 
 	return MCV_OK;
 }
 
+static int arcadeTitleEntry(McView *v, uint32_t i, const uint8_t *raw, void *ctx)
+{
+	static const char marker[] = "#PS2 Arcade Title.txt";
+	static const char id_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+	McViewArcade *arcade = ctx;
+	char text[256];
+	const char *line, *id, *end;
+	uint32_t mode = rd16(raw), len = rd32(raw + 4);
+	size_t id_len;
+	int r;
+
+	if (i < 2 || (mode & (MCV_MODE_EXISTS | MCV_MODE_FILE | MCV_MODE_DIR)) != (MCV_MODE_EXISTS | MCV_MODE_FILE) ||
+	    !nameIs((const char *)raw + 0x40, "title.txt") || len < sizeof(marker) || len >= sizeof(text))
+		return MCV_OK;
+	r = chainRead(v, rd32(raw + 0x10), 0, text, len);
+	if (r != MCV_OK)
+		return r;
+	text[len] = '\0';
+	line = text + sizeof(marker) - 1;
+	if (memcmp(text, marker, sizeof(marker) - 1) != 0 || (*line != '\r' && *line != '\n'))
+		return MCV_OK;
+	while (*line) {
+		line += strspn(line, "\r\n");
+		if (strncmp(line, "TITLE:", 6) == 0) {
+			id = line + 6;
+			id += strspn(id, " \t");
+			id_len = strspn(id, id_chars);
+			end = id + id_len;
+			end += strspn(end, " \t");
+			if (id_len == 0 || id_len >= sizeof(arcade->title_id) || (*end && *end != '\r' && *end != '\n'))
+				return MCV_OK;
+			memcpy(arcade->title_id, id, id_len);
+			arcade->title_id[id_len] = '\0';
+			return 1;
+		}
+		line += strcspn(line, "\r\n");
+	}
+	return MCV_OK;
+}
+
+int mcViewGetArcade(McView *v, McViewArcade *arcade)
+{
+	/* IDs and names from the PCSX2x6 arcade game index:
+	 * https://github.com/PS2Homebrew-arcade/pcsx2x6/blob/253df1c6c0729fb681303c3c0716aa8fcbf698ac/bin/resources/GameIndex.yaml
+	 * Technic Beat reused Vampire Night dongles. NM10003 is PCSX2x6's alternate ID. */
+	static const struct {
+		char id[8];
+		const char *name;
+	} games[] = {
+		{"NM00001", "Ridge Racer V - Arcade Battle"},
+		{"NM00002", "Bloody Roar 3"},
+		{"NM00003", "Vampire Night / Technic Beat"},
+		{"NM10003", "Technic Beat"},
+		{"NM00004", "Tekken 4"},
+		{"NM00005", "Wangan Midnight R"},
+		{"NM00006", "Smash Court Pro Tournament"},
+		{"NM00007", "Soul Calibur II"},
+		{"NM00008", "Wangan Midnight"},
+		{"NM00009", "Netchuu! Pro Baseball 2002"},
+		{"NM00010", "Battle Gear 3"},
+		{"NM00011", "Pride GP 2003"},
+		{"NM00012", "Time Crisis 3"},
+		{"NM00013", "Mobile Suit Gundam Zeta - A.E.U.G. vs. Titans"},
+		{"NM00014", "Dragon Chronicle - Legendary Master Ark"},
+		{"NM00015", "Battle Gear 3 Tuned"},
+		{"NM00016", "Zoids Infinity"},
+		{"NM00017", "Mobile Suit Gundam Zeta - A.E.U.G. vs. Titans DX"},
+		{"NM00018", "Capcom Fighting Jam"},
+		{"NM00019", "Tekken 5"},
+		{"NM00020", "Dragon Chronicle Online - Great Sky Battle"},
+		{"NM00021", "Cobra - The Arcade"},
+		{"NM00022", "The IDOLM@STER"},
+		{"NM00023", "Taiko Drum Master 7"},
+		{"NM00024", "Mobile Suit Gundam SEED - Federation vs. Z.A.F.T."},
+		{"NM00025", "Zoids Infinity - EX"},
+		{"NM00026", "Tekken 5 - Dark Resurrection"},
+		{"NM00027", "Super Dragon Ball Z"},
+		{"NM00028", "Druaga Online - The Story of Aon"},
+		{"NM00029", "Kinnikuman Muscle Grand Prix"},
+		{"NM00030", "Mobile Suit Gundam Quiz Warrior"},
+		{"NM00031", "Soul Calibur III - Arcade Edition"},
+		{"NM00032", "Time Crisis 4"},
+		{"NM00033", "Taiko Drum Master 8"},
+		{"NM00034", "Mobile Suit Gundam SEED Destiny - Federation vs. Z.A.F.T. II"},
+		{"NM00035", "The Battle of YuYu Hakusho - Deathmatch! Dark Martial Arts Association"},
+		{"NM00036", "Whole Brain Training With Everybody"},
+		{"NM00037", "Quiz & Variety Suku Suku Inufuku 2 - More Suku Suku"},
+		{"NM00038", "Taiko Drum Master 9"},
+		{"NM00039", "MotoGP"},
+		{"NM00040", "Kinnikuman Muscle Grand Prix 2"},
+		{"NM00041", "Taiko Drum Master 10"},
+		{"NM00042", "Sengoku Basara X"},
+		{"NM00043", "Mobile Suit Gundam - Gundam vs. Gundam"},
+		{"NM00044", "Taiko Drum Master 11"},
+		{"NM00045", "Taiko Drum Master 11 Asian Edition Taiwan"},
+		{"NM00046", "Taiko Drum Master 11 - Asian Edition"},
+		{"NM00047", "Ace Driver 3 - Final Turn"},
+		{"NM00048", "Fate - Unlimited Codes"},
+		{"NM00051", "Taiko Drum Master 12"},
+		{"NM00052", "Mobile Suit Gundam - Gundam vs. Gundam NEXT"},
+		{"NM00053", "Taiko Drum Master 12 - Asian Edition Taiwan"},
+		{"NM00054", "Taiko Drum Master 12 - Asian Edition"},
+		{"NM00056", "Taiko Drum Master 13"},
+		{"NM00057", "Taiko Drum Master 14"},
+	};
+	DirEnt root;
+	size_t i;
+	int r;
+
+	if (!v || !arcade)
+		return MCV_ERR_IO;
+	memset(arcade, 0, sizeof(*arcade));
+	r = dirEntry(v, 0, 0, &root);
+	if (r != MCV_OK)
+		return r;
+	r = walkDir(v, 0, root.length, arcadeTitleEntry, arcade);
+	if (r != 1)
+		return r;
+	for (i = 0; i < sizeof(games) / sizeof(games[0]); i++) {
+		if (nameIs(arcade->title_id, games[i].id)) {
+			arcade->game = games[i].name;
+			break;
+		}
+	}
+	return 1;
+}
+
 typedef struct FpWalk {
 	McSha256 sha;
 	uint32_t depth;

@@ -115,6 +115,41 @@ assert menu[6].startswith("T:Game Slot 1~BESLES-12345GAME, 3 files, ")
 assert menu[8].startswith("BISLPS-00001~PS1 BISLPS-00001, 2 files, 1 KB")
 assert menu[9].startswith("NOICON~NOICON, 2 files, 3 KB")
 
+# Arcade identity comes from the root file, including for ECC dumps and renamed images.
+arcade_header = b"#PS2 Arcade Title.txt\r\nMAKER:NAMCO\r\n"
+for filename, ecc, title_id, game in (
+    ("renamed.ps2", True, b"NM00007", "Soul Calibur II"),
+    ("shared.bin", False, b"NM00003", "Vampire Night / Technic Beat"),
+    ("alias.mcd", False, b"NM10003", "Technic Beat"),
+    ("unknown.ps2", True, b"NM99999", "Unknown arcade game"),
+):
+    p = "mass:/" + filename
+    c = fx.Card(8, ecc)
+    c.add_save("SAVEDATA", {"save.dat": b"data"})
+    metadata = arcade_header + b"TITLE:" + title_id
+    c.root.append((fx.MODE_FILE, len(metadata), c.add_file(metadata), "TITLE.TXT"))
+    put(p, c.finish())
+    before = sha(p)
+    lines = run(p)
+    prefix = f"MENU|PS2 arcade dongle ({title_id.decode()})|{game}|"
+    menu = kind(lines, prefix)
+    assert menu and "|SAVEDATA~" in menu[0], lines
+    assert sha(p) == before and lines[-1].endswith("|writes=0"), lines
+    host(p).unlink()
+
+# A generic or malformed title.txt, and arcade metadata inside a save, are ordinary cards.
+p = "mass:/regular.mcd"
+for root_title in (None, b"TITLE:NM00007\n", arcade_header + b"TITLE:\n",
+                   arcade_header + b"TITLE:NM00007 Extra\n"):
+    c = fx.Card(8, False)
+    c.add_save("SAVEDATA", {"title.txt": arcade_header + b"TITLE:NM00007\n"})
+    if root_title is not None:
+        c.root.append((fx.MODE_FILE, len(root_title), c.add_file(root_title), "title.txt"))
+    put(p, c.finish())
+    lines = run(p)
+    assert kind(lines, "MENU|regular.mcd|1 save, "), lines
+host(p).unlink()
+
 # 2. copy A -> B: the save lands, B's old bytes are in WLE-Safety, A is untouched
 B = "mass:/B.mcd"
 blank(B)
@@ -1552,7 +1587,7 @@ for p in ("mass:/in.mcs", S0, PSV, "mass:/BASLUS-00001PS1.psx", "mass:/BASLUS-00
     host(p).unlink()
 shutil.rmtree(host("mass:/WLE-Safety"), ignore_errors=True)
 
-print("Card contents tool: listing, copy, move, delete, .psu round trip, safety copies pruned to ten, "
+print("Card contents tool: arcade dongle detection, listing, copy, move, delete, .psu round trip, safety copies pruned to ten, "
       "served MMCE card never written, served-card detection by number and content, guarded switch (also to a clone), "
       "mounted VMC blocks writes, 250+ save cards, copy to a new card size, Game ID split, blank cards, all saves across cards (also 250+ saves on one card, 64+ folders), marked-save batches, .psu library and sets, refusals cost no safety copy, write failures reported, "
       "PS1 cards (blank, import, export, delete, failed writes), PS3 .psv/.psx/raw exports, marked saves converted together, .gme/.vgs/.vmp/.mcx cards, POPStarter card names, one open file at a time: OK")

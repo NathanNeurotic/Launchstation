@@ -1992,9 +1992,10 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 void dashCardTool(const char *image)
 {
 	CardIo io;
-	char path[MAX_PATH], subtitle[96];
+	McViewArcade arcade;
+	char path[MAX_PATH], arcade_title[64], subtitle[96];
 	uint32_t freec = 0, total = 0;
-	int r, n, found, i, sel = 0, writable;
+	int r, n, found, is_arcade, i, sel = 0, writable;
 
 	if (dashPs1CardIsImage(image)) {
 		dashPs1CardTool(image);
@@ -2006,8 +2007,10 @@ void dashCardTool(const char *image)
 		r = ctOpen(&io, path, 0);
 		n = 0;
 		found = 0;
+		is_arcade = 0;
 		if (r == MCV_OK) {
 			writable = ct_view.page_stride == 512u;
+			is_arcade = mcViewGetArcade(&ct_view, &arcade) == 1;
 			r = mcViewFreeClusters(&ct_view, &freec, &total);
 			if (r == MCV_OK)
 				n = mcViewListSaves(&ct_view, ct_saves, CT_MAX_SAVES, &found);
@@ -2048,11 +2051,16 @@ void dashCardTool(const char *image)
 			ct_items[i + 3].detail = ct_details[i];
 			ct_items[i + 3].disabled = 0;
 		}
-		snprintf(subtitle, sizeof(subtitle), "%d save%s, %u KB free of %u KB%s", found, found == 1 ? "" : "s",
-		         (unsigned)freec, (unsigned)total, found > n ? " (list shortened)" : "");
+		if (is_arcade) {
+			snprintf(arcade_title, sizeof(arcade_title), "PS2 arcade dongle (%s)", arcade.title_id);
+			dashStrCopy(subtitle, arcade.game ? arcade.game : "Unknown arcade game", sizeof(subtitle));
+		} else {
+			snprintf(subtitle, sizeof(subtitle), "%d save%s, %u KB free of %u KB%s", found, found == 1 ? "" : "s",
+			         (unsigned)freec, (unsigned)total, found > n ? " (list shortened)" : "");
+		}
 		if (sel > n + 2)
 			sel = n + 2;
-		r = dashModalMenu(ctBaseName(path), subtitle, ct_items, n + 3, sel);
+		r = dashModalMenu(is_arcade ? arcade_title : ctBaseName(path), subtitle, ct_items, n + 3, sel);
 		if (r < 0 || ct_items[r].disabled)
 			return;
 		sel = r;
