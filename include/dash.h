@@ -19,6 +19,9 @@ int DashIsEnabled(void);
 
 /* Non-zero while DashRun() is on the call stack (guards re-entry). */
 int DashIsActive(void);
+
+/* Left-stick navigation bits for a valid analog sample. */
+u32 dashLeftStickDirections(int x, int y);
 /* The HDD Manager (dash_hdd.c). Needs the dashboard running. */
 void dashHddManager(void);
 int DashFtpServer(void);

@@ -6,6 +6,7 @@
 //--------------------------------------------------------------
 #include "launchelf.h"
 #include "dash_internal.h"
+#include "dash_bios_sound.h"
 #include "dash_sound.h"
 #include "init.h"
 #include <audsrv.h>
@@ -131,14 +132,17 @@ static int playsOnce(const u8 *data, int size)
 	return 0;
 }
 
-/* Upload every effect: the custom file when it was read and accepted, else
- * the built-in one. Returns how many stay silent. */
+/* Upload effects in priority order: custom files, BIOS browser samples,
+ * built-in effects. Returns how many stay silent. */
 static int uploadSamples(void)
 {
 	const char *dir = LaunchElfBootDir[0] ? LaunchElfBootDir : LaunchElfDir;
 	int i, size, failed = 0;
+	DashBiosSounds bios = {0};
 
 	freeCustomSounds();
+	if (dashCfg.bios_sounds)
+		dashBiosSoundsRead(&bios);
 	/* Use only an already active boot stack, as the music does; dashSoundMaintain() retries. */
 	custom_pending = dashCfg.custom_sounds && !isPathDeviceStackLoaded(dir);
 	for (i = 0; i < DASH_SND_COUNT; i++) {
@@ -151,11 +155,21 @@ static int uploadSamples(void)
 			custom_data[i] = NULL;
 			samples[i].buffer = NULL;
 		}
+		if (bios.samples != NULL) {
+			custom_data[i] = dashBiosSoundSample(&bios, i, &size);
+			if (custom_data[i] != NULL && audsrv_load_adpcm(&samples[i], custom_data[i], size) == 0)
+				continue;
+			free(custom_data[i]);
+			custom_data[i] = NULL;
+			samples[i].buffer = NULL;
+		}
 		if (audsrv_load_adpcm(&samples[i], blob_data(i), blob_size(i)) != 0) {
 			samples[i].buffer = NULL; /* sample stays silent */
 			failed++;
 		}
 	}
+	free(bios.header);
+	free(bios.samples);
 	return failed;
 }
 

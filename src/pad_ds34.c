@@ -21,7 +21,6 @@ u32 old_pad = 0, old_pad_t[4] = {0, 0, 0, 0};
 int ret[4] = {0, 0, 0, 0};
 u32 new_pad, new_pad_t[4];
 u32 joy_value = 0;
-static int test_joy = 0;
 
 int semPoll,semRunning,semFinish;
 int isRunning;
@@ -219,33 +218,24 @@ int readpad_no_KB(void)
 
 	for (port = 0; port < 4; port++) {
 		if (ret[port] != 0) {
-			if ((padtype_t[port] == 2) && (1 & (test_joy++))) {  // DualShock && time for joy scan
+			paddata_t[port] = 0xffff ^ buttons_t[port].btns;
+			if (padtype_t[port] == 2) {
 				joy_value = 0;
 				if (buttons_t[port].rjoy_h >= 0xbf) {
-					paddata_t[port] = PAD_R3_H1;
+					paddata_t[port] |= PAD_R3_H1;
 					joy_value = buttons_t[port].rjoy_h - 0xbf;
 				} else if (buttons_t[port].rjoy_h <= 0x40) {
-					paddata_t[port] = PAD_R3_H0;
+					paddata_t[port] |= PAD_R3_H0;
 					joy_value = -(buttons_t[port].rjoy_h - 0x40);
 				} else if (buttons_t[port].rjoy_v <= 0x40) {
-					paddata_t[port] = PAD_R3_V0;
+					paddata_t[port] |= PAD_R3_V0;
 					joy_value = -(buttons_t[port].rjoy_v - 0x40);
 				} else if (buttons_t[port].rjoy_v >= 0xbf) {
-					paddata_t[port] = PAD_R3_V1;
+					paddata_t[port] |= PAD_R3_V1;
 					joy_value = buttons_t[port].rjoy_v - 0xbf;
-				} else if (buttons_t[port].ljoy_h >= 0xbf) {
-					paddata_t[port] = PAD_L3_H1;
-					joy_value = buttons_t[port].ljoy_h - 0xbf;
-				} else if (buttons_t[port].ljoy_h <= 0x40) {
-					paddata_t[port] = PAD_L3_H0;
-					joy_value = -(buttons_t[port].ljoy_h - 0x40);
-				} else if (buttons_t[port].ljoy_v <= 0x40) {
-					paddata_t[port] = PAD_L3_V0;
-					joy_value = -(buttons_t[port].ljoy_v - 0x40);
-				} else if (buttons_t[port].ljoy_v >= 0xbf) {
-					paddata_t[port] = PAD_L3_V1;
-					joy_value = buttons_t[port].ljoy_v - 0xbf;
 				}
+				if (port >= 2 || (buttons_t[port].mode >> 4) == 7)
+					paddata_t[port] |= dashLeftStickDirections(buttons_t[port].ljoy_h, buttons_t[port].ljoy_v);
 			}
 			new_pad_t[port] = paddata_t[port] & ~old_pad_t[port];
 			if (old_pad_t[port] == paddata_t[port]) {

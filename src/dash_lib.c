@@ -545,6 +545,23 @@ static int nextField(char **p, char *out, int out_size)
 	return 1;
 }
 
+/* Old scan roots and saved applications may omit the slash after usb0:.
+ * mass: is also the first USB volume; numbered mass mounts have their own meanings. */
+int dashAppNormalizeUsbPath(char *path, size_t cap)
+{
+	if (strncasecmp(path, "usb0:", 5) && strncasecmp(path, "mass:", 5))
+		return 1;
+	if (path[5] != '/') {
+		size_t len = strlen(path);
+		if (len + 1 >= cap)
+			return 0;
+		memmove(path + 6, path + 5, len - 4);
+		path[5] = '/';
+	}
+	memcpy(path, "usb0:", 5);
+	return 1;
+}
+
 static int cacheKv(const char *key, char *value, void *user)
 {
 	char num[16];
@@ -557,7 +574,8 @@ static int cacheKv(const char *key, char *value, void *user)
 	a = &dashApps[dashAppCount];
 	memset(a, 0, sizeof(*a));
 	nextField(&p, a->path, sizeof(a->path));
-	if (a->path[0] == '\0' || strchr(a->path, ':') == NULL)
+	if (a->path[0] == '\0' || strchr(a->path, ':') == NULL ||
+	    !dashAppNormalizeUsbPath(a->path, sizeof(a->path)) || dashLibFind(a->path) != NULL)
 		return 0;
 	nextField(&p, a->title, sizeof(a->title));
 	nextField(&p, a->author, sizeof(a->author));
@@ -791,9 +809,26 @@ static void scanRun(void *arg)
 	ScanCtx *sc = &j->sc;
 	char scanned[DASH_MAX_SCAN * 2][DASH_PATH_MAX];
 	int nscanned = 0, i;
+	int usb0_is_mass0 = 0, mass0_is_usb = 0;
+
+#ifdef EXFAT
+	/* A volume exposed only under its shared mount can still back an old
+	 * USB shortcut. Never point one at an ATA, MX4SIO or iLink volume. */
+	if (isUsbMassStackLoaded()) {
+		int dd = fileXioDopen("usb0:/");
+		mass0_is_usb = isUsbStoragePath("mass0:/");
+		if (dd >= 0)
+			fileXioDclose(dd);
+		else
+			usb0_is_mass0 = mass0_is_usb;
+	}
+#endif
 
 	sc->dirs_total = j->ndirs;
 	for (i = 0; i < j->ndirs; i++) {
+		const char *dir = j->dirs[i];
+		char mass_dir[DASH_PATH_MAX];
+
 		sc->dirs_done = i;
 		/* never start a driver here: IOP modules are loaded on the UI thread
 		 * (dashRescanLibrary does it first for a full refresh) */
@@ -805,9 +840,13 @@ static void scanRun(void *arg)
 		if (!strncmp(j->dirs[i], "mc", 2) &&
 		    filerPrepareMemoryCardRead(j->dirs[i][2] - '0') != 0)
 			continue;
-		if (scanDir(sc, j->dirs[i], 0, &j->successful_disk_units)) {
-			const char *dir = j->dirs[i];
-			dashStrCopy(scanned[nscanned++], dir, DASH_PATH_MAX);
+		if (usb0_is_mass0 && !strncmp(dir, "usb0:/", 6)) {
+			if (snprintf(mass_dir, sizeof(mass_dir), "mass0:%s", dir + 5) >= (int)sizeof(mass_dir))
+				continue;
+			dir = mass_dir;
+		}
+		if (scanDir(sc, dir, 0, &j->successful_disk_units)) {
+			dashStrCopy(scanned[nscanned++], j->dirs[i], DASH_PATH_MAX);
 			/* Record unit evidence locally; the worker must not mutate UI state. */
 			/* A bare hddN:/ partition listing may come from a stale APA
 			 * cache. Only actual partition-directory reads prove the unit. */
@@ -831,8 +870,31 @@ static void scanRun(void *arg)
 
 		if (o->flags & DASH_APP_TRANSIENT)
 			continue;
+		/* An entry kept through the mass0: alias is the same USB file as usb0:.
+		 * Once usb0: answers again, compare and validate it under that name. */
+		if (!usb0_is_mass0 && mass0_is_usb && !strncmp(o->path, "mass0:/", 7)) {
+			char usb_path[DASH_PATH_MAX];
+			if (snprintf(usb_path, sizeof(usb_path), "usb0:%s", o->path + 6) < (int)sizeof(usb_path))
+				dashStrCopy(o->path, usb_path, sizeof(o->path));
+		}
 		if (dirPrefixMatch(o->path, scanned, nscanned))
 			continue;
+		/* Also check retained USB applications outside the configured scan
+		 * roots. A disconnected volume or a read error is not proof of deletion. */
+		int usb0 = !strncmp(o->path, "usb0:/", 6);
+		int mass0_alias = usb0_is_mass0 && !strncmp(o->path, "mass0:/", 7);
+		if ((usb0 || mass0_alias) && (usb0_is_mass0 || dashDevicePathReady(o->path))) {
+			iox_stat_t st;
+			char mass_path[DASH_PATH_MAX];
+			const char *path = o->path;
+			if (usb0 && usb0_is_mass0 && snprintf(mass_path, sizeof(mass_path), "mass0:%s", path + 5) < (int)sizeof(mass_path))
+				path = mass_path;
+			int status = genGetStat(path, &st);
+			if (status == -ENOENT || (status == 0 && FIO_S_ISDIR(st.mode)))
+				continue;
+			if (status == 0 && path != o->path)
+				dashStrCopy(o->path, path, sizeof(o->path));
+		}
 		for (k = 0; k < sc->nfresh; k++)
 			if (!stricmp(sc->fresh[k].path, o->path))
 				dup = 1;
@@ -899,6 +961,8 @@ int dashLibScanStart(int interactive)
 		int len;
 
 		dashStrCopy(d, dashCfg.scan[i], sizeof(d));
+		if (!dashAppNormalizeUsbPath(d, sizeof(d)))
+			continue;
 		len = strlen(d);
 		if (len == 0 || len >= DASH_PATH_MAX - 2)
 			continue;

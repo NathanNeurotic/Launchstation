@@ -87,6 +87,7 @@ void Show_About_uLE(void)
 			PrintPos(-1, hpos, "SMB/NFS: Ronnie Sahlberg (usmb2, unfs4, libsmb2)", COLOR_TEXT);
 			PrintPos(-1, hpos, "Main release site:", COLOR_TEXT);
 			PrintPos(-1, hpos, "   github.com/ps2homebrew/wLaunchELF/releases", COLOR_TEXT);
+			PrintPos(-1, hpos, "   github.com/israpps", COLOR_TEXT);
 			PrintPos(-1, hpos, "Mod Release site:", COLOR_SELECT);
 			PrintPos(-1, hpos, "   github.com/NathanNeurotic/Launchstation/releases", COLOR_TEXT);
 			PrintPos(-1, hpos, "Ancestral project: LaunchELF v3.41 by Mirakichi", COLOR_TEXT);

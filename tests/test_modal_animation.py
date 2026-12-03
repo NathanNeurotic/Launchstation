@@ -342,7 +342,8 @@ if len(sys.argv) == 1:
 menu = function(ui, "int dashModalMenu(")
 assert "detail ? 90" not in menu
 assert "detail_w = avail - label_w - 14.0f;" in menu
-assert "dashTextFit(tx, ry + 7, label_w," in menu
+assert "float label_y = ry + row_h * 0.5f - 16.0f * label_scale;" in menu
+assert "dashTextFit(tx, label_y, label_w," in menu
 key_icon = function(ui, "static int keyIcon(")
 assert '"START"' in key_icon and '"L1"' in key_icon and '"R3"' in key_icon
 assert "dashIconsPadPng()" not in key_icon
