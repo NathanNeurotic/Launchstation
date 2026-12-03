@@ -34,6 +34,20 @@ static gipusb_device gip;
 static u16 gip_vid, gip_pid;
 // Rumble cache: the last level the pad actually accepted. 0xFF means unknown, so the next request is sent.
 static u8 gip_rumble_last[2] = {0xFF, 0xFF};
+// GIP sequence number, bumped on every output packet. Some Xbox One/Series firmware ignores packets
+// that repeat a sequence number, so a fixed GIP_SEQ0 would be dropped after the first send.
+static u8 gip_seq = GIP_SEQ0;
+// Set while an async rumble transfer is in flight, cleared in out_cb, so gip_set_rumble does not
+// overwrite gip_rumble_buf while USBD is still reading it (DMA in flight).
+static volatile int rumble_in_flight = 0;
+
+// Next non-zero sequence byte for an output packet (0 is reserved as GIP_SEQ0 / "no sequence").
+static u8 gip_next_seq(void)
+{
+    if (++gip_seq == 0)
+        gip_seq = 1;
+    return gip_seq;
+}
 
 
 static int usb_probe(int devId);
@@ -64,8 +78,13 @@ static int usb_probe(int devId)
     if (config == NULL)
         return 0;
 
-    // Interface 0 carries the game input protocol. Interface 1 is the audio interface.
-    interface = (UsbInterfaceDescriptor *)((char *)config + config->bLength);
+    // Interface 0 carries the game input protocol; interface 1 is audio. Let USBD find the first
+    // interface descriptor by type instead of stepping over config->bLength by hand, so a composite
+    // pad with an Interface Association Descriptor (or other class-specific descriptors first) still
+    // probes and a malformed descriptor cannot be walked past.
+    interface = (UsbInterfaceDescriptor *)UsbGetDeviceStaticDescriptor(devId, config, USB_DT_INTERFACE);
+    if (interface == NULL)
+        return 0;
     return gip_is_interface(interface);
 }
 
@@ -124,8 +143,8 @@ static int usb_connect(int devId)
         return 1;
     }
 
-    interface = (UsbInterfaceDescriptor *)((char *)config + config->bLength);
-    if (!gip_is_interface(interface)) {
+    interface = (UsbInterfaceDescriptor *)UsbGetDeviceStaticDescriptor(devId, config, USB_DT_INTERFACE);
+    if (interface == NULL || !gip_is_interface(interface)) {
         SignalSema(gip.lock);
         return 1;
     }
@@ -136,15 +155,19 @@ static int usb_connect(int devId)
     gip.status = GIPUSB_STATE_CONNECTED;
     gip.controlEndp = UsbOpenEndpoint(devId, NULL);
 
-    endpoint = (UsbEndpointDescriptor *)((char *)interface + interface->bLength);
-    for (i = 0; i < interface->bNumEndpoints; i++) {
+    // Walk the endpoint descriptors by type. A bLength of 0 on a malformed descriptor would otherwise
+    // loop forever; UsbGetDeviceStaticDescriptor advances safely and returns NULL at the end.
+    endpoint = (UsbEndpointDescriptor *)UsbGetDeviceStaticDescriptor(devId, interface, USB_DT_ENDPOINT);
+    for (i = 0; i < interface->bNumEndpoints && endpoint != NULL; i++) {
+        if (endpoint->bLength == 0)
+            break;
         if ((endpoint->bmAttributes & 0x03) == USB_ENDPOINT_XFER_INT) {
             if ((endpoint->bEndpointAddress & USB_ENDPOINT_DIR_MASK) == USB_DIR_IN && gip.inEndp < 0)
                 gip.inEndp = UsbOpenEndpointAligned(devId, endpoint);
             else if ((endpoint->bEndpointAddress & USB_ENDPOINT_DIR_MASK) == USB_DIR_OUT && gip.outEndp < 0)
                 gip.outEndp = UsbOpenEndpointAligned(devId, endpoint);
         }
-        endpoint = (UsbEndpointDescriptor *)((char *)endpoint + endpoint->bLength);
+        endpoint = (UsbEndpointDescriptor *)UsbGetDeviceStaticDescriptor(devId, endpoint, USB_DT_ENDPOINT);
     }
 
     if (gip.inEndp < 0 || gip.outEndp < 0) {
@@ -154,7 +177,14 @@ static int usb_connect(int devId)
         return 1;
     }
 
-    UsbSetDeviceConfiguration(gip.controlEndp, config->bConfigurationValue, usb_config_set, NULL);
+    // If the configuration request fails synchronously, usb_config_set never runs and gip.devId would
+    // stay occupied forever; release the device so a later reconnect can bind.
+    if (UsbSetDeviceConfiguration(gip.controlEndp, config->bConfigurationValue, usb_config_set, NULL) != USB_RC_OK) {
+        DPRINTF("GIPUSB: set configuration not accepted\n");
+        usb_release();
+        SignalSema(gip.lock);
+        return 1;
+    }
 
     SignalSema(gip.lock);
     return 0;
@@ -173,6 +203,9 @@ static int usb_disconnect(int devId)
 
 static void out_cb(int resultCode, int bytes, void *arg)
 {
+    // The rumble buffer is free to reuse once this transfer completes, whatever its result.
+    rumble_in_flight = 0;
+
     // A failed output transfer (rumble or power-on) makes the cache unknown, so the next request is sent again.
     if (resultCode != USB_RC_OK) {
         gip_rumble_last[0] = 0xFF;
@@ -187,29 +220,51 @@ static u8 gip_rumble_buf[16] __attribute__((aligned(64)));
 
 static void gip_set_rumble(u8 strong, u8 weak)
 {
-    if (!(gip.status & GIPUSB_STATE_RUNNING) || gip.outEndp < 0)
+    int i;
+
+    // Hold the lock while reading the endpoint/status and filling the shared buffer, so a concurrent
+    // usb_disconnect() cannot close the endpoint or release the device under us.
+    WaitSema(gip.lock);
+
+    if (!(gip.status & GIPUSB_STATE_RUNNING) || gip.outEndp < 0) {
+        SignalSema(gip.lock);
         return;
+    }
 
     // Send only on change: the EE polls every frame and the motors do not need repeats.
-    if (gip_rumble_last[0] == strong && gip_rumble_last[1] == weak)
+    if (gip_rumble_last[0] == strong && gip_rumble_last[1] == weak) {
+        SignalSema(gip.lock);
         return;
+    }
 
-    for (int i = 0; i < 16; i++)
+    // A prior rumble transfer still in flight owns gip_rumble_buf; leave it alone and retry next poll.
+    if (rumble_in_flight) {
+        SignalSema(gip.lock);
+        return;
+    }
+
+    for (i = 0; i < 16; i++)
         gip_rumble_buf[i] = 0;
     gip_rumble_buf[0] = GIP_CMD_RUMBLE;
     gip_rumble_buf[1] = 0x00;
-    gip_rumble_buf[2] = GIP_SEQ0;
+    gip_rumble_buf[2] = gip_next_seq(); // fresh sequence so firmware does not drop the repeat
     gip_rumble_buf[3] = 0x09;
     gip_rumble_buf[5] = GIP_MOTOR_ALL;
     gip_rumble_buf[8] = strong;
     gip_rumble_buf[9] = weak;
-    gip_rumble_buf[10] = 0xFF;
+    gip_rumble_buf[10] = 0xFF;                            // on-duration
+    gip_rumble_buf[12] = (strong || weak) ? 0xEB : 0x00; // repeat so the motors sustain until changed
 
     // The level counts as delivered only when the transfer was accepted; otherwise the next request retries it.
+    rumble_in_flight = 1;
     if (UsbInterruptTransfer(gip.outEndp, gip_rumble_buf, 13, out_cb, NULL) == USB_RC_OK) {
         gip_rumble_last[0] = strong;
         gip_rumble_last[1] = weak;
+    } else {
+        rumble_in_flight = 0;
     }
+
+    SignalSema(gip.lock);
 }
 
 // Converts an input report (cmd 0x20) into the PS2 padButtonStatus layout.
@@ -312,10 +367,21 @@ static void usb_config_set(int result, int count, void *arg)
 {
     int i;
 
+    // This completion callback mutates gip; hold the lock so a disconnect in flight cannot release
+    // the device from under it.
+    WaitSema(gip.lock);
+
+    // The device may have been pulled before this callback ran: its endpoints are gone, so stop.
+    if (gip.devId < 0 || gip.outEndp < 0) {
+        SignalSema(gip.lock);
+        return;
+    }
+
     // A configuration that did not take is not a pad: give the device back instead of reporting it running.
     if (result != USB_RC_OK) {
         DPRINTF("GIPUSB: configuration failed\n");
         usb_release();
+        SignalSema(gip.lock);
         return;
     }
 
@@ -323,19 +389,23 @@ static void usb_config_set(int result, int count, void *arg)
 
     for (i = 0; i < sizeof(power_on_packet); i++)
         out_buf[i] = power_on_packet[i];
+    out_buf[2] = gip_next_seq(); // every output packet carries a fresh sequence byte
 
     if (UsbInterruptTransfer(gip.outEndp, out_buf, sizeof(power_on_packet), out_cb, NULL) != USB_RC_OK) {
         DPRINTF("GIPUSB: power-on not accepted\n");
         usb_release();
+        SignalSema(gip.lock);
         return;
     }
 
     if ((gip_vid == 0x045e && (gip_pid == 0x02ea || gip_pid == 0x0b00))) {
         for (i = 0; i < sizeof(xboxone_s_init); i++)
             s_init_buf[i] = xboxone_s_init[i];
+        s_init_buf[2] = gip_next_seq();
         if (UsbInterruptTransfer(gip.outEndp, s_init_buf, sizeof(xboxone_s_init), out_cb, NULL) != USB_RC_OK) {
             DPRINTF("GIPUSB: Xbox One S init not accepted\n");
             usb_release();
+            SignalSema(gip.lock);
             return;
         }
     }
@@ -344,6 +414,7 @@ static void usb_config_set(int result, int count, void *arg)
     gip_neutral();
     gip.status |= GIPUSB_STATE_RUNNING;
     arm_in();
+    SignalSema(gip.lock);
 }
 
 static void gipusb_read(u8 *dst)
@@ -439,11 +510,9 @@ int _start(int argc, char *argv[])
     if (gip.lock < 0)
         return MODULE_NO_RESIDENT_END;
 
-    if (UsbRegisterDriver(&usb_driver) != USB_RC_OK) {
-        DPRINTF("GIPUSB: error registering USB driver\n");
-        return MODULE_NO_RESIDENT_END;
-    }
-
+    // Create the RPC thread before registering the USB driver. If registration fails we delete the
+    // thread and the mutex and unload; if CreateThread fails first, no driver is ever registered, so
+    // USBD holds no dangling callbacks into memory this module is about to free.
     iop_thread_t rpc_th;
 
     rpc_th.attr = TH_C;
@@ -453,11 +522,19 @@ int _start(int argc, char *argv[])
     rpc_th.option = 0;
 
     int thid = CreateThread(&rpc_th);
-
-    if (thid > 0) {
-        StartThread(thid, NULL);
-        return MODULE_RESIDENT_END;
+    if (thid <= 0) {
+        DeleteSema(gip.lock);
+        return MODULE_NO_RESIDENT_END;
     }
 
-    return MODULE_NO_RESIDENT_END;
+    if (UsbRegisterDriver(&usb_driver) != USB_RC_OK) {
+        DPRINTF("GIPUSB: error registering USB driver\n");
+        DeleteThread(thid);
+        DeleteSema(gip.lock);
+        return MODULE_NO_RESIDENT_END;
+    }
+
+    // Start the RPC loop only once the driver is registered.
+    StartThread(thid, NULL);
+    return MODULE_RESIDENT_END;
 }

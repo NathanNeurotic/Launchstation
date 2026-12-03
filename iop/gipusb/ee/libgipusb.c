@@ -2,6 +2,7 @@
 #include <sifrpc.h>
 #include <string.h>
 #include "libgipusb.h"
+#include "../../ds34_bind.h"
 
 // RPC contract shared with iop/gipusb/iop/gipusb.c
 #define GIPUSB_GET_STATUS 2
@@ -9,32 +10,27 @@
 #define GIPUSB_SET_RUMBLE 4
 #define GIPUSB_BIND_RPC_ID 0x2F6B9D41
 
-#define GIPUSB_BIND_TRIES 1000
-
 static SifRpcClientData_t gipusb;
 
 static u8 rpcbuf[64] __attribute__((aligned(64)));
 
 static u8 gipusb_inited = 0;
 
-int gipusb_init(void)
+int gipusb_init(u64 deadline)
 {
-    int i;
+    // Honour the same deadline budget libds34usb/libds34bt use, so a missing IRX never hangs the EE
+    // and a bounded startup stays bounded. A failed bind must not leave the previous "bound" state
+    // standing: ds34BindUntil clears client->server, and gipusb_inited follows its result.
+    gipusb_inited = ds34BindUntil(&gipusb, GIPUSB_BIND_RPC_ID, deadline);
+    return gipusb_inited;
+}
 
-    gipusb.server = NULL;
-    // A failed bind must not leave the previous "bound" state standing: every call would then go to an unbound client.
+// Clears the bound state when the IOP resets or the pad ports are reopened, so a later gipusb_init
+// rebinds from scratch instead of calling a stale client.
+int gipusb_deinit(void)
+{
     gipusb_inited = 0;
-
-    // Bounded retry: if the IRX is missing, the EE must not hang here.
-    for (i = 0; i < GIPUSB_BIND_TRIES; i++) {
-        if (SifBindRpc(&gipusb, GIPUSB_BIND_RPC_ID, 0) >= 0 && gipusb.server != NULL) {
-            gipusb_inited = 1;
-            return 1;
-        }
-        nopdelay();
-    }
-
-    return 0;
+    return 1;
 }
 
 int gipusb_get_status(int port)
@@ -61,7 +57,9 @@ int gipusb_get_data(int port, u8 *data)
 
     ret = (SifCallRpc(&gipusb, GIPUSB_GET_DATA, 0, rpcbuf, 1, rpcbuf, 18, NULL, NULL) == 0);
 
-    memcpy(data, rpcbuf, 18);
+    // Only a successful RPC filled rpcbuf; copying on failure would overwrite data with stale bytes.
+    if (ret && data != NULL)
+        memcpy(data, rpcbuf, 18);
 
     return ret;
 }
