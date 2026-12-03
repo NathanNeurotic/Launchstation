@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-03T15:26:52+00:00",
+  "updated_at": "2026-12-03T17:12:46+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4671,
+  "total_downloads": 4679,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -13146,7 +13146,7 @@
       "release": "build-1310"
     },
     "827456920": {
-      "downloads": 3,
+      "downloads": 6,
       "name": "APP_LAUNCHSTATION-1310.zip",
       "release": "latest"
     },
@@ -13176,19 +13176,64 @@
       "release": "latest"
     },
     "827456985": {
-      "downloads": 3,
+      "downloads": 5,
       "name": "LAUNCHSTATION-1310.zip",
       "release": "latest"
     },
     "827456994": {
-      "downloads": 2,
+      "downloads": 4,
       "name": "BOOT.ELF",
       "release": "latest"
     },
     "827456996": {
-      "downloads": 2,
+      "downloads": 3,
       "name": "BOOT2.ELF",
       "release": "latest"
+    },
+    "828191059": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1311"
+    },
+    "828191061": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1311"
+    },
+    "828191062": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1311"
+    },
+    "828191063": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1311.zip",
+      "release": "build-1311"
+    },
+    "828191064": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1311.zip",
+      "release": "build-1311"
+    },
+    "828191099": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1311"
+    },
+    "828191103": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1311"
+    },
+    "828191105": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1311"
+    },
+    "828191119": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1311.zip",
+      "release": "build-1311"
     }
   }
 }
