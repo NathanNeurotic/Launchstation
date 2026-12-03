@@ -734,3 +734,4 @@ lang(731, Dashboard_Update_same_features, "Ujabb verzio keresese azonos funkciok
 lang(732, Dashboard_Choose_card_backup_folder, "Valassza ki a WLE-MMCE-Backups mappat tartalmazo mappat.")
 lang(733, Dashboard_Card_backup_recovery_help, "Kartya-kepek helyreallitasa meglevo biztonsagi mentesbol.")
 lang(734, Dashboard_Analog_stick_sensitivity, "Analóg kar érzékenysége")
+lang(735, Dashboard_PS2_BIOS_sounds, "PS2 BIOS hangok")

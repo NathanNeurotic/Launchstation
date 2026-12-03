@@ -28,13 +28,18 @@ static audsrv_adpcm_t samples[DASH_SND_COUNT], bgm_sample;
 static int sound_ready, bgm_loaded, bgm_tried, bgm_channel = -1, sound_retry;
 static void *bgm_data;
 static unsigned int generation, sound_reboot_generation, sound_tried_generation = -1;
-static struct { int sound, bgm, sound_vol, custom_sounds; } dashCfg = {1, 1, 50, 0};
+static struct { int sound, bgm, sound_vol, custom_sounds, bios_sounds; } dashCfg = {1, 1, 50, 0, 0};
 static unsigned char libsd_irx[1], audsrv_irx[1];
 static int size_libsd_irx = 1, size_audsrv_irx = 1;
 static int busy, parked, module_failure, init_failure, adpcm_failure, sample_failures;
 static int module_calls, init_calls, uploads, quits, hard_resets, stops, bgm_starts, warnings;
 static int forbidden_rpc, reload_pending;
 typedef unsigned char u8;
+typedef struct { u8 *header, *samples; } DashBiosSounds;
+static void dashBiosSoundsRead(DashBiosSounds *bank) { (void)bank; }
+static u8 *dashBiosSoundSample(const DashBiosSounds *bank, int id, int *size) {
+    (void)bank; (void)id; (void)size; return NULL;
+}
 static char LaunchElfBootDir[64] = "mass0:/APPS/", LaunchElfDir[64] = "mc0:/APPS/";
 static int stack_loaded = 1, custom_present[DASH_SND_COUNT], custom_loops[DASH_SND_COUNT], custom_reads, custom_uploads, custom_live;
 static int isPathDeviceStackLoaded(const char *p) { assert(p == LaunchElfBootDir); return stack_loaded; }
@@ -180,4 +185,62 @@ with tempfile.TemporaryDirectory(prefix="sound-recovery-") as folder:
     compiler = shutil.which("gcc") or shutil.which("clang")
     assert compiler, "Host C compiler required"
     subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", str(path / "test.c"), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True, timeout=10)
+
+    # The BIOS reader may fail on an unsupported ROM. Exercise its production
+    # resource parser and sample conversion with synthetic bytes only.
+    bios_source = (root / "src/dash_bios_sound.c").read_text()
+    bios_code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <malloc.h>
+#include "dash_bios_sound.h"
+#include "dash_sound.h"
+typedef uint8_t u8;
+typedef uint32_t u32;
+static char *dashLoadWholeTextFile(const char *path, int cap, int *length) {
+    assert(!strcmp(path, "rom0:SNDIMAGE") && cap > 0);
+    *length = 0;
+    return NULL;
+}
+''' + bios_source[bios_source.index("#define SNDIMAGE_LIMIT"):] + r'''
+int main(void) {
+    size_t size = 0;
+    const u8 compressed[] = {4,0,0,0, 0x40,0,0,0, 'x',0,0};
+    u8 *data = unpackBank(compressed, sizeof compressed, &size);
+    assert(data && size == 4 && !memcmp(data, "xxxx", 4));
+    free(data);
+    assert(!unpackBank(compressed, sizeof compressed - 1, &size));
+    u8 rom[64] = "RESET";
+    rom[12] = 48;
+    memcpy(rom + 16, "SNDOSDDH", 8);
+    rom[28] = 16;
+    assert(romEntry(rom, sizeof rom, "SNDOSDDH", &size) == rom + 48 && size == 16);
+    rom[28] = 17;
+    assert(!romEntry(rom, sizeof rom, "SNDOSDDH", &size));
+    u8 headers[0x220] = {0}, samples[32] = {0};
+    const unsigned int base = 0x40, entry = base + 0x20 + 6 * 0x40;
+    headers[0x2c] = base;
+    headers[base + 4] = 7;
+    headers[entry + 5] = 0x10;
+    samples[1] = 6;
+    samples[17] = 3;
+    DashBiosSounds bank = {headers, samples, sizeof headers, sizeof samples};
+    int bytes = 0;
+    data = dashBiosSoundSample(&bank, DASH_SND_CURSOR, &bytes);
+    assert(data && bytes == 64 && !memcmp(data, "APCM", 4));
+    assert(readLe32(data + 8) == 0x1000 && data[17] == 0 && data[33] == 1 && data[49] == 7);
+    free(data);
+    assert(!dashBiosSoundSample(&bank, DASH_SND_BOOT, &bytes));
+    samples[17] = 0;
+    assert(!dashBiosSoundSample(&bank, DASH_SND_CURSOR, &bytes));
+    puts("PASS: BIOS sound bank bounds, decompression, and one-shot APCM conversion");
+}
+'''
+    (path / "bios.c").write_text(bios_code)
+    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(root / "include"),
+                    str(path / "bios.c"), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=10)

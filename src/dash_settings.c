@@ -55,6 +55,7 @@ enum SetId {
 	S_SOUND,
 	S_SVOL,
 	S_SCUSTOM,
+	S_BIOS_SOUNDS,
 	S_BGM,
 	S_BGMVOL,
 	S_START,
@@ -331,7 +332,8 @@ static const SetItem library_items[] = {
 static const SetItem sound_items[] = {
     {ST_CHOICE, S_SOUND, "Interface sounds", "Cursor moves, confirmations and other dashboard sound effects."},
     {ST_CHOICE, S_SVOL, "Interface sound volume", "Volume for dashboard cursor, confirm and notification effects only."},
-    {ST_CHOICE, S_SCUSTOM, "Custom sounds", "Play CURSOR.ADP, CONFIRM.ADP and the other effect files from the Launchstation folder. A missing file keeps its built-in sound."},
+    {ST_CHOICE, S_SCUSTOM, "Custom sounds", "Play CURSOR.ADP, CONFIRM.ADP and other effect files from the Launchstation folder when available."},
+    {ST_CHOICE, S_BIOS_SOUNDS, "PS2 BIOS sounds", "Use browser sounds from this console's BIOS when available. Custom files take priority."},
     {ST_CHOICE, S_BGM, "Background music", "Hardware-looped dashboard music, independent from interface sounds."},
     {ST_CHOICE, S_BGMVOL, "Music volume", "Volume for background music only."},
 };
@@ -1143,6 +1145,9 @@ static int choiceInfo(int id, int *cur, const char *const **names, const char **
 		case S_SCUSTOM:
 			*cur = dashCfg.custom_sounds;
 			return 2;
+		case S_BIOS_SOUNDS:
+			*cur = dashCfg.bios_sounds;
+			return 2;
 		case S_RUMBLE:
 			*cur = dashCfg.rumble;
 			return 2;
@@ -1834,6 +1839,11 @@ static void setChoice(int id, int v)
 			break;
 		case S_SCUSTOM:
 			dashCfg.custom_sounds = v;
+			dashSoundReloadEffects();
+			dashSoundPlay(DASH_SND_CONFIRM);
+			break;
+		case S_BIOS_SOUNDS:
+			dashCfg.bios_sounds = v;
 			dashSoundReloadEffects();
 			dashSoundPlay(DASH_SND_CONFIRM);
 			break;
@@ -2720,7 +2730,7 @@ static void settingsRevert(void)
 	if (dash_dirty) {
 		int recent = dashCfg.recent_count != snap_dash.recent_count;
 		int art = dashCfg.artwork != snap_dash.artwork;
-		int custom = dashCfg.custom_sounds != snap_dash.custom_sounds;
+		int custom = dashCfg.custom_sounds != snap_dash.custom_sounds || dashCfg.bios_sounds != snap_dash.bios_sounds;
 
 		dashCfg = snap_dash;
 		padRumbleEnable(dashCfg.rumble);

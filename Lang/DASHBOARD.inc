@@ -432,6 +432,7 @@
     {"PFS FREE", LANG_PFS_FREE},
     {"PFS SIZE", LANG_PFS_SIZE},
     {"PFS USED", LANG_PFS_USED},
+    {"PS2 BIOS sounds", LANG_Dashboard_PS2_BIOS_sounds},
     {"PS2 HDD MANAGER", LANG_PS2_HDD_MANAGER},
     {"PS2 TEXT EDITOR", LANG_PS2_TEXT_EDITOR},
     {"PS2 Temperature Units (50K and later)", LANG_Dashboard_PS2_Temperature_Units},

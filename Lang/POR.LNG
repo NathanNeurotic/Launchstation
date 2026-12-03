@@ -734,3 +734,4 @@ lang(731, Dashboard_Update_same_features, "Procurar uma versao mais recente com 
 lang(732, Dashboard_Choose_card_backup_folder, "Escolha a pasta que contem WLE-MMCE-Backups.")
 lang(733, Dashboard_Card_backup_recovery_help, "Recupere imagens de cartoes de uma copia de seguranca existente.")
 lang(734, Dashboard_Analog_stick_sensitivity, "Sensibilidade do manípulo analógico")
+lang(735, Dashboard_PS2_BIOS_sounds, "Sons do BIOS da PS2")
