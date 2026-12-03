@@ -809,17 +809,18 @@ static void scanRun(void *arg)
 	ScanCtx *sc = &j->sc;
 	char scanned[DASH_MAX_SCAN * 2][DASH_PATH_MAX];
 	int nscanned = 0, i;
-	int usb0_is_mass0 = 0;
+	int usb0_is_mass0 = 0, mass0_is_usb = 0;
 
 #ifdef EXFAT
 	/* A volume exposed only under its shared mount can still back an old
 	 * USB shortcut. Never point one at an ATA, MX4SIO or iLink volume. */
 	if (isUsbMassStackLoaded()) {
 		int dd = fileXioDopen("usb0:/");
+		mass0_is_usb = isUsbStoragePath("mass0:/");
 		if (dd >= 0)
 			fileXioDclose(dd);
 		else
-			usb0_is_mass0 = isUsbStoragePath("mass0:/");
+			usb0_is_mass0 = mass0_is_usb;
 	}
 #endif
 
@@ -869,6 +870,13 @@ static void scanRun(void *arg)
 
 		if (o->flags & DASH_APP_TRANSIENT)
 			continue;
+		/* An entry kept through the mass0: alias is the same USB file as usb0:.
+		 * Once usb0: answers again, compare and validate it under that name. */
+		if (!usb0_is_mass0 && mass0_is_usb && !strncmp(o->path, "mass0:/", 7)) {
+			char usb_path[DASH_PATH_MAX];
+			if (snprintf(usb_path, sizeof(usb_path), "usb0:%s", o->path + 6) < (int)sizeof(usb_path))
+				dashStrCopy(o->path, usb_path, sizeof(o->path));
+		}
 		if (dirPrefixMatch(o->path, scanned, nscanned))
 			continue;
 		/* Also check retained USB applications outside the configured scan

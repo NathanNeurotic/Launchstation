@@ -36,9 +36,12 @@ static int module_calls, init_calls, uploads, quits, hard_resets, stops, bgm_sta
 static int forbidden_rpc, reload_pending;
 typedef unsigned char u8;
 typedef struct { u8 *header, *samples; } DashBiosSounds;
-static void dashBiosSoundsRead(DashBiosSounds *bank) { (void)bank; }
+static int bios_present, bios_reads, bios_samples;
+static u8 *tracked(int loop);
+static void dashBiosSoundsRead(DashBiosSounds *bank) { bios_reads++; if (bios_present) bank->samples = tracked(0); }
 static u8 *dashBiosSoundSample(const DashBiosSounds *bank, int id, int *size) {
-    (void)bank; (void)id; (void)size; return NULL;
+    assert(bank->samples && id >= 0 && id < DASH_SND_COUNT);
+    bios_samples++; *size = 32; return tracked(0);
 }
 static char LaunchElfBootDir[64] = "mass0:/APPS/", LaunchElfDir[64] = "mc0:/APPS/";
 static int stack_loaded = 1, custom_present[DASH_SND_COUNT], custom_loops[DASH_SND_COUNT], custom_reads, custom_uploads, custom_live;
@@ -100,6 +103,7 @@ static void reset(void) {
     module_calls = init_calls = uploads = quits = hard_resets = stops = bgm_starts = warnings = 0;
     dashCfg.sound = dashCfg.bgm = 1; reload_pending = 0; dashCfg.custom_sounds = 0;
     stack_loaded = 1; custom_reads = custom_uploads = 0;
+    dashCfg.bios_sounds = bios_present = bios_reads = bios_samples = 0;
     for (int i = 0; i < DASH_SND_COUNT; i++) custom_present[i] = custom_loops[i] = 0;
     assert(!custom_live && !custom_pending);
 }
@@ -130,6 +134,16 @@ int main(void) {
     /* A rejected upload frees that file and falls back to the built-in effect. */
     reset(); dashCfg.custom_sounds = 1; custom_present[0] = 1; sample_failures = 1; dashSoundMaintain();
     assert(uploads == 9 && custom_uploads == 1 && !custom_live && samples[0].buffer && !warnings);
+    /* BIOS sounds: a valid custom file wins, BIOS fills the rest, and each copy stays allocated until cleanup. */
+    reset(); dashCfg.custom_sounds = dashCfg.bios_sounds = bios_present = 1; custom_present[0] = 1; dashSoundMaintain();
+    assert(bios_reads == 1 && bios_samples == DASH_SND_COUNT - 1 && uploads == 8 && custom_uploads == 8);
+    assert(custom_live == 8);
+    /* A rejected BIOS upload frees that copy and falls back to the built-in effect. */
+    reset(); dashCfg.bios_sounds = bios_present = 1; sample_failures = 1; dashSoundMaintain();
+    assert(uploads == 9 && custom_uploads == 8 && custom_live == 7 && samples[0].buffer && !warnings);
+    /* No supported bank: built-in effects only. */
+    reset(); dashCfg.bios_sounds = 1; dashSoundMaintain();
+    assert(bios_reads == 1 && !bios_samples && uploads == 8 && !custom_uploads && !custom_live);
     /* A looping file (APCM loop byte, or end block flagged repeat) is refused: built-in effect instead. */
     reset(); dashCfg.custom_sounds = 1; custom_present[0] = custom_present[1] = 1;
     custom_loops[0] = 1; custom_loops[1] = 2; dashSoundMaintain();
