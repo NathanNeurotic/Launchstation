@@ -195,16 +195,18 @@ jobs:
             done
           }
           previous=""
+          published=""
           if gh release view "${tag}" >/dev/null 2>&1; then
             release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
             list_assets
             if awk '$1 == "MODULAR.json" { found = 1 } END { exit !found }' "${RUNNER_TEMP}/remote.txt"; then
               gh release download "${tag}" --pattern MODULAR.json --output "${RUNNER_TEMP}/prev-modular.json" --clobber
-              previous="$(jq -r '.target_commitish // empty' "${RUNNER_TEMP}/prev-modular.json")"
-              if ! [[ "${previous}" =~ ^[0-9a-f]{40}$ ]]; then
-                previous=""
+              published="$(jq -r '.target_commitish // empty' "${RUNNER_TEMP}/prev-modular.json")"
+              if ! [[ "${published}" =~ ^[0-9a-f]{40}$ ]]; then
+                published=""
               fi
             fi
+            previous="${published}"
             if [ -z "${previous}" ]; then
               previous="$(gh release view "${tag}" --json targetCommitish --jq '.targetCommitish')"
             fi
@@ -234,17 +236,22 @@ jobs:
           fi
           list_assets
           verify "${versioned[@]}" "${uploads[@]}"
-          gh release upload "${tag}" artifacts/MODULAR.json --clobber
-          list_assets
-          verify artifacts/MODULAR.json
-          awk -v keep="${short}" -v prev="${previous:0:12}" '
-            match($1, /^APP_LAUNCHSTATION-[A-Z]+-[0-9a-f]+\.psu$/) {
-              commit = $1; sub(/^.*-/, "", commit); sub(/\.psu$/, "", commit)
-              if (length(commit) == 12 && commit != keep && commit != prev) print $1, $4
-            }' "${RUNNER_TEMP}/remote.txt" | while read -r name id; do
-            echo "Removing ${name}"
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${id}"
-          done
+          if [ "${published}" = "${SHA}" ]; then
+            # A retry must keep the manifest and the preceding commit's packages available.
+            verify artifacts/MODULAR.json
+          else
+            gh release upload "${tag}" artifacts/MODULAR.json --clobber
+            list_assets
+            verify artifacts/MODULAR.json
+            awk -v keep="${short}" -v prev="${previous:0:12}" '
+              match($1, /^APP_LAUNCHSTATION-[A-Z]+-[0-9a-f]+\.psu$/) {
+                commit = $1; sub(/^.*-/, "", commit); sub(/\.psu$/, "", commit)
+                if (length(commit) == 12 && commit != keep && commit != prev) print $1, $4
+              }' "${RUNNER_TEMP}/remote.txt" | while read -r name id; do
+              echo "Removing ${name}"
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${id}"
+            done
+          fi
           if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" -f sha="${SHA}" -F force=true
           fi
