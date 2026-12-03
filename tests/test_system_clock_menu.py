@@ -28,10 +28,10 @@ assert labels == [
 
 popup = settings[settings.index("case S_CLOCK: {"):]
 popup = popup[:popup.index("case S_SAVE_CLASSIC:")]
-for label in ("Set manually...", "Sync from Internet", "Set software clock...", "Use PS2 hardware clock"):
+for label in ("Set manually...", "Sync from Internet", "Set software clock...", "Use PS2 hardware clock", "Time zone"):
     assert '"%s"' % label in popup, label
 actions = re.findall(r"^\s*(S_CLOCK_[A-Z]+),$", popup, re.M)
-assert actions == ["S_CLOCK_MANUAL", "S_CLOCK_SYNC", "S_CLOCK_SOFTWARE", "S_CLOCK_HARDWARE"], actions
+assert actions == ["S_CLOCK_MANUAL", "S_CLOCK_SYNC", "S_CLOCK_SOFTWARE", "S_CLOCK_HARDWARE", "S_CLOCK_ZONE"], actions
 assert popup.count("#ifdef ETH") == 2
 assert 'ST_ACTION, S_CLOCK_SYNC, "Sync PS2 clock from Internet"' in settings
 assert "it->id == S_SAVE_AS ? DI_SAVE" in settings and "it->id == S_CLOCK_SYNC) ? DI_CLOCK" in settings

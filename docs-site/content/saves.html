@@ -9,9 +9,9 @@
 <h2 id="psu">PSU create and extract</h2>
 <p>The paste command is labelled by what it will do, so the direction is never ambiguous:</p>
 <ul>
-<li><b>Create PSU</b> appears when the clipboard holds <em>folders</em> copied from a memory card or virtual card (<code>mc0:</code>, <code>mc1:</code>, <code>vmc0:</code>, <code>vmc1:</code>) and you paste into a folder on any other device. Each save becomes one <code>.psu</code> file.</li>
+<li><b>Create PSU</b> appears when the clipboard holds save folders from a memory card or VMC. A formatted PS2 memory card, including a multitap card, can hold the <code>.psu</code> alongside playable saves. You can also use USB, a hard drive or a writable network share. On the source card, choose the save's parent folder or another folder outside the save itself. Use <b>Paste here</b> when the destination needs the playable save folder.</li>
 <li><b>Extract PSU</b> appears when the clipboard holds only <code>.psu</code> files; pasting extracts them into the destination (normally a memory card or a VMC).</li>
-<li><b>Extract to mc0:/</b> and <b>Extract to mc1:/</b> appear on a <code>.psu</code> file itself (or several marked ones): the save goes straight onto that memory card from where you are, with the same restore rules, and the clipboard is left alone.</li>
+<li><b>Extract to a memory card</b> sends one or several <code>.psu</code> files straight to a built-in slot or connected multitap card. The card holding the archive is omitted. The clipboard is left alone.</li>
 </ul>
 <p>Three switches under <b>Settings &gt; System &gt; Memory card backup files</b> control PSU names: <b>add game ID and title to names</b>, <b>add date to names</b> and <b>never overwrite existing files</b> (turning this on also turns dated names on; turning dated names off turns it off). Moving a protected folder (Cut) asks for confirmation first.</p>
 <p>A backup is written as <code>NAME.ps~</code> and replaces an older <code>NAME.psu</code> only once it is complete, so a backup that stops keeps the older one. When a title-only name already holds another save's backup, the new one is also named after its folder. After <b>Cut</b>, a save whose backup was not written (its dated name already exists with <b>never overwrite</b> on) stays on the card and on the clipboard, and the message says it was not moved. <b>Extract PSU</b> checks every entry of the <code>.psu</code> before it asks to overwrite or removes the existing save, and refuses a <code>.psu</code> that is cut short, holds a subfolder or names a file outside its save folder.</p>
@@ -46,6 +46,8 @@
 <div class="callout amber"><div class="h">Limits and status</div><p>Cards with ECC bytes (PCSX2 <code>.ps2</code>, PS3 <code>.vm2</code>) and saves with sub-folders are read-only here. Nothing is written while a VMC is mounted as <code>vmc0:</code> or <code>vmc1:</code>, because the VMC driver keeps its own copy of the card&rsquo;s tables; unmount it first. Cards with more than 250 saves list the first 250, still accept copies and imports, and cannot be copied to a new size. This is <b>not yet tested on a console</b> or checked against Sony&rsquo;s memory-card driver; keep a PC copy of your cards until it is.</p></div>
 
 <h3 id="ps1-cards">PS1 card images</h3>
+<p>To back up one save from a physical PS1 card in your PS2, highlight the save in Files and choose <b>Convert to .mcs, .psv, .psx or raw...</b>. Choose <code>.mcs</code> for a portable single-save file. You can import it into a PS1 card image with the steps below. The physical card is only read during export.</p>
+<p>To restore a single-save file to a physical PS1 card, highlight the file and choose <b>Restore to PS1 memory card...</b>. Choose a formatted PS1 card with enough free blocks. Existing saves with the same internal name are kept. Launchstation reads back the new save before giving it its game save name. If publishing the verified save fails, Launchstation shows the temporary name of the copy on the card.</p>
 <p>A 128&nbsp;KB card image that starts with <code>MC</code> is a PS1 card: POPStarter&rsquo;s <code>.VMC</code> files, sd2psx or MMCE cards in PS1 mode, and emulator cards (<code>.mcd</code>, <code>.mcr</code>, <code>.vm1</code>, <code>.bin</code>). <b>Card contents&hellip;</b> on one opens the PS1 view: each save with its title, name and block count, and the free blocks out of 15.</p>
 <ul>
 <li><b>Import save&hellip;</b> takes a PS1 single save from any file: <code>.mcs</code> / <code>.ps1</code> (and <code>.mcb</code> / <code>.pda</code> files with the same header), a PS3 <code>.psv</code> export of a PS1 save, an Action Replay / GameShark <code>.psx</code>, or a raw save named after its save name (for example <code>BASLUS-00067GAME</code>). The file&rsquo;s contents decide the format, not its extension. A save with a name already on the card, or one that does not fit, is refused before anything is written.</li>
@@ -129,7 +131,7 @@
 
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ol>
-<li><b>Create PSU is missing.</b> The clipboard must contain folders from <code>mc</code>/<code>vmc</code>, and the destination must not be a memory card.</li>
+<li><b>Create PSU is missing.</b> Copy the save folders first. When the destination is a memory card, use a formatted PS2 card and choose a folder outside the source save.</li>
 <li><b>Save titles show file names.</b> Titles need a valid <code>icon.sys</code>; switch Show to a title mode.</li>
 <li><b>Folder dates do nothing.</b> The command is available only in memory-card roots and <code>hdd0:/__common/</code>.</li>
 <li><b>Card full / copy error.</b> The error message includes the numeric driver code; report it with the device pair (for example UDPFS to mc0:).</li>

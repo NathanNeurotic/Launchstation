@@ -24,6 +24,7 @@ void dashPs1CardNew(const char *folder, const char *const *names, int n);
 /* One PS1 save file (.mcs, PS1 .psv, .psx or raw, also a save on a real PS1
  * card) written as another of those formats; the source is only read. */
 void dashPs1SaveConvert(const char *path);
+void dashPs1SaveRestore(const char *path);
 /* The same for the n marked saves names[] in dir: one format for all, each
  * its own file; a save that fails is counted and the rest still go. */
 void dashPs1SaveConvertMany(const char *dir, const char *const *names, int n);

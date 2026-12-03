@@ -3626,6 +3626,15 @@ static void runAction(int id)
 			break;
 		}
 #endif
+		case S_CLOCK_ZONE: {
+			const char *const *names;
+			const char *single;
+			int current, count = choiceInfo(id, &current, &names, &single);
+			int choice = dashModalChoice(localizeDashboardText("Time zone"), names, count, current);
+			if (choice >= 0)
+				setChoice(id, choice);
+			break;
+		}
 		case S_CLOCK: {
 			/* One System row for every clock action; each still runs its own case. */
 			static const int clock_actions[] = {
@@ -3635,6 +3644,7 @@ static void runAction(int id)
 #endif
 			    S_CLOCK_SOFTWARE,
 			    S_CLOCK_HARDWARE,
+			    S_CLOCK_ZONE,
 			};
 			DashMenuItem clock_items[] = {
 			    {DI_CLOCK, localizeDashboardText("Set manually..."), localizeDashboardText("Enter the hardware clock time"), 0},
@@ -3643,6 +3653,7 @@ static void runAction(int id)
 #endif
 			    {DI_CLOCK, localizeDashboardText("Set software clock..."), localizeDashboardText("Set the Launchstation clock only"), 0},
 			    {DI_CLOCK, localizeDashboardText("Use PS2 hardware clock"), localizeDashboardText("Show the hardware clock again"), 0},
+			    {DI_CLOCK, localizeDashboardText("Time zone"), localizeDashboardText("The zone the clock is shown in. Console follows the time zone and summer time in the console's own System Configuration. The clock itself is not changed."), 0},
 			};
 			int choice = dashModalMenu(localizeDashboardText("Set PS2 Clock"), NULL, clock_items, NITEMS(clock_items), 0);
 
