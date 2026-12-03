@@ -19,11 +19,12 @@ void pad_psu_header(psu_header *psu)
  * same name with ".ps~" for ".psu", so it fits wherever the .psu fits. An
  * older .psu of that name is replaced only once the new one is complete and
  * closed. A backup that stops before then removes the temporary file and
- * leaves the older .psu as it was, and one left by a backup that never
- * finished (power lost) is removed by the next backup to that name.
+ * leaves the older .psu as it was. On a memory card, the temporary and aside
+ * names must be free before a backup starts. Elsewhere, a new backup clears
+ * a temporary file left by an earlier attempt.
  *
- * Replacing: where genCanRenamePath() allows a rename (mass, mx4sio, ata,
- * PC Card CF, SMB, MMCE, and the HDD and DVR partitions), the older .psu is
+ * Replacing: where genCanRenamePath() allows a rename (memory cards, mass,
+ * mx4sio, ata, PC Card CF, SMB, MMCE, HDD and DVR), the older .psu is
  * removed and the new file renamed to its name; genRenameNoReplace() checks
  * that the rename really happened. UDPFS has no rename, host files are
  * renamed only through a handle that genRenameNoReplace() does not use, and
@@ -31,8 +32,7 @@ void pad_psu_header(psu_header *psu)
  * .psu is removed and the finished file copied to its name instead. Once
  * the older .psu is removed, the finished file is the only complete backup
  * of that name, so a failure in that last rename or copy leaves it as it is,
- * under the temporary name (and no partial .psu), and says so; the next
- * backup to that name replaces it like an unfinished one. The save that was
+ * under the temporary name (and no partial .psu), and says so. The save that was
  * backed up is never changed. cdfs is read-only, so a backup there fails
  * when it creates the temporary file. */
 #define PSU_COPY_BUFFER 0x20000  //128 KB: a multiple of every device's sector size
@@ -44,6 +44,16 @@ static void psu_backup_temp_path(const char *path, char *temp)
 	memcpy(temp, path, length + 1);
 	if (length)
 		temp[length - 1] = '~';  //"NAME.psu" -> "NAME.ps~"
+}
+
+/* "NAME.psu" -> "NAME.p~~": where the older .psu waits during a copy. */
+static void psu_backup_aside_path(const char *path, char *aside)
+{
+	size_t length = strlen(path);
+
+	memcpy(aside, path, length + 1);
+	if (length >= 2)
+		aside[length - 1] = aside[length - 2] = '~';
 }
 
 void psu_backup_discard_root_image(int out_fd, const char *path)
@@ -81,7 +91,21 @@ int psu_backup_create_root_image(const char *path, const mcT_header *folder_stat
 	int fd, ret;
 
 	psu_backup_temp_path(path, temp);
-	genRemove(temp);  //left by a backup that never finished
+	if (mcPathUnit(path) >= 0) {
+		iox_stat_t stat;
+
+		/* On a card, either name may hold unrelated data or a recovery copy. */
+		ret = genGetStat(temp, &stat);
+		if (ret == -ENOENT) {
+			psu_backup_aside_path(path, temp);
+			ret = genGetStat(temp, &stat);
+			psu_backup_temp_path(path, temp);
+		}
+		if (ret != -ENOENT)
+			return ret < 0 ? ret : -EEXIST;
+	} else {
+		genRemove(temp);  //left by a backup that never finished
+	}
 	fd = genOpen(temp, FIO_O_WRONLY | FIO_O_TRUNC | FIO_O_CREAT);
 	if (fd < 0)
 		return fd;
@@ -115,17 +139,6 @@ int psu_backup_create_root_image(const char *path, const mcT_header *folder_stat
 fail:
 	psu_backup_discard_root_image(fd, path);
 	return ret < 0 ? ret : -EIO;
-}
-
-/* "NAME.psu" -> "NAME.p~~": where the older .psu waits while its replacement is
- * written and, on udpfs:, read back. */
-static void psu_backup_aside_path(const char *path, char *aside)
-{
-	size_t length = strlen(path);
-
-	memcpy(aside, path, length + 1);
-	if (length >= 2)
-		aside[length - 1] = aside[length - 2] = '~';
 }
 
 /* Copies the file 'from' to 'to'. A partial 'to' is not left behind. */
@@ -228,8 +241,11 @@ static int psu_backup_publish(char *temp, const char *path, int *kept)
 			return 0;
 	}
 	ret = psu_backup_copy_file(temp, path, kept);
-	if (ret == 0)
+	if (ret == 0) {
 		genRemove(temp);
+		if (strncmp(path, "udpfs", 5))
+			psu_backup_settle(path, 1);
+	}
 	return ret;
 }
 

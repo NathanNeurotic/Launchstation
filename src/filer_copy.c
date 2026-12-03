@@ -1034,6 +1034,8 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 			filerCopyDiagStage("Creating PSU");
 			ret = psu_backup_create_root_image(tmp, mcT_head_p, &out_fd, &PSU_content);
 			if (ret < 0) {
+				if (card_backup && ret == -EEXIST)
+					filerCopyDiagStage("PSU staging or recovery file already exists");
 				ret = copyDiagFail(ret);
 				goto folder_exit;
 			}
@@ -1249,11 +1251,12 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 					filerCopyDiagStage("Replacing PSU, new one kept as .ps~");
 				return copyDiagFail(ret);
 			}
-			if (!strncmp(tmp, "udpfs", 5) && (ret = verifyUdpfsCopy(tmp, psu_size, NULL)) < 0) {
-				psu_backup_settle(tmp, 0);  //the older .psu is put back
-				return copyDiagFail(ret);
+			if (!strncmp(tmp, "udpfs", 5)) {
+				ret = verifyUdpfsCopy(tmp, psu_size, NULL);
+				psu_backup_settle(tmp, ret >= 0);
+				if (ret < 0)
+					return copyDiagFail(ret);
 			}
-			psu_backup_settle(tmp, 1);
 		} else if (PM_flag[recurses + 1] == PM_NORMAL) {             //Normal mode folder paste closure
 			if (!strncmp(out, "mc", 2)) {                            //Handle folder copied to MC
 				ensureMemoryCardPortAccessible(out[2] - '0');

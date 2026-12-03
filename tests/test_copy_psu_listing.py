@@ -537,6 +537,17 @@ int main(void){
  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);browser_cut=1;write_fail_at=5;paste("mc1:/");
  assert(says("Not enough free space.")&&same("mc1:/SAVEDIR.psu",good,size)&&exists("mc0:/SAVEDIR/A.BIN")&&!exists("mc1:/SAVEDIR.ps~"));
  settled();
+ const char *reserved[] = {"mc1:/SAVEDIR.ps~", "mc1:/SAVEDIR.p~~"};
+ for (int i=0;i<2;i++) {
+  put(reserved[i],"keep this",9);
+  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
+  assert(says("PSU staging or recovery file already exists")&&holds(reserved[i],"keep this")&&same("mc1:/SAVEDIR.psu",good,size)&&!writes);
+  unlink(reserved[i]);settled();
+ }
+ put("mass:/SAVEDIR.p~~","keep this",9);
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mass:/");
+ assert(quiet()&&holds("mass:/SAVEDIR.p~~","keep this")&&same("mass:/SAVEDIR.psu",good,size));
+ unlink("mass:/SAVEDIR.p~~");settled();
  put("mc1:/SAVEDIR.psu","another file",12);
  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
  assert(says("different backup or file")&&holds("mc1:/SAVEDIR.psu","another file")&&!writes);
