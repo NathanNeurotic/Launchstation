@@ -638,7 +638,9 @@ void dashLaunchDisc(const char *title, const char *game_id)
 	recent_as_set = 1;
 	snprintf(recent_as, sizeof(recent_as), "%s", "cdrom0:/DISC");
 	dashLaunchApp(&launch, DASH_LAUNCH_PENDING_ARGS);
-}void dashLaunchApp(DashApp *app, int with_args_prompt)
+}
+
+void dashLaunchApp(DashApp *app, int with_args_prompt)
 {
 	char recent_game[MAX_PATH];
 	int use_recent_game;
@@ -656,15 +658,30 @@ void dashLaunchDisc(const char *title, const char *game_id)
 		return;
 	memcpy(&copy, app, sizeof(copy));
 	dashStrCopy(path, copy.path, sizeof(path));
-	/* A GAMES entry for a disc: starting it is the next step (RiptOPL), so say so instead of launching. */
-	if (!strcmp(path, "cdrom0:/DISC") && !(setting != NULL && setting->disable_riptopl)) {
-		dashLaunchDisc(copy.title, copy.category);
+	/* A GAMES entry for a disc: starting it is the next step (RiptOPL). With RiptOPL off there is no
+	 * loader for it, so refuse it outright rather than fall through to ExecuteMainAction("cdrom0:/DISC"). */
+	if (!strcmp(path, "cdrom0:/DISC")) {
+		if (setting != NULL && setting->disable_riptopl)
+			dashModalMessage(DI_WARNING, copy.title[0] ? copy.title : "Disc",
+			                 "Starting a disc needs RiptOPL, which is turned off in Launching settings.", NULL);
+		else
+			dashLaunchDisc(copy.title, copy.category);
 		return;
 	}
-	/* A game whose RiptOPL settings choose RiptOPL starts there; everything else stays on Neutrino. */
-	if (with_args_prompt == 0 && IsNeutrinoIsoPath(path) && riptoplGameUsesRiptopl(path)) {
-		dashLaunchIsoWithRiptopl(path, copy.title);
-		return;
+	/* A game whose RiptOPL settings choose RiptOPL starts there; everything else stays on Neutrino.
+	 * riptoplGameUsesRiptopl opens the ISO and reads its CFG, so drain background scan/artwork I/O
+	 * first (the same "Finishing up" settle the normal launch does below, pulled ahead of the CFG
+	 * read): reading on the UI thread while an MMCE/USB worker is mid-operation can collide. The
+	 * settle is not repeated below once it has run here. */
+	int settled = 0;
+	if (with_args_prompt == 0 && IsNeutrinoIsoPath(path)) {
+		if (!settleBackgroundWork("Finishing up"))
+			return; /* the user backed out while background work finished */
+		settled = 1;
+		if (riptoplGameUsesRiptopl(path)) {
+			dashLaunchIsoWithRiptopl(path, copy.title);
+			return;
+		}
 	}
 	if (with_args_prompt != DASH_LAUNCH_PENDING_ARGS)
 		LaunchArgsClear();
@@ -697,7 +714,7 @@ void dashLaunchDisc(const char *title, const char *game_id)
 	}
 	if (with_args_prompt == 1 || with_args_prompt == DASH_LAUNCH_PENDING_ARGS) {
 		/* arguments already loaded by the editor or its "Use" action */
-	} else if (!settleBackgroundWork("Finishing up")) {
+	} else if (!settled && !settleBackgroundWork("Finishing up")) {
 		return; /* the user backed out while saves/driver work finished */
 	} else if ((copy.flags & DASH_APP_HAS_ARGS) && !argSidecarExists(path)) {
 		char args[1024];

@@ -80,10 +80,10 @@ static int titleCmp(const void *pa, const void *pb)
 	return stricmp(((const DashApp *)pa)->title, ((const DashApp *)pb)->title);
 }
 
-/* The GAMES entry for the disc in the drive is the one whose path is cdrom0:. */
+/* The GAMES entry for the disc in the drive is the one whose path is exactly cdrom0:/DISC. */
 static int isDisc(const DashApp *g)
 {
-	return !strncmp(g->path, "cdrom0:", 7);
+	return !strcmp(g->path, "cdrom0:/DISC");
 }
 
 /* A PS2 disc is in the drive. Checked before any read: a read with no disc can hang (issue #346). */
@@ -100,12 +100,16 @@ static int discReadId(char *id, size_t cap)
 	char *cnf;
 	int ok;
 
+	/* gameIdFromSystemCnf writes up to NEUTRINO_GAME_ID_SIZE bytes into id, so reject a too-small or
+	 * NULL buffer before reading SYSTEM.CNF rather than after it has already written. */
+	if (id == NULL || cap < NEUTRINO_GAME_ID_SIZE)
+		return 0;
 	if (!discPresent())
 		return 0;
 	cnf = preloadCNF("cdrom0:\\SYSTEM.CNF;1");
 	if (cnf == NULL)
 		return 0;
-	ok = gameIdFromSystemCnf(cnf, id) && cap > 0;
+	ok = gameIdFromSystemCnf(cnf, id);
 	free(cnf);
 	return ok;
 }
@@ -415,6 +419,8 @@ static DashApp *selGame(void)
 /* The core a GAMES row starts with, from its file (as ExecuteMainAction routes it). */
 static const char *gameCore(const DashApp *g)
 {
+	if (isDisc(g))
+		return "PS2 - RiptOPL"; /* the disc entry starts through RiptOPL, not Ember/Neutrino */
 	if (IsPopstarterVcdPath(g->path))
 		return "PS1 - POPStarter";
 	if (!IsNeutrinoIsoPath(g->path))
@@ -486,7 +492,10 @@ static void gamesMenu(void)
 			items[n].icon = DI_SETTINGS, items[n].label = "RiptOPL settings", items[n].detail = "loader and pad options",
 			act[n++] = M_RIPTOPL_SET;
 		items[n].icon = DI_INFO, items[n].label = "Details", act[n++] = M_DETAILS;
-		items[n].icon = DI_FOLDER, items[n].label = "Show in File Browser", act[n++] = M_SHOW;
+		/* The optical disc is not a File Browser device (cdrom0:/ is not a browsable path), so the
+		 * disc entry offers no "Show in File Browser". */
+		if (!isDisc(g))
+			items[n].icon = DI_FOLDER, items[n].label = "Show in File Browser", act[n++] = M_SHOW;
 	}
 	items[n].icon = DI_REFRESH, items[n].label = "Refresh games", items[n].detail = "scan now", act[n++] = M_REFRESH;
 	r = dashModalMenu(localizeDashboardText("Games"), g ? g->title : NULL, items, n, 0);
