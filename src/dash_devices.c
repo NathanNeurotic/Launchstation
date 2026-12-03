@@ -464,8 +464,8 @@ int dashDevicesList(DashDevice *out, int max)
 	int n = 0, port, i;
 	DashDevice *d;
 
-	/* Picks up a multitap plugged in since the last list. */
-	mcMultitapRefresh();
+	/* Card and multitap state comes from the root poll. A tab change must
+	 * not drain an in-flight memory-card RPC to build the list. */
 	for (port = 0; port < MC_UNITS; port++) {
 		char name[32], mount[8], browse[8];
 
