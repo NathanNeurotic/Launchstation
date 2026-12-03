@@ -19,12 +19,15 @@ static void setMessage(char *message, size_t message_size, const char *text, con
 		snprintf(message, message_size, "%s", text);
 }
 
-static int elfReadable(const char *path)
+/* Checks that path names a readable ELF. When resolved != NULL it receives the path openPathForRead
+ * actually opened, with any "mc:/" expanded to the real "mc0:/"/"mc1:/" unit, so callers can hand the
+ * disc CFG helpers a path that genOpen/genMkdir/genRename accept. */
+static int elfReadable(const char *path, char *resolved, size_t resolved_size)
 {
 	unsigned char ident[4];
 	int fd, rd;
 
-	fd = openPathForRead(path, NULL, 0);
+	fd = openPathForRead(path, resolved, resolved_size);
 	if (fd < 0)
 		return 0;
 	rd = genRead(fd, ident, sizeof(ident));
@@ -87,19 +90,29 @@ static int mediaForPath(const char *path, const char **media, const char **name)
 
 static int findOnRoot(const char *root, char *out, size_t out_size)
 {
+	/* Official RiptOPL packages install to APP_RIPTOPL/RIPTOPL.ELF or APPS/RIPTOPL/RIPTOPL.ELF, so
+	 * search those first; the older APPS/RIPTOPL-GIP layout is kept as a fallback. */
 	static const char *const forms[] = {
-	    "%s/APPS/RIPTOPL-GIP/RIPTOPL.ELF",
+	    "%s/APP_RIPTOPL/RIPTOPL.ELF",
 	    "%s/APPS/RIPTOPL/RIPTOPL.ELF",
+	    "%s/APPS/RIPTOPL-GIP/RIPTOPL.ELF",
 	    "%s/RIPTOPL/RIPTOPL.ELF",
 	    "%s/APPS/RIPTOPL.ELF",
 	    "%s/RIPTOPL.ELF"};
 	int i;
 
 	for (i = 0; i < (int)(sizeof(forms) / sizeof(forms[0])); i++) {
+		char resolved[MAX_PATH];
+
 		if (snprintf(out, out_size, forms[i], root) >= (int)out_size)
 			continue;
-		if (elfReadable(out))
+		if (elfReadable(out, resolved, sizeof(resolved))) {
+			/* Hand back the path that actually opened (mc:/ expanded to mc0:/mc1:), which the CFG
+			 * helpers need; fall back to the candidate if it did not fit the buffer. */
+			if (resolved[0] != '\0')
+				snprintf(out, out_size, "%s", resolved);
 			return 1;
+		}
 	}
 	return 0;
 }
@@ -111,9 +124,13 @@ static int findRiptopl(const char *iso_path, char *out, size_t out_size)
 	const char *colon = strchr(iso_path, ':');
 	int root_len;
 
-	if (setting != NULL && setting->riptopl_file[0] != '\0' && elfReadable(setting->riptopl_file)) {
-		snprintf(out, out_size, "%s", setting->riptopl_file);
-		return 1;
+	if (setting != NULL && setting->riptopl_file[0] != '\0') {
+		char resolved[MAX_PATH];
+		if (elfReadable(setting->riptopl_file, resolved, sizeof(resolved))) {
+			/* Return the resolved mc0:/mc1: path, not the mc:/ the setting may hold unexpanded. */
+			snprintf(out, out_size, "%s", resolved[0] != '\0' ? resolved : setting->riptopl_file);
+			return 1;
+		}
 	}
 	if (colon != NULL) {
 		root_len = (int)(colon - iso_path) + 1;
@@ -178,13 +195,19 @@ int RiptoplPrepareIsoLaunch(const char *iso_path, char *elf_path, size_t elf_siz
  * cards (a disc has no device to search). */
 int RiptoplFindElf(char *elf_path, size_t elf_size)
 {
-	if (setting != NULL && setting->riptopl_disc_file[0] != '\0' && elfReadable(setting->riptopl_disc_file)) {
-		snprintf(elf_path, elf_size, "%s", setting->riptopl_disc_file);
-		return 1;
+	if (setting != NULL && setting->riptopl_disc_file[0] != '\0') {
+		char resolved[MAX_PATH];
+		if (elfReadable(setting->riptopl_disc_file, resolved, sizeof(resolved))) {
+			snprintf(elf_path, elf_size, "%s", resolved[0] != '\0' ? resolved : setting->riptopl_disc_file);
+			return 1;
+		}
 	}
-	if (setting != NULL && setting->riptopl_file[0] != '\0' && elfReadable(setting->riptopl_file)) {
-		snprintf(elf_path, elf_size, "%s", setting->riptopl_file);
-		return 1;
+	if (setting != NULL && setting->riptopl_file[0] != '\0') {
+		char resolved[MAX_PATH];
+		if (elfReadable(setting->riptopl_file, resolved, sizeof(resolved))) {
+			snprintf(elf_path, elf_size, "%s", resolved[0] != '\0' ? resolved : setting->riptopl_file);
+			return 1;
+		}
 	}
 	return findOnRoot("mc0:", elf_path, elf_size) || findOnRoot("mc1:", elf_path, elf_size);
 }
