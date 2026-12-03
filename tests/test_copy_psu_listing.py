@@ -118,7 +118,7 @@ static int yn_answer=1,yn_calls,cancel_copy;
 /* Every file and directory handle and every heap block the copy code takes is tracked. */
 static int fd_open[1024],handles,double_closes;
 /* The Nth write fails as on a full device; allocations fail while copy() is at one stage. */
-static int writes,write_fail_at;static const char *alloc_fail_stage,*const *diag_stage;
+static int writes,write_fail_at,card_clusters;static const char *alloc_fail_stage,*const *diag_stage;
 static size_t fail_alloc_bytes;static int allocs_live,bad_frees;static void *live_ptr[256];
 static void *test_memalign(size_t a,size_t n){
  if(fail_alloc_bytes&&n==fail_alloc_bytes)return NULL;
@@ -145,6 +145,7 @@ static u64 Timer(void){return ++clock_ms;}
 static unsigned getIopResetGeneration(void){return generation;}
 static int setFileXioTransferWide(int w){(void)w;return 0;}
 static int prepareTransferDeviceStacks(const char *a,const char *b){(void)a;(void)b;return TRANSFER_STACK_READY;}
+static int filerMcFreeClusters(int unit){(void)unit;return card_clusters;}
 static int clipboardSourceDeviceReady(void){return 1;}
 static void waitUntilTimer(u64 end){clock_ms=end;}
 static void drawMsg(const char *s){(void)s;}
@@ -307,7 +308,7 @@ static int backs_up(const char *p,const char *folder,const char *text){static un
 static void add(const char *name,int attr);
 static void clip(const char *path,const char *name,int attr,int mode){
  yn_answer=1;yn_calls=0;yn_script=NULL;cancel_copy=0;fail_alloc_bytes=0;browser_cut=0;generation=clipIopResetGeneration=1;
- lseek_fail_udpfs=0; writes=write_fail_at=0;alloc_fail_stage=NULL;renames=rename_fail=0;typed=NULL;
+ lseek_fail_udpfs=0; writes=write_fail_at=0;card_clusters=8192;alloc_fail_stage=NULL;renames=rename_fail=0;typed=NULL;
  read_fail_name=close_fail_name=NULL;show_titles=0;game_title=NULL;udpfs_stale=UDPFS_OK;udpfs_stale_name=NULL;
  party_calls=party_fail_at=mount_calls=mount_fail_at=0;memset(mount_slot,0,sizeof(mount_slot));
  protected_folder=0;modify_answer=1;modify_calls=delete_questions=delete_fail=0;
@@ -517,6 +518,41 @@ int main(void){
  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mass:/");
  int size=read_all("mass:/SAVEDIR.psu",good,sizeof(good));
  assert(!message[0]&&size==3*512+2*(512+1024)&&!exists("mass:/SAVEDIR.ps~"));
+
+ /* A real card accepts one archive from another card or beside its own save. */
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
+ assert(quiet()&&same("mc1:/SAVEDIR.psu",good,size)&&exists("mc0:/SAVEDIR/A.BIN"));
+ settled();
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc0:/");
+ assert(quiet()&&same("mc0:/SAVEDIR.psu",good,size)&&entries("mc0:/SAVEDIR")==2);
+ settled();
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc0:/SAVEDIR/");
+ assert(says("Destination is inside the source save")&&entries("mc0:/SAVEDIR")==2);
+ settled();
+
+ /* An unformatted or PS1 card, filename collision, or failed replacement write keeps the source. */
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);card_clusters=-1;paste("mc1:/");
+ assert(says("Checking destination PS2 memory card")&&!writes&&same("mc1:/SAVEDIR.psu",good,size));
+ settled();
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);browser_cut=1;write_fail_at=5;paste("mc1:/");
+ assert(says("Not enough free space.")&&same("mc1:/SAVEDIR.psu",good,size)&&exists("mc0:/SAVEDIR/A.BIN")&&!exists("mc1:/SAVEDIR.ps~"));
+ settled();
+ const char *reserved[] = {"mc1:/SAVEDIR.ps~", "mc1:/SAVEDIR.p~~"};
+ for (int i=0;i<2;i++) {
+  put(reserved[i],"keep this",9);
+  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
+  assert(says("PSU staging or recovery file already exists")&&holds(reserved[i],"keep this")&&same("mc1:/SAVEDIR.psu",good,size)&&!writes);
+  unlink(reserved[i]);settled();
+ }
+ put("mass:/SAVEDIR.p~~","keep this",9);
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mass:/");
+ assert(quiet()&&holds("mass:/SAVEDIR.p~~","keep this")&&same("mass:/SAVEDIR.psu",good,size));
+ unlink("mass:/SAVEDIR.p~~");settled();
+ put("mc1:/SAVEDIR.psu","another file",12);
+ clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
+ assert(says("different backup or file")&&holds("mc1:/SAVEDIR.psu","another file")&&!writes);
+ settled();
+ unlink("mc0:/SAVEDIR.psu");unlink("mc1:/SAVEDIR.psu");
  settled();
  /* A backup into udpfs: is read back, as a udpfs: file copy is, once and as a
   * whole: its entries are parts of the one PSU, not files. UDPFS cannot

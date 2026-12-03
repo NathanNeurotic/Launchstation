@@ -387,7 +387,8 @@ static int classifyPsuAction(const char *destPath)
 	if (all_psu)
 		return PSU_ACTION_EXTRACT;
 
-	if (all_dirs && src_is_mc_like && destPath && destPath[0] != '\0' && !isMcLikePath(destPath))
+	if (all_dirs && src_is_mc_like && destPath && destPath[0] != '\0' &&
+	    (mcPathUnit(destPath) >= 0 || !isMcLikePath(destPath)))
 		return PSU_ACTION_CREATE;
 
 	return PSU_ACTION_NONE;
@@ -2160,6 +2161,7 @@ static void subfunc_Paste(char *mess, char *path)
 	static char paste_kept[MAX_ENTRY];
 	char tmp[MAX_PATH], tmp1[MAX_PATH];
 	int i, kept, ret = -1, trace_vmc_paste, widened = 0, no_buffer;
+	int card_backup = PasteMode == PM_PSU_BACKUP && mcPathUnit(path) >= 0;
 	unsigned int move_mark;
 
 	filerMoveBegin(browser_cut);
@@ -2167,7 +2169,7 @@ static void subfunc_Paste(char *mess, char *path)
 	filerCopyDiagBegin(clipPath, path);
 	written_size = 0;
 	PasteTime = Timer();  //Note initial pasting time
-	if (!strcmp(path, clipPath))
+	if (!card_backup && !strcmp(path, clipPath))
 		goto finished;
 	trace_vmc_paste = (!strncmp(clipPath, "vmc", 3) || !strncmp(path, "vmc", 3));
 	ret = prepareTransferDeviceStacks(clipPath, path);
@@ -2181,6 +2183,11 @@ static void subfunc_Paste(char *mess, char *path)
 	}
 	if (ret < 0) {
 		printf("[PASTE] prepare stacks failed ret=%d src='%s' dst='%s'\n", ret, clipPath, path);
+		goto finished;
+	}
+	if (card_backup && filerMcFreeClusters(mcPathUnit(path)) < 0) {
+		filerCopyDiagStage("Checking destination PS2 memory card");
+		ret = -ENODEV;
 		goto finished;
 	}
 	drawMsg(LNG(Pasting));
@@ -2338,8 +2345,7 @@ void filerPsuPasteInto(char *mess, char *path)
 	submenu_func_psuPaste(mess, path);
 }
 
-/* PSU paste for `path`: the label of what it would do (create a PSU on a
- * normal device, extract one onto a memory card), NULL when not possible */
+/* Label the PSU operation available for this clipboard and destination. */
 const char *filerPsuPasteLabel(const char *path)
 {
 	int psu_action = classifyPsuAction(path);

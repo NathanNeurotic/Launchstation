@@ -725,3 +725,7 @@ lang(722, Dashboard_Allow_clear_text_password, "Zezwalaj na haslo jawnym tekstem
 lang(723, Dashboard_Time_zone, "Strefa czasowa")
 lang(724, Dashboard_Summer_time, "Czas letni")
 lang(725, Dashboard_Debug_log, "Dziennik debugowania")
+lang(726, Dashboard_Enter_the_hardware_clock_time, "Wpisz czas zegara sprzetowego")
+lang(727, Dashboard_Set_the_hardware_clock_over_the_network, "Ustaw zegar sprzetowy przez siec")
+lang(728, Dashboard_Set_the_Launchstation_clock_only, "Ustaw tylko zegar Launchstation")
+lang(729, Dashboard_Show_the_hardware_clock_again, "Pokaz ponownie zegar sprzetowy")

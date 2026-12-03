@@ -3637,12 +3637,12 @@ static void runAction(int id)
 			    S_CLOCK_HARDWARE,
 			};
 			DashMenuItem clock_items[] = {
-			    {DI_CLOCK, localizeDashboardText("Set manually..."), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Set manually..."), localizeDashboardText("Enter the hardware clock time"), 0},
 #ifdef ETH
-			    {DI_CLOCK, localizeDashboardText("Sync from Internet"), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Sync from Internet"), localizeDashboardText("Set the hardware clock over the network"), 0},
 #endif
-			    {DI_CLOCK, localizeDashboardText("Set software clock..."), NULL, 0},
-			    {DI_CLOCK, localizeDashboardText("Use PS2 hardware clock"), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Set software clock..."), localizeDashboardText("Set the Launchstation clock only"), 0},
+			    {DI_CLOCK, localizeDashboardText("Use PS2 hardware clock"), localizeDashboardText("Show the hardware clock again"), 0},
 			};
 			int choice = dashModalMenu(localizeDashboardText("Set PS2 Clock"), NULL, clock_items, NITEMS(clock_items), 0);
 

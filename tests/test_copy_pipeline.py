@@ -111,6 +111,7 @@ static unsigned getIopResetGeneration(void){return generation;}
 static int fail_widen,fail_narrow,narrow_calls; /* every buffer size refused when widening, or when going back to 16 KB */
 static int setFileXioTransferWide(int w){if(!w)narrow_calls++;return (w?fail_widen:fail_narrow)?-1:0;}
 static int prepareTransferDeviceStacks(const char *a,const char *b){assert(!handles);(void)a;(void)b;if(reset_preflight)generation++;return load_ok?0:-1;}
+static int filerMcFreeClusters(int unit){(void)unit;return 8192;}
 static int clipboardSourceDeviceReady(void){return source_ready;}
 static void waitUntilTimer(u64 end){clock_ms=end;}
 static void drawMsg(const char *s){(void)s;}
