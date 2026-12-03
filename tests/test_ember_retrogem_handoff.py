@@ -17,7 +17,11 @@ prefix=r'''
 typedef struct {int unused;} POPSTARTER_CANDIDATE_LIST;
 static struct {int disable_ember,cdrom_disable_gameid;} config,*setting=&config;
 static int usb,stage,ids,signals,launches,osd,identity_ok=1,cleanup_ok=1,remount_ok=1,elf_ok=1;
-static int parseEmberGamePath(const char *p,char *u,size_t un,char *g,size_t gn){(void)p;snprintf(u,un,"%s",usb?"usb0:/Ember":"mmce0:/Ember");snprintf(g,gn,"Game folder");return 1;}
+static const char *expected_usb_game;
+static int parseEmberGamePath(const char *p,char *u,size_t un,char *g,size_t gn){
+ if(expected_usb_game)assert(!strcmp(p,expected_usb_game));
+ snprintf(u,un,"%s",usb?"usb0:/Ember":"mmce0:/Ember");snprintf(g,gn,"Game folder");return 1;
+}
 static void setEmberMessage(char *m,size_t n,const char *t,const char *d){(void)d;snprintf(m,n,"%s",t);}
 static int readableFile(const char *p){(void)p;return 1;}
 static int appendFile(char *o,size_t n,const char *d,const char *f){snprintf(o,n,"%s/%s",d,f);return 1;}
@@ -32,7 +36,11 @@ static int buildEmberGameID(const char *p,char *id,size_t n){assert(stage==0 && 
 static int net_ok=1,net_calls;
 static int prepareEmberNetworkIop(const char *e){assert(stage==0 && strstr(e,"ember.elf"));net_calls++;return net_ok;}
 static int CleanUpForEmberExec(void){assert(stage==0);if(!cleanup_ok)return 0;stage=1;setting=NULL;return 1;}
-static int prepareEmberUsbHandoffIop(const char *e,const char *p,char *out,size_t n){(void)e;(void)p;assert(stage==1 && !signals);stage=2;snprintf(out,n,"mass1:/Ember/ember.elf");return remount_ok;}
+static int prepareEmberUsbHandoffIop(const char *e,const char *p,char *out,size_t n){
+ (void)e;
+ if(expected_usb_game)assert(!strcmp(p,expected_usb_game));
+ assert(stage==1 && !signals);stage=2;snprintf(out,n,"mass1:/Ember/ember.elf");return remount_ok;
+}
 static void ExecOSD(int n,void *args){(void)n;(void)args;osd++;}
 static void displayRetroGemGameID(const char *id,int frames){assert(stage==(usb?2:1) && setting==NULL && !strcmp(id,"SLUS_123.45") && frames==2);signals++;}
 static void RunLoaderElfKeepIOPWithArgv0(const char *f,const char *p,const char *arg,int kind){(void)p;(void)kind;assert(!strcmp(f,arg));assert(!strcmp(f,usb?"mass1:/Ember/ember.elf":"mmce0:/Ember/ember.elf"));launches++;}
@@ -54,11 +62,17 @@ int main(void){char msg[200];
  assert(!LaunchEmberGame("usb0:/Ember/games/Game/Game.cue",msg,sizeof(msg)) && net_calls==1 && stage==0 && !signals && !launches && !osd);
  net_ok=1;ids=0;elf_ok=0;
  assert(!LaunchEmberGame("usb0:/Ember/games/Game/Game.cue",msg,sizeof(msg)) && !ids && !signals && !launches);
+ elf_ok=1;stage=0;setting=&config;
+ expected_usb_game="usb0:/Ember/games/Game/Game.cue";
+ assert(LaunchEmberGame("mass:/Ember/games/Game/Game.cue",msg,sizeof(msg)) && launches==1);
+ stage=signals=0;setting=&config;
+ expected_usb_game="mass1:/Ember/games/Game/Game.cue";
+ assert(LaunchEmberGame(expected_usb_game,msg,sizeof(msg)) && launches==2);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='ember-retrogem-') as td:
  p=Path(td);(p/'test.c').write_text(program)
- subprocess.run([shutil.which('cc') or shutil.which('gcc'),'-std=c11','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test.exe')],check=True)
+ subprocess.run([shutil.which('cc') or shutil.which('gcc'),'-std=c11','-Wall','-Wextra','-Werror','-DEXFAT',str(p/'test.c'),'-o',str(p/'test.exe')],check=True)
  subprocess.run([str(p/'test.exe')],check=True)
 assert 'displayRetroGemGameID(game_id, 2)' in source
 assert 'SET_GAMEID' not in source and 'setNeutrinoMmceGameID' not in source

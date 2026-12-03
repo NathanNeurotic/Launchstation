@@ -871,6 +871,9 @@ query:
         // check if access denied
         case STATUS_ACCESS_DENIED:
             return -EACCES;
+        case STATUS_OBJECT_NAME_NOT_FOUND:
+        case STATUS_OBJECT_PATH_NOT_FOUND:
+            return -ENOENT;
         default:
             return -EIO;
     }
@@ -924,14 +927,18 @@ int smb_NTCreateAndX(int UID, int TID, char *filename, s64 *filesize, int mode)
     NTCR->AccessMask     = ((mode & O_RDWR) == O_RDWR || (mode & O_WRONLY)) ? 0x2019f : 0x20089;
     NTCR->FileAttributes = ((mode & O_RDWR) == O_RDWR || (mode & O_WRONLY)) ? EXT_ATTR_NORMAL : EXT_ATTR_READONLY;
     NTCR->ShareAccess    = 0x01; // Share in read mode only
-    if (mode & O_CREAT)
-        NTCR->CreateDisposition |= 0x02;
-    if (mode & O_TRUNC)
-        NTCR->CreateDisposition |= 0x04;
-    else
-        NTCR->CreateDisposition |= 0x01;
-    if (NTCR->CreateDisposition == 0x06)
-        NTCR->CreateDisposition = 0x05;
+    if ((mode & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+        NTCR->CreateDisposition = 0x02; // FILE_CREATE
+    } else {
+        if (mode & O_CREAT)
+            NTCR->CreateDisposition |= 0x02;
+        if (mode & O_TRUNC)
+            NTCR->CreateDisposition |= 0x04;
+        else
+            NTCR->CreateDisposition |= 0x01;
+        if (NTCR->CreateDisposition == 0x06)
+            NTCR->CreateDisposition = 0x05;
+    }
     NTCR->ImpersonationLevel = 2;
     NTCR->SecurityFlags      = 0x03;
 
@@ -963,6 +970,8 @@ int smb_NTCreateAndX(int UID, int TID, char *filename, s64 *filesize, int mode)
         // check if access denied
         case STATUS_ACCESS_DENIED:
             return -EACCES;
+        case STATUS_OBJECT_NAME_COLLISION:
+            return -EEXIST;
         // RA fix: another session still holds the file: no NT open is granted,
         // whatever share mode it asks for. Reported apart so the caller
         // can try the legacy open, which servers grant in compatibility
