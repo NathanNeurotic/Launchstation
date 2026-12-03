@@ -11,11 +11,10 @@ ember.elf and games/, and PS2 ISOs through <device>/neutrino/neutrino.elf, so th
 kit is complete when copied to the root of a game device.
 
 POPS/ and EMBER/ are not stored in this repository. ship/kit-externals.json pins
-them to one commit of NathanNeurotic/RiptOPL, with the SHA-256 of every file;
-`fetch` downloads (or copies from a local RiptOPL checkout) and refuses any byte
-that differs from the pin, and `refresh-pin` re-derives the manifest for a newer
-RiptOPL commit (.github/workflows/ember-watch.yml does that by itself, daily, when a
-new official Ember reaches RiptOPL). Neutrino comes from the ps2max32/neutrino "latest" release .7z,
+them to NathanNeurotic/RiptOPL commits and records the SHA-256 of every file.
+`fetch` downloads or copies the pinned files and verifies their digests.
+Ember Watch uses `refresh-pin --ember-only` to update Ember independently.
+Neutrino comes from the ps2max32/neutrino "latest" release .7z,
 exactly as RiptOPL bundles it. Nothing here is embedded in the ELF; the ordinary
 APP_LAUNCHSTATION packages and the updater's PSUs are unchanged.
 """
@@ -124,9 +123,9 @@ def safe_relative(name):
 def load_manifest(path=MANIFEST):
     manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     source = manifest["source"]
-    commit = source["commit"]
-    if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
-        raise ValueError("the externals pin must name a full lowercase commit hash")
+    for commit in (source["commit"], source.get("ember_commit", source["commit"])):
+        if not isinstance(commit, str) or len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+            raise ValueError("the externals pin must name a full lowercase commit hash")
     if not source["repository"].count("/") == 1:
         raise ValueError("the externals pin must name an owner/repository")
     files = manifest["files"]
@@ -141,6 +140,11 @@ def load_manifest(path=MANIFEST):
     if missing:
         raise ValueError(f"the externals pin lacks required kit files: {missing}")
     return manifest
+
+
+def external_provenance(manifest):
+    return {key: value for key, value in manifest["source"].items()
+            if key in ("repository", "commit", "ember_commit")}
 
 
 def download(url, attempts=5, timeout=60):
@@ -185,13 +189,16 @@ def fetch_externals(manifest, cache, source_dir=None, log=print):
     """
     cache = Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
-    repository, commit = manifest["source"]["repository"], manifest["source"]["commit"]
+    source = manifest["source"]
+    repository, base_commit = source["repository"], source["commit"]
+    ember_commit = source.get("ember_commit", base_commit)
     fetched = reused = 0
     for kit_path, entry in sorted(manifest["files"].items()):
         target = cache / kit_path
         if target.is_file() and sha256(target.read_bytes()) == entry["sha256"]:
             reused += 1
             continue
+        commit = ember_commit if kit_path.startswith("EMBER/") else base_commit
         if source_dir is not None:
             where = f"{source_dir}:{commit[:12]}:{entry['path']}"
             data = git_blob(source_dir, commit, entry["path"])
@@ -221,8 +228,8 @@ def _list_source_files(repository, commit, source_dir):
     return sorted(item["path"] for item in tree["tree"] if item["type"] == "blob")
 
 
-def refresh_pin(repository, commit, source_dir=None, output=MANIFEST, log=print):
-    """Re-derive ship/kit-externals.json for `commit` of `repository`."""
+def refresh_pin(repository, commit, source_dir=None, output=MANIFEST, log=print, *, ember_only=False):
+    """Refresh the kit's pins, optionally replacing only the Ember tree."""
     if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
         raise ValueError("--commit must be the full lowercase commit hash")
     if source_dir is not None:
@@ -233,33 +240,48 @@ def refresh_pin(repository, commit, source_dir=None, output=MANIFEST, log=print)
     available = _list_source_files(repository, commit, source_dir)
     selected = {}
     for kit_folder, source_folder in EXTERNAL_FOLDERS:
+        if ember_only and kit_folder != "EMBER":
+            continue
         members = [path for path in available if path.startswith(source_folder + "/")]
         if not members:
             raise ValueError(f"no files under {source_folder} at {commit}")
         for path in members:
             selected[kit_folder + path[len(source_folder):]] = path
     for kit_path, source_path in EXTERNAL_FILES:
+        if ember_only and not kit_path.startswith("EMBER/"):
+            continue
         if source_path not in available:
             raise ValueError(f"{source_path} is missing at {commit}")
         if kit_path in selected:
             raise ValueError(f"{kit_path} is supplied twice by the RiptOPL tree")
         selected[kit_path] = source_path
     files = {}
+    if ember_only:
+        previous = load_manifest(output)
+        source = previous["source"]
+        if source["repository"] != repository:
+            raise ValueError("the Ember pin must use the same repository as POPS")
+        source["ember_commit"] = commit
+        files = {name: entry for name, entry in previous["files"].items() if not name.startswith("EMBER/")}
+    else:
+        source = {
+            "repository": repository, "commit": commit,
+            "tree": f"https://github.com/{repository}/tree/{commit}",
+        }
     for kit_path in sorted(selected):
         source_path = selected[kit_path]
         data = git_blob(source_dir, commit, source_path) if source_dir is not None \
             else download(raw_url(repository, commit, source_path))
         files[kit_path] = {"path": source_path, "sha256": sha256(data), "size": len(data)}
     manifest = {
-        "comment": "Kit externals pinned to one RiptOPL commit; regenerate with scripts/package_kit.py refresh-pin.",
-        "source": {"repository": repository, "commit": commit,
-                   "tree": f"https://github.com/{repository}/tree/{commit}"},
-        "files": files,
+        "comment": "Kit externals pinned to RiptOPL; regenerate with scripts/package_kit.py refresh-pin.",
+        "source": source,
+        "files": dict(sorted(files.items())),
     }
     text = json.dumps(manifest, indent=2) + "\n"
     load_manifest_text(text)
     Path(output).write_text(text, encoding="utf-8")
-    log(f"Pinned {len(files)} externals from {repository}@{commit[:12]} into {output}")
+    log(f"Pinned {len(selected)} externals from {repository}@{commit[:12]} into {output}")
     return manifest
 
 
@@ -422,7 +444,7 @@ def package(app_dir, externals, neutrino, output, revision, epoch, build, manife
             "build": int(build),
             "revision": revision,
             "app": {"folder": APP_FOLDER, "elf": ELF_NAME, "elf_sha256": sha256(elf), "psu_sha256": sha256(psu)},
-            "externals": {"repository": manifest["source"]["repository"], "commit": manifest["source"]["commit"]},
+            "externals": external_provenance(manifest),
             "neutrino": {"source": neutrino_source.name,
                          "sha256": sha256(neutrino_source.read_bytes()) if neutrino_source.is_file() else None,
                          "elf_sha256": sha256((neutrino_dir / "neutrino.elf").read_bytes()),
@@ -511,7 +533,7 @@ def verify(archive_path, expected_psu, manifest):
                 raise ValueError(f"KIT-MANIFEST.json digest mismatch: {name}")
         if kit_manifest["app"]["elf_sha256"] != sha256(app_files[ELF_NAME]) or kit_manifest["app"]["psu_sha256"] != sha256(psu):
             raise ValueError("KIT-MANIFEST.json app digests mismatch")
-        if kit_manifest["externals"] != {"repository": manifest["source"]["repository"], "commit": manifest["source"]["commit"]}:
+        if kit_manifest["externals"] != external_provenance(manifest):
             raise ValueError("KIT-MANIFEST.json names a different externals pin")
         for name, digest in NEUTRINO_ILINK.items():
             if sha256(archive.read(f"neutrino/{name}")) != digest or kit_manifest["neutrino"].get("ilink", {}).get(name) != digest:
@@ -527,7 +549,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     fetch = commands.add_parser("fetch", help="stage the pinned POPS/ and EMBER/ externals")
     fetch.add_argument("--cache", type=Path, required=True, help="folder that receives the verified externals")
-    fetch.add_argument("--source", type=Path, help="local RiptOPL clone holding the pinned commit (instead of downloading)")
+    fetch.add_argument("--source", type=Path, help="local RiptOPL clone holding the pinned commits (instead of downloading)")
     pack = commands.add_parser("package", help="build and verify LAUNCHSTATION.zip")
     pack.add_argument("--app-dir", type=Path, required=True, help="package_apps.py output (APP_LAUNCHSTATION.zip/.psu)")
     pack.add_argument("--externals", type=Path, required=True, help="folder prepared by `fetch`")
@@ -543,6 +565,7 @@ def main(argv=None):
     pin.add_argument("--commit", required=True, help="full RiptOPL commit hash to pin")
     pin.add_argument("--repository", default="NathanNeurotic/RiptOPL")
     pin.add_argument("--source", type=Path, help="local RiptOPL clone holding that commit (else the GitHub API is used)")
+    pin.add_argument("--ember-only", action="store_true", help="refresh Ember and preserve the existing POPS pin")
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
@@ -553,7 +576,7 @@ def main(argv=None):
             verify(args.kit, args.psu.read_bytes(), load_manifest(args.manifest))
             print(f"Verified {args.kit}")
         elif args.command == "refresh-pin":
-            refresh_pin(args.repository, args.commit, args.source, args.manifest)
+            refresh_pin(args.repository, args.commit, args.source, args.manifest, ember_only=args.ember_only)
     except (ValueError, FileNotFoundError, RuntimeError, subprocess.CalledProcessError, urllib.error.URLError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

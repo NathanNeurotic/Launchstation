@@ -1,9 +1,10 @@
 {
-  "comment": "Kit externals pinned to one RiptOPL commit; regenerate with scripts/package_kit.py refresh-pin.",
+  "comment": "Kit externals pinned to RiptOPL; regenerate with scripts/package_kit.py refresh-pin.",
   "source": {
     "repository": "NathanNeurotic/RiptOPL",
     "commit": "e0cbfec4291d81abe7e0fc4f94eb08590121345b",
-    "tree": "https://github.com/NathanNeurotic/RiptOPL/tree/e0cbfec4291d81abe7e0fc4f94eb08590121345b"
+    "tree": "https://github.com/NathanNeurotic/RiptOPL/tree/e0cbfec4291d81abe7e0fc4f94eb08590121345b",
+    "ember_commit": "29bd6c6cec3832e76b1cee6e0ae004f2e9c96293"
   },
   "files": {
     "EMBER/Ember Official Webpage.url": {
@@ -18,8 +19,8 @@
     },
     "EMBER/ember.elf": {
       "path": "ship/EMBER/ember.elf",
-      "sha256": "2e0ba0e07903a6c4dd9943ab73ece2838a9c13f17ca33b514a4149847cc2d5b4",
-      "size": 1820212
+      "sha256": "07aeea3d0da9c7cf9eae979c5a237f98a6cf48b37ee6bf0b0aa032feb70184d6",
+      "size": 1849396
     },
     "EMBER/games/Per-Game-Folder/GAME FILES": {
       "path": "ship/Example/APP_RIPTOPL-OFFICIALROLLING-VERSION.ZIP/EMBER/games/Per-Game-Folder/GAME FILES",

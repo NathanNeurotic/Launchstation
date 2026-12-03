@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory(prefix="kit-package-") as tmp:
            "HOME": str(tmp), "PATH": __import__("os").environ["PATH"]}
     git = lambda *args: subprocess.run(["git", "-C", str(source), *args], check=True, capture_output=True, env=env, text=True).stdout
     git("init", "-q")
+    git("config", "core.autocrlf", "false")
     git("add", "-A")
     git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "ship")
     commit = git("rev-parse", "HEAD").strip()
@@ -141,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix="kit-package-") as tmp:
         assert archive.read("APP_LAUNCHSTATION.psu") == psu
         assert archive.read("POPS/POPSTARTER.ELF") == payloads["ship/POPS/POPSTARTER.ELF"]
         assert archive.read("neutrino/modules/smb_fhi.irx") == b"neutrino:modules/smb_fhi.irx"
-        assert archive.read("KIT-README.txt") == kit.KIT_README.read_bytes()
+        assert archive.read("KIT-README.txt") == kit.KIT_README.read_text(encoding="utf-8").encode("utf-8")
         built = json.loads(archive.read("KIT-MANIFEST.json"))
         assert built["build"] == 284 and built["revision"] == "a" * 40
         assert built["externals"] == {"repository": "test/riptopl", "commit": commit}
@@ -303,4 +304,25 @@ with tempfile.TemporaryDirectory(prefix="kit-package-") as tmp:
                              "verify", "--kit", str(output), "--psu", str(tmp / "artifacts/APP_LAUNCHSTATION.psu")],
                             capture_output=True, text=True, check=True)
     assert result.stdout.startswith("Verified ")
+
+    # An Ember update can come from a commit that also changed POPS.
+    new_ember = b"\x7fELF newer Ember"
+    (source / "ship/EMBER/ember.elf").write_bytes(new_ember)
+    (source / "ship/POPS/usbhdfsd.irx.ilink").write_bytes(b"newer i.LINK driver")
+    git("add", "-A")
+    git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "Ember and i.LINK")
+    ember_commit = git("rev-parse", "HEAD").strip()
+    ember_pin = kit.refresh_pin("test/riptopl", ember_commit, source, manifest_path,
+                                log=lambda *_: None, ember_only=True)
+    assert ember_pin["source"]["commit"] == commit
+    assert ember_pin["source"]["ember_commit"] == ember_commit
+    ember_cache = kit.fetch_externals(ember_pin, tmp / "ember-externals", source, log=lambda *_: None)
+    assert (ember_cache / "POPS/usbhdfsd.irx.ilink").read_bytes() == payloads["ship/POPS/usbhdfsd.irx.ilink"]
+    assert (ember_cache / "EMBER/ember.elf").read_bytes() == new_ember
+    ember_zip = kit.package(tmp / "artifacts", ember_cache, neutrino, tmp / "ember.zip",
+                            "a" * 40, 1791500000, "284", manifest_path, log=lambda *_: None)
+    with zipfile.ZipFile(ember_zip) as archive:
+        assert json.loads(archive.read("KIT-MANIFEST.json"))["externals"] == {
+            "repository": "test/riptopl", "commit": commit, "ember_commit": ember_commit,
+        }
 print("Kit packaging, pin staging and every refusal passed")

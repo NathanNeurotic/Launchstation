@@ -517,7 +517,7 @@ jobs:
           python3 scripts/copy_test_pack.py --output test-fixtures/LS-COPY-TEST.zip
 
       # LAUNCHSTATION.zip is the full install kit, laid out like RiptOPL's release ZIP:
-      # the app under APPS/ with its PSU, POPS/ and EMBER/ pinned to one RiptOPL commit
+      # the app under APPS/ with its PSU, POPS/ and EMBER/ pinned to RiptOPL commits
       # (ship/kit-externals.json, every file SHA-256 checked), the latest upstream Neutrino
       # and the PC-side shortcuts. The ordinary app packages above are unchanged.
       #
