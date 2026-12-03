@@ -1064,7 +1064,7 @@ static void opExtractPsuTo(int unit)
 	FILEINFO *saved = NULL;
 	int clipboard_lost;
 
-	if (n == 0 || !prepareOp())
+	if (n == 0 || unit < 0 || unit >= MC_UNITS || !prepareOp())
 		return;
 	snprintf(dest, sizeof(dest), "mc%d:/", unit);
 	if (filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS2) {
@@ -1136,7 +1136,7 @@ static void opImportSavesTo(int unit)
 	char dest[8];
 	int n = saveFileTargets(idx, MAX_ENTRY), k, type = 0;
 
-	if (n == 0 || !prepareOp())
+	if (n == 0 || unit < 0 || unit >= MC_UNITS || !prepareOp())
 		return;
 	snprintf(dest, sizeof(dest), "mc%d:/", unit);
 	if (filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS2) {

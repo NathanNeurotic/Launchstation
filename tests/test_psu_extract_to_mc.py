@@ -72,8 +72,8 @@ int main(void)
     menu_rows(1, 3);
 }
 ''', encoding="utf-8")
-    cc = shutil.which("gcc")
-    assert cc, "GCC is required for the PSU destination menu test"
+    cc = shutil.which("gcc") or shutil.which("clang")
+    assert cc, "GCC or Clang is required for the PSU destination menu test"
     subprocess.run([cc, "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root / "include"), str(program), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 
