@@ -419,16 +419,20 @@ static int arcadeTitleEntry(McView *v, uint32_t i, const uint8_t *raw, void *ctx
 	const char *line, *id, *end;
 	uint32_t mode = rd16(raw), len = rd32(raw + 4);
 	size_t id_len;
-	int r;
+	int r, cut;
 
 	if (i < 2 || (mode & (MCV_MODE_EXISTS | MCV_MODE_FILE | MCV_MODE_DIR)) != (MCV_MODE_EXISTS | MCV_MODE_FILE) ||
-	    !nameIs((const char *)raw + 0x40, "title.txt") || len < sizeof(marker) || len >= sizeof(text))
+	    !nameIs((const char *)raw + 0x40, "title.txt") || len < sizeof(marker))
 		return MCV_OK;
+	cut = len >= sizeof(text);
+	if (cut)
+		len = sizeof(text) - 1; /* a longer file is checked by its start */
 	r = chainRead(v, rd32(raw + 0x10), 0, text, len);
 	if (r != MCV_OK)
 		return r;
 	text[len] = '\0';
 	line = text + sizeof(marker) - 1;
+	line += strspn(line, " \t");
 	if (memcmp(text, marker, sizeof(marker) - 1) != 0 || (*line != '\r' && *line != '\n'))
 		return MCV_OK;
 	while (*line) {
@@ -439,7 +443,8 @@ static int arcadeTitleEntry(McView *v, uint32_t i, const uint8_t *raw, void *ctx
 			id_len = strspn(id, id_chars);
 			end = id + id_len;
 			end += strspn(end, " \t");
-			if (id_len == 0 || id_len >= sizeof(arcade->title_id) || (*end && *end != '\r' && *end != '\n'))
+			if (id_len == 0 || id_len >= sizeof(arcade->title_id) || (*end && *end != '\r' && *end != '\n') ||
+			    (!*end && cut))
 				return MCV_OK;
 			memcpy(arcade->title_id, id, id_len);
 			arcade->title_id[id_len] = '\0';

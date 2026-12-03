@@ -117,23 +117,25 @@ assert menu[9].startswith("NOICON~NOICON, 2 files, 3 KB")
 
 # Arcade identity comes from the root file, including for ECC dumps and renamed images.
 arcade_header = b"#PS2 Arcade Title.txt\r\nMAKER:NAMCO\r\n"
-for filename, ecc, title_id, game in (
-    ("renamed.ps2", True, b"NM00007", "Soul Calibur II"),
-    ("shared.bin", False, b"NM00003", "Vampire Night / Technic Beat"),
-    ("alias.mcd", False, b"NM10003", "Technic Beat"),
-    ("unknown.ps2", True, b"NM99999", "Unknown arcade game"),
+for filename, ecc, title_id, game, header, tail in (
+    ("renamed.ps2", True, b"NM00007", "Soul Calibur II", arcade_header, b""),
+    ("shared.bin", False, b"NM00003", "Vampire Night / Technic Beat", arcade_header, b""),
+    ("alias.mcd", False, b"NM10003", "Technic Beat", arcade_header, b""),
+    ("unknown.ps2", True, b"NM99999", "unknown game", arcade_header, b""),
+    # trailing blanks after the marker, and a file longer than the read buffer
+    ("spaced.bin", False, b"NM00012", "Time Crisis 3", b"#PS2 Arcade Title.txt \t\r\n", b"\r\n" + b"x" * 600),
 ):
     p = "mass:/" + filename
     c = fx.Card(8, ecc)
     c.add_save("SAVEDATA", {"save.dat": b"data"})
-    metadata = arcade_header + b"TITLE:" + title_id
+    metadata = header + b"TITLE:" + title_id + tail
     c.root.append((fx.MODE_FILE, len(metadata), c.add_file(metadata), "TITLE.TXT"))
     put(p, c.finish())
     before = sha(p)
     lines = run(p)
-    prefix = f"MENU|PS2 arcade dongle ({title_id.decode()})|{game}|"
-    menu = kind(lines, prefix)
-    assert menu and "|SAVEDATA~" in menu[0], lines
+    menu = kind(lines, f"MENU|{filename}|1 save, ")
+    assert menu and f" - arcade {title_id.decode()}: {game}|" in menu[0], lines
+    assert "|SAVEDATA~" in menu[0], lines
     assert sha(p) == before and lines[-1].endswith("|writes=0"), lines
     host(p).unlink()
 
