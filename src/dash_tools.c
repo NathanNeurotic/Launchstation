@@ -538,6 +538,9 @@ void dashToolsPrepareMmceStatus(void)
 
 void dashToolsRefreshMmceStatus(void)
 {
+#if !defined(MMCE) && !(defined(ETH) && defined(WLE_NATIVE_CLOUD))
+	return;
+#endif
 	MmceStatusJob *j;
 	int id;
 
@@ -568,7 +571,12 @@ void dashToolsRefreshMmceStatus(void)
 	snprintf(google_status_text, sizeof(google_status_text), "%s", localizeDashboardText("Checking..."));
 #endif
 
-	id = dashWorkerSubmit("Checking MMCE backup status",
+	id = dashWorkerSubmit(
+#ifdef MMCE
+	                      "Checking MMCE backup status",
+#else
+	                      "Checking Google Drive status",
+#endif
 	                      DASH_JOB_DEVICE | DASH_JOB_VISIBLE,
 	                      mmceStatusRun, mmceStatusDone, j);
 	if (id < 0) {

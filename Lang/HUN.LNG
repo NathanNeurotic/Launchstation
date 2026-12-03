@@ -730,3 +730,6 @@ lang(727, Dashboard_Set_the_hardware_clock_over_the_network, "A hardveres ora be
 lang(728, Dashboard_Set_the_Launchstation_clock_only, "Csak a Launchstation orajanak beallitasa")
 lang(729, Dashboard_Show_the_hardware_clock_again, "A hardveres ora ujra megjelenitese")
 lang(730, Dashboard_Card_backup_recovery, "Kartya menteseinek helyreallitasa")
+lang(731, Dashboard_Update_same_features, "Ujabb verzio keresese azonos funkciokkal.")
+lang(732, Dashboard_Choose_card_backup_folder, "Valassza ki a WLE-MMCE-Backups mappat tartalmazo mappat.")
+lang(733, Dashboard_Card_backup_recovery_help, "Kartya-kepek helyreallitasa meglevo biztonsagi mentesbol.")

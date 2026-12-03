@@ -54,7 +54,7 @@ assert cc, "A host C preprocessor is required for the modular menu checks"
 menus = "\n".join("\n".join(line for line in (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
                             if not line.lstrip().startswith("#include"))
                   for filename in ("dash_settings.c", "dash_tools.c", "dash_devices.c", "dash_browser.c"))
-for code in ("CORE", "NT", "MM", "MX", "IL", "PX", "NTDSMMMXPX"):
+for code in codes:
     features = variant.parse(code)
     defines = [flag for feature in features for flag in variant.REMOVE[feature][0]]
     gui = subprocess.check_output([cc, "-E", "-P", "-x", "c", "-DLS_VARIANT",
@@ -78,6 +78,9 @@ for code in ("CORE", "NT", "MM", "MX", "IL", "PX", "NTDSMMMXPX"):
     assert ('"Use this tool to sync now, or enable Google Drive after IGR under Settings > Storage & devices > MMCE backups."' in gui) == ("NT" in features and "MM" in features), code
     assert ('"Use this tool to upload existing local backups or browse cloud history."' in gui) == ("NT" in features and "MM" not in features), code
     assert ('Settings > Storage & devices > Card backup recovery.' in gui) == ("NT" in features and "MM" not in features), code
+    assert ('from the Internet where available' in gui) == ("NT" in features), code
+    assert ('uploaded to Google Drive with the cards' in gui) == ("NT" in features and "MM" in features), code
+    assert ('"Checking MMCE backup status"' in gui) == ("MM" in features), code
 
 # The updater of a modular build names its own package and the modular release.
 header = (ROOT / "include" / "self_update.h").read_text(encoding="utf-8")

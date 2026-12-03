@@ -243,9 +243,18 @@ enum SetPageId {
 #endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #define SYNC_ALL_HELP "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."
+#define MMCE_PAGE_HELP "Backup, cloud and IGR return controls in one place."
+#define PER_SAVE_HELP "Also keep each changed save as a .psu in WLE-Saves beside its card's history, uploaded to Google Drive with the cards. Backups per card limits each save."
+#define SYSTEM_PAGE_HELP "Language, save-file options, configuration locations, updates and About."
+#define SYSTEM_INTRO "Language, backup file rules, settings locations, updates and About."
 #else
 #define SYNC_ALL_HELP "Back up every changed MMCE card now."
+#define MMCE_PAGE_HELP "Local backups and IGR return settings."
+#define PER_SAVE_HELP "Keep a .psu for each changed save in WLE-Saves. Backups per card limits each save."
+#define SYSTEM_PAGE_HELP "Language, save-file options, configuration locations and About."
+#define SYSTEM_INTRO "Language, backup file rules, settings locations and About."
 #endif
+#define CARD_RECOVERY_HELP "Recover card images from an existing backup."
 #ifdef MMCE
 #define RECOVER_LOCAL_HELP "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."
 #else
@@ -258,8 +267,10 @@ enum SetPageId {
 #endif
 #ifdef ETH
 #define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."
+#define CLOCK_HELP "Set the date and time by hand, from the Internet where available, or with the software clock for a dead CMOS battery."
 #else
 #define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard settings are saved separately."
+#define CLOCK_HELP "Set the date and time by hand or use the software clock if the CMOS battery is dead."
 #endif
 
 static const SetItem root_items[] = {
@@ -272,7 +283,7 @@ static const SetItem root_items[] = {
 #if defined(ETH) || defined(UDPFS)
     {ST_PAGE, P_NETWORK, "Network", "Console address and network write access."},
 #endif
-    {ST_PAGE, P_SYSTEM, "System", "Language, save-file options, configuration locations, updates and About."},
+    {ST_PAGE, P_SYSTEM, "System", SYSTEM_PAGE_HELP},
     {ST_ACTION, S_MISC_COMMANDS, "Built-in commands", "Open MISC, including configuration and system tools."},
 };
 
@@ -383,7 +394,7 @@ static const SetItem device_items[] = {
 #ifdef MMCE
     {ST_PAGE, P_MMCE_BACKUP, "MMCE backups", "Versioned backup history, output format and automatic IGR backup preferences."},
 #else
-    {ST_PAGE, P_MMCE_BACKUP, "Card backup recovery", "Recover card images from an existing backup history."},
+    {ST_PAGE, P_MMCE_BACKUP, "Card backup recovery", CARD_RECOVERY_HELP},
 #endif
     {ST_CHOICE, S_HIDE_HDD, "Internal HDD / ATA units", "Which HDD and exFAT units appear in the File Browser."},
     {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", HIDE_MC_HELP},
@@ -414,7 +425,7 @@ static const SetItem mmce_backup_items[] = {
     {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the parent folder for WLE-MMCE-Backups. Existing history stays where it is. Reinstall the IGR helper after changing this folder."},
     {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", SYNC_ALL_HELP},
 #else
-    {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the folder that contains your existing WLE-MMCE-Backups directory."},
+    {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the folder that contains WLE-MMCE-Backups."},
 #endif
     {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", RECOVER_LOCAL_HELP},
 #ifdef MMCE
@@ -425,7 +436,7 @@ static const SetItem mmce_backup_items[] = {
     {ST_ACTION, S_MMCE_LANGUAGE, "Language", "Open the existing language settings used by file operations and tools."},
     {ST_NUMBER, S_MMCE_BACKUP_KEEP, "Backups per card", "0 keeps every verified version. Otherwise keep the newest 1-99 versions per card."},
     {ST_CHOICE, S_MMCE_BACKUP_FORMAT, "Backup format", "Native .mcd avoids writes when unchanged. PCSX2 .ps2 adds ECC/spare bytes and verifies the converted image."},
-    {ST_CHOICE, S_MMCE_BACKUP_SAVES, "Per-save versions", "Also keep each changed save as a .psu in WLE-Saves beside its card's history, uploaded to Google Drive with the cards. Backups per card limits each save."},
+    {ST_CHOICE, S_MMCE_BACKUP_SAVES, "Per-save versions", PER_SAVE_HELP},
 #endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
     {ST_ACTION, S_GOOGLE_ACCOUNT, "Google account", "Link, relink, sync or disconnect the native Google Drive backup account."},
@@ -819,7 +830,7 @@ static const SetItem psu_items[] = {
 };
 
 #ifdef LS_VARIANT
-#define CHECK_UPDATES_HELP "Check the modular release for a newer build with these same features."
+#define CHECK_UPDATES_HELP "Check for a newer build with the same features."
 #else
 #define CHECK_UPDATES_HELP "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."
 #endif
@@ -827,7 +838,7 @@ static const SetItem psu_items[] = {
 static const SetItem system_items[] = {
     {ST_PAGE, P_LANGUAGE, "Language", "Built-in language and external translations for file operations and tools."},
     {ST_PAGE, P_PSU, "Memory card backup files", "PSU naming and overwrite rules used by File Browser operations."},
-    {ST_ACTION, S_CLOCK, "Set PS2 Clock", "Set the date and time by hand, from the Internet where available, or with the software clock for a dead CMOS battery."},
+    {ST_ACTION, S_CLOCK, "Set PS2 Clock", CLOCK_HELP},
     {ST_CHOICE, S_CLOCK_ZONE, "Time zone", "The zone the clock is shown in. Console follows the time zone and summer time in the console's own System Configuration. The clock itself is not changed."},
     {ST_CHOICE, S_CLOCK_SUMMER, "Summer time", "Adds one hour to the chosen time zone. Not used while Time zone is Console."},
     {ST_CHOICE, S_TEMP_UNITS, "PS2 Temperature Units (50K and later)", "Celsius or Fahrenheit beside the clock. Hidden automatically when the console has no supported temperature sensor."},
@@ -953,16 +964,16 @@ static const SetPage pages[P_COUNT] = {
     [P_DEVICES] = PAGE("Storage & devices", DI_DEVICES, "Visible devices and driver startup preferences.", device_items),
     [P_AUTOSTART] = PAGE("Start devices automatically", DI_DEVICES, "Drivers start immediately when enabled. Discard restores preferences, not driver state.", autostart_items),
 #ifdef MMCE
-    [P_MMCE_BACKUP] = PAGE("MMCE backup & sync", DI_MC, "Backup, cloud and IGR return controls in one place.", mmce_backup_items),
+    [P_MMCE_BACKUP] = PAGE("MMCE backup & sync", DI_MC, MMCE_PAGE_HELP, mmce_backup_items),
 #else
-    [P_MMCE_BACKUP] = PAGE("Card backup recovery", DI_MC, "Choose an existing backup folder and recover a saved card image.", mmce_backup_items),
+    [P_MMCE_BACKUP] = PAGE("Card backup recovery", DI_MC, CARD_RECOVERY_HELP, mmce_backup_items),
 #endif
     [P_NETWORK] = PAGE("Network", DI_NETWORK, "Console address for FTP, PS2Link and UDPFS.", net_items),
 #ifdef SMB
     [P_SMB] = PAGE("SMB shares", DI_NETWORK, "Saved in LAUNCHSTATION.CNF; an old SMB2.CNF is read until the first save. Each share is a folder in Files > Network (SMB).", smb_items),
     [P_NFS] = PAGE("NFS shares", DI_NETWORK, "Saved in LAUNCHSTATION.CNF with the SMB shares. Each share is a folder in Files > Network (NFS).", nfs_items),
 #endif
-    [P_SYSTEM] = PAGE("System", DI_TOOLS, "Language, backup file rules, settings locations, updates and About.", system_items),
+    [P_SYSTEM] = PAGE("System", DI_TOOLS, SYSTEM_INTRO, system_items),
     [P_CLASSIC] = PAGE("Classic screen settings", DI_SETTINGS, "These settings affect classic screens; dashboard themes have their own controls.", classic_items),
     [P_LANGUAGE] = PAGE("Language", DI_TEXT, "Some extended help remains in English.", language_items),
     [P_PSU] = PAGE("Memory card backup files", DI_MC, "Naming and overwrite behavior when creating PSU backups.", psu_items),
