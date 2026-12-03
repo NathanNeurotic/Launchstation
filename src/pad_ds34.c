@@ -99,14 +99,13 @@ void padPollingThread(void *args)
 
 		if (ds34usb_get_status(0) & DS34USB_STATE_RUNNING) {
 			ret[3] = ds34usb_get_data(0, (u8 *)&buttons_t[3].btns);
-			{
-				/* One rumble write per tick: the controller tester's level only raises it. Two
-				 * ds34usb_set_rumble calls in the same tick stutter the motors and double USB traffic. */
-				u8 lvl = (u8)padRumbleLevel();
-				if (gipRumbleTestLevel > lvl)
-					lvl = gipRumbleTestLevel; /* Controller tester: vibration check, on a DS3/DS4 USB pad too */
-				ds34usb_set_rumble(0, lvl, lvl);
-			}
+			/* One rumble write per tick. In play the game's call keeps its shape; the controller
+			 * tester overrides with its own single write (never two in a tick, which would stutter
+			 * the motors and double USB traffic). */
+			if (gipRumbleTestLevel > (u8)padRumbleLevel())
+				ds34usb_set_rumble(0, gipRumbleTestLevel, gipRumbleTestLevel); /* tester: vibration check on a DS3/DS4 USB pad too */
+			else
+				ds34usb_set_rumble(0, padRumbleLevel(), padRumbleLevel());
 			if (ret[3] != 0) {
 				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
 			}
