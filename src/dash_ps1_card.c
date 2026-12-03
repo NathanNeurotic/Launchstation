@@ -280,7 +280,7 @@ void dashPs1SaveRestore(const char *path)
 	for (unit = 0; unit < MC_UNITS; unit++) {
 		if (unit == mcPathUnit(path) || filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS1)
 			continue;
-		snprintf(roots[n], sizeof(roots[n]), "mc%d:/", unit);
+		snprintf(roots[n], sizeof(roots[n]), "mc%c:/", '0' + unit);
 		cards[n] = (DashMenuItem){DI_MC, roots[n], NULL, 0};
 		units[n++] = unit;
 	}
