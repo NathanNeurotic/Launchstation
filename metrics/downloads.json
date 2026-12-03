@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-03T03:30:00+00:00",
+  "updated_at": "2026-12-03T04:18:58+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 4597,
+  "total_downloads": 4603,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -12701,12 +12701,12 @@
       "release": "latest"
     },
     "824041261": {
-      "downloads": 18,
+      "downloads": 20,
       "name": "APP_LAUNCHSTATION-1305.zip",
       "release": "latest"
     },
     "824041285": {
-      "downloads": 14,
+      "downloads": 15,
       "name": "LAUNCHSTATION.ELF",
       "release": "latest"
     },
@@ -12726,7 +12726,7 @@
       "release": "latest"
     },
     "824041353": {
-      "downloads": 13,
+      "downloads": 14,
       "name": "LAUNCHSTATION-1305.zip",
       "release": "latest"
     },
@@ -12736,9 +12736,54 @@
       "release": "latest"
     },
     "824041372": {
-      "downloads": 0,
+      "downloads": 2,
       "name": "BOOT2.ELF",
       "release": "latest"
+    },
+    "825482705": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1306.zip",
+      "release": "build-1306"
+    },
+    "825482715": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1306"
+    },
+    "825482718": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1306"
+    },
+    "825482719": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1306.zip",
+      "release": "build-1306"
+    },
+    "825482720": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1306"
+    },
+    "825482766": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1306"
+    },
+    "825482771": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1306"
+    },
+    "825482772": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1306.zip",
+      "release": "build-1306"
+    },
+    "825482773": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1306"
     }
   }
 }
