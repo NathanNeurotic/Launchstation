@@ -472,7 +472,10 @@ static int isMisc(const char *dir)
 static void listMisc(void)
 {
 	const char *cmds[] = {setting->Misc_PS2Disc, setting->Misc_FileBrowser, setting->Misc_PS2Browser,
-	                      setting->Misc_PS2Net, setting->Misc_PS2PowerOff, setting->Misc_HddManager,
+#ifdef ETH
+	                      setting->Misc_PS2Net,
+#endif
+	                      setting->Misc_PS2PowerOff, setting->Misc_HddManager,
 	                      setting->Misc_TextEditor, setting->Misc_Configure, setting->Misc_ShowFont,
 	                      setting->Misc_Debug_Info, setting->Misc_About_uLE, setting->Misc_Show_Build_Info,
 	                      setting->Misc_OSDSYS, setting->Misc_Exploit_Installer, setting->Misc_Reboot_IOP};
@@ -2893,9 +2896,13 @@ static void actionsMenu(void)
 	int in_folder = fb.dir[0] && !isMisc(fb.dir);
 	int is_elf = 0, has_target = (fb.nmarked > 0 || f != NULL);
 	DashMenuItem items[70 + MC_UNITS];
-	int ids[sizeof(items) / sizeof(items[0])], n = 0, r, sw_card, sw_chan, ps1_type = 0;
+	int ids[sizeof(items) / sizeof(items[0])], n = 0, r, ps1_type = 0;
 	char extract_labels[MC_UNITS][32];
-	char marked[24], sort_detail[48], game_id[11];
+	char marked[24], sort_detail[48];
+#ifdef MMCE
+	int sw_card, sw_chan;
+	char game_id[11];
+#endif
 	int ps1_idx[16], nsave = 0, npsu = 0;
 	static int sv_idx[MAX_ENTRY];
 	enum {
@@ -3070,6 +3077,7 @@ static void actionsMenu(void)
 			ADD(DI_MC, "Mount as vmc0:", vmcMounted[0] ? "replaces the mounted one" : NULL, 0, F_VMC0);
 			ADD(DI_MC, "Mount as vmc1:", vmcMounted[1] ? "replaces the mounted one" : NULL, !en[MOUNTVMC1], F_VMC1);
 		}
+#ifdef MMCE
 		if (mmceUnitFromPath(fb.dir) >= 0) {
 			if (f != NULL && !isDir(f) && !fb.nmarked &&
 			    genCmpFileExt(f->name, "MCD"))
@@ -3083,6 +3091,7 @@ static void actionsMenu(void)
 			ADD(DI_MC, "Back up active MMCE card...", "reads the exact firmware-selected backing image", 0, F_BACKUP_ACTIVE_MMCE);
 			ADD(DI_MC, "Export active MMCE card as PCSX2 .ps2...", "adds ECC/spare bytes and verifies", 0, F_EXPORT_ACTIVE_MMCE_PS2);
 		}
+#endif
 		if (f != NULL && !isDir(f) && fb.nmarked == 0 &&
 		    (genCmpFileExt(f->name, "MCD") || isVmcImage(f->name) || genCmpFileExt(f->name, "MCR") || genCmpFileExt(f->name, "VM1") ||
 		     genCmpFileExt(f->name, "GME") || genCmpFileExt(f->name, "VGS") || genCmpFileExt(f->name, "MEM") ||
@@ -3133,6 +3142,7 @@ static void actionsMenu(void)
 		if (f != NULL && !isDir(f) && fb.nmarked == 0 &&
 		    (genCmpFileExt(f->name, "PS2") || genCmpFileExt(f->name, "MCD"))) {
 			ADD(DI_MC, "Recover as new .mcd...", "verified separate copy; never overwrites active cards", 0, F_RECOVER_NEW_MCD);
+#ifdef MMCE
 			ADD(DI_MC, "Store NEW snapshot on MMCE...",
 			    "copy to inactive WLE-Recovered folder; does not install/activate a card",
 			    0, F_IMPORT_TO_MMCE_NEW);
@@ -3143,6 +3153,7 @@ static void actionsMenu(void)
 				ADD(DI_MC, "Install as MMCE Game ID card...",
 				    "only when that game has no card on the adapter yet",
 				    0, F_INSTALL_GAMEID_MMCE_CARD);
+#endif
 		}
 		if (en[TIMEMANIP_CUSTOM])
 			ADD(DI_CLOCK, "Folder dates...", "order the saves", 0, F_DATES);

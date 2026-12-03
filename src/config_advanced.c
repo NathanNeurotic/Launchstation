@@ -12,7 +12,9 @@ enum CONFIG_ADVANCED {
 	CONFIG_ADVANCED_PSU_NOOVERWRITE,
 	CONFIG_ADVANCED_PATHPAD_LOCK,
 	CONFIG_ADVANCED_FB_NOICONS,
+#if defined(ETH) || defined(UDPFS)
 	CONFIG_ADVANCED_HOSTWRITE,
+#endif
 	CONFIG_ADVANCED_HIDE_HDD,
 	CONFIG_ADVANCED_DISABLE_EMBER,
 	CONFIG_ADVANCED_DISABLE_POPSTARTER,
@@ -74,7 +76,11 @@ void Config_Advanced(void)
 	int event, post_event = 0;
 	char c[MAX_PATH];
 	int bool_label_width;
-	const char *hostwrite_label;
+#ifdef UDPFS
+	const char *hostwrite_label = LNG(Enable_Network_write);
+#elif defined(ETH)
+	const char *hostwrite_label = LNG(Enable_Host_write);
+#endif
 	const char *app_gameid_label = LNG(RetroGem_Game_ID);
 	const char *cdrom_gameid_label = LNG(Disable_RetroGem_Game_ID_for_Discs);
 	const char *psu_huge_label = LNG(Create_PSU_with_ID_and_Game_Title);
@@ -138,8 +144,10 @@ void Config_Advanced(void)
 						setting->PathPad_Lock = !setting->PathPad_Lock;
 					else if (s == CONFIG_ADVANCED_FB_NOICONS)
 						setting->FB_NoIcons = !setting->FB_NoIcons;
+#if defined(ETH) || defined(UDPFS)
 					else if (s == CONFIG_ADVANCED_HOSTWRITE)
 						setting->HOSTwrite = !setting->HOSTwrite;
+#endif
 					else if (s == CONFIG_ADVANCED_DISABLE_EMBER)
 						setting->disable_ember = !setting->disable_ember;
 					else if (s == CONFIG_ADVANCED_DISABLE_POPSTARTER)
@@ -170,8 +178,10 @@ void Config_Advanced(void)
 						setting->PathPad_Lock = !setting->PathPad_Lock;
 					else if (s == CONFIG_ADVANCED_FB_NOICONS)
 						setting->FB_NoIcons = !setting->FB_NoIcons;
+#if defined(ETH) || defined(UDPFS)
 					else if (s == CONFIG_ADVANCED_HOSTWRITE)
 						setting->HOSTwrite = !setting->HOSTwrite;
+#endif
 					else if (s == CONFIG_ADVANCED_DISABLE_EMBER)
 						setting->disable_ember = !setting->disable_ember;
 					else if (s == CONFIG_ADVANCED_DISABLE_POPSTARTER)
@@ -189,11 +199,6 @@ void Config_Advanced(void)
 			x = Menu_start_x;
 			y = Menu_start_y;
 
-#ifdef UDPFS
-			hostwrite_label = LNG(Enable_Network_write);
-#else
-			hostwrite_label = LNG(Enable_Host_write);
-#endif
 			bool_label_width = (int)strlen(app_gameid_label);
 			if ((int)strlen(cdrom_gameid_label) > bool_label_width)
 				bool_label_width = (int)strlen(cdrom_gameid_label);
@@ -207,8 +212,10 @@ void Config_Advanced(void)
 				bool_label_width = (int)strlen(pathpad_lock_label);
 			if ((int)strlen(fb_noicons_label) > bool_label_width)
 				bool_label_width = (int)strlen(fb_noicons_label);
+#if defined(ETH) || defined(UDPFS)
 			if ((int)strlen(hostwrite_label) > bool_label_width)
 				bool_label_width = (int)strlen(hostwrite_label);
+#endif
 			if ((int)strlen(hide_hdd_label) > bool_label_width)
 				bool_label_width = (int)strlen(hide_hdd_label);
 			if ((int)strlen(disable_ember_label) > bool_label_width)
@@ -254,10 +261,12 @@ void Config_Advanced(void)
 				y += FONT_HEIGHT;
 				y += FONT_HEIGHT / 2;
 
+#if defined(ETH) || defined(UDPFS)
 				configFormatLabelValueAligned(c, sizeof(c), hostwrite_label, setting->HOSTwrite ? LNG(ON) : LNG(OFF), bool_label_width);
 				printXY(c, x, y, setting->color[COLOR_TEXT], TRUE, 0);
 				y += FONT_HEIGHT;
 				y += FONT_HEIGHT / 2;
+#endif
 
 				configFormatLabelValueAligned(c, sizeof(c), hide_hdd_label, getHideHddModeDisplayName(setting->Hide_Hdd), bool_label_width);
 				printXY(c, x, y, setting->color[COLOR_TEXT], TRUE, 0);

@@ -6,6 +6,29 @@
 #include "init.h"
 #include "neutrino_smb.h"
 
+/* Devices in this build whose games can use a VMC (Neutrino has no SMB VMC). */
+#ifdef MX4SIO
+#define VMC_DEV_MX4SIO ", MX4SIO"
+#else
+#define VMC_DEV_MX4SIO ""
+#endif
+#ifdef MMCE
+#define VMC_DEV_MMCE ", MMCE"
+#else
+#define VMC_DEV_MMCE ""
+#endif
+#ifdef ILINK
+#define VMC_DEV_ILINK ", iLink"
+#else
+#define VMC_DEV_ILINK ""
+#endif
+#ifdef UDPFS
+#define VMC_DEV_UDPFS ", UDPFS"
+#else
+#define VMC_DEV_UDPFS ""
+#endif
+#define VMC_GAME_DEVICES "USB, exFAT HDD" VMC_DEV_MX4SIO VMC_DEV_MMCE VMC_DEV_ILINK VMC_DEV_UDPFS
+
 #define NEUTRINO_ISO_PVD_OFFSET (16 * 2048)
 
 static void setMessage(char *message, size_t message_size, const char *text, const char *path)
@@ -365,7 +388,7 @@ static int buildArgs(const char *bsd, const char *dvd_path, const char *neutrino
 			continue;
 		colon = strstr(dvd_path, ":/");
 		if (neutrinoShareBsd(bsd) || colon == NULL) {
-			setMessage(message, message_size, "A VMC card needs a game on USB, MX4SIO, MMCE, iLink, exFAT HDD or UDPFS", options->vmc[i]);
+			setMessage(message, message_size, "A VMC card needs a game on " VMC_GAME_DEVICES, options->vmc[i]);
 			return 0;
 		}
 		snprintf(vmc, sizeof(vmc), "%.*sVMC/%s.bin", (int)(colon + 2 - dvd_path), dvd_path, options->vmc[i]);

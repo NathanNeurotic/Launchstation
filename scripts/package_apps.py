@@ -98,7 +98,7 @@ def inspect_psu(data):
     return name(records[0]), members
 
 
-def package(standard, dualshock, output, revision, epoch):
+def package_dates(revision, epoch):
     if not revision or not all(c in "0123456789abcdef" for c in revision):
         raise ValueError("Expected a Git revision")
     instant = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
@@ -106,45 +106,80 @@ def package(standard, dualshock, output, revision, epoch):
         raise ValueError("Commit date is outside the PS2 timestamp range")
     date = struct.pack("<BBBBBBH", 0, instant.second, instant.minute, instant.hour,
                        instant.day, instant.month, instant.year)
+    return instant, date
+
+
+def read_elf(source):
+    elf = source.read_bytes()
+    if len(elf) < 52 or elf[:7] != b"\x7fELF\x01\x01\x01" or struct.unpack_from("<H", elf, 18)[0] != 8:
+        raise ValueError(f"Not a little-endian ELF32 MIPS executable: {source}")
+    return elf
+
+
+def package(standard, dualshock, output, revision, epoch):
+    instant, date = package_dates(revision, epoch)
     output.mkdir(parents=True, exist_ok=True)
     elfs = []
     for (folder, elf_name, title), source in zip(VARIANTS, (standard, dualshock)):
-        elf = source.read_bytes()
+        elf = read_elf(source)
         elfs.append(elf)
-        if len(elf) < 52 or elf[:7] != b"\x7fELF\x01\x01\x01" or struct.unpack_from("<H", elf, 18)[0] != 8:
-            raise ValueError(f"Not a little-endian ELF32 MIPS executable: {source}")
-        cfg = (f"title=[APP] {title}\nboot={elf_name}\nTitle={title}\nCfgVersion=8\n"
-               f"Version={revision[:8]}\nPackage=1.0\nRelease=Preview\n"
-               "Developer=github.com/nathanneurotic/\nGenre=Homebrew\n"
-               "Description=PlayStation 2 file manager, launcher and device toolkit.\n"
-               "PlayersText=1\nSource=github.com/nathanneurotic/Launchstation/\n").encode()
-        members = {elf_name: elf, "title.cfg": cfg, "APPINFO.PBT": appinfo_pbt(title, elf_name, folder, revision),
-                   **bundled_sidecars()}
-        psu = make_psu(folder, members, date)
-        assert inspect_psu(psu) == (folder, members)
-        (output / (folder + ".psu")).write_bytes(psu)
-        with zipfile.ZipFile(output / (folder + ".zip"), "w") as archive:
-            for name, payload in members.items():
-                info = zipfile.ZipInfo(folder + "/" + name, instant.timetuple()[:6])
-                info.compress_type = zipfile.ZIP_STORED  # The ELF is already ps2pack compressed.
-                info.external_attr = 0o100644 << 16
-                archive.writestr(info, payload)
-        with zipfile.ZipFile(output / (folder + ".zip")) as archive:
-            assert archive.testzip() is None
-            assert {name.split("/", 1)[1]: archive.read(name) for name in archive.namelist()} == members
-        print(f"Verified {folder}.psu/.zip: {elf_name}, title.cfg, APPINFO.PBT, updater CA, BGM.ADP, and memory-card icons")
+        package_app(folder, elf_name, title, elf, output, revision, instant, date)
     for name, variant in LOOSE_ELFS:
         (output / name).write_bytes(elfs[variant])
         assert (output / name).read_bytes() == elfs[variant]
         print(f"Verified {name}: identical to the {VARIANTS[variant][1]} inside the packages")
 
 
+def package_variant(code, source, output, revision, epoch):
+    """A modular build (scripts/configure_variant.py): APP_LAUNCHSTATION-<code>.psu/.zip and its loose ELF."""
+    if not code.isalnum() or not code.isupper() or len("APP_LAUNCHSTATION-" + code) > 31:
+        raise ValueError(f"Invalid variant code: {code!r}")
+    instant, date = package_dates(revision, epoch)
+    output.mkdir(parents=True, exist_ok=True)
+    elf = read_elf(source)
+    elf_name = f"LAUNCHSTATION-{code}.ELF"
+    package_app(f"APP_LAUNCHSTATION-{code}", elf_name, f"Launchstation {code}", elf, output, revision, instant, date)
+    (output / elf_name).write_bytes(elf)
+    assert (output / elf_name).read_bytes() == elf
+    print(f"Verified {elf_name}: identical to the ELF inside the packages")
+
+
+def package_app(folder, elf_name, title, elf, output, revision, instant, date):
+    cfg = (f"title=[APP] {title}\nboot={elf_name}\nTitle={title}\nCfgVersion=8\n"
+           f"Version={revision[:8]}\nPackage=1.0\nRelease=Preview\n"
+           "Developer=github.com/nathanneurotic/\nGenre=Homebrew\n"
+           "Description=PlayStation 2 file manager, launcher and device toolkit.\n"
+           "PlayersText=1\nSource=github.com/nathanneurotic/Launchstation/\n").encode()
+    members = {elf_name: elf, "title.cfg": cfg, "APPINFO.PBT": appinfo_pbt(title, elf_name, folder, revision),
+               **bundled_sidecars()}
+    psu = make_psu(folder, members, date)
+    assert inspect_psu(psu) == (folder, members)
+    (output / (folder + ".psu")).write_bytes(psu)
+    with zipfile.ZipFile(output / (folder + ".zip"), "w") as archive:
+        for name, payload in members.items():
+            info = zipfile.ZipInfo(folder + "/" + name, instant.timetuple()[:6])
+            info.compress_type = zipfile.ZIP_STORED  # The ELF is already ps2pack compressed.
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, payload)
+    with zipfile.ZipFile(output / (folder + ".zip")) as archive:
+        assert archive.testzip() is None
+        assert {name.split("/", 1)[1]: archive.read(name) for name in archive.namelist()} == members
+    print(f"Verified {folder}.psu/.zip: {elf_name}, title.cfg, APPINFO.PBT, updater CA, BGM.ADP, and memory-card icons")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--standard", type=Path, required=True)
-    parser.add_argument("--dualshock", type=Path, required=True)
+    parser.add_argument("--standard", type=Path)
+    parser.add_argument("--dualshock", type=Path)
+    parser.add_argument("--variant", nargs=2, metavar=("CODE", "ELF"),
+                        help="package one modular build instead of the standard and DS builds")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--epoch", type=int, required=True)
     args = parser.parse_args()
-    package(args.standard, args.dualshock, args.output, args.revision, args.epoch)
+    if args.variant:
+        package_variant(args.variant[0], Path(args.variant[1]), args.output, args.revision, args.epoch)
+    elif args.standard and args.dualshock:
+        package(args.standard, args.dualshock, args.output, args.revision, args.epoch)
+    else:
+        parser.error("give --standard and --dualshock, or --variant CODE ELF")

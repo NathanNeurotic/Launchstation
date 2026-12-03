@@ -192,11 +192,17 @@ static u8 have_udpfs_ioman = 0;
 #endif
 
 static u8 have_ps2ftpd = 0;
+#ifdef ETH
 static u8 have_smbd = 0, smbd_active = 0;
+#endif
 /* An IOP reboot ends the SMB server with its card files open: stop it first. */
 static int smbStoppedForReset(void)
 {
+#ifdef ETH
 	return !smbd_active || stopSmbServer() == 0;
+#else
+	return 1;
+#endif
 }
 static u8 have_ps2kbd = 0;
 static u8 have_hdl_info = 0;
@@ -2692,7 +2698,9 @@ void closeAllAndPoweroff(void)
 {
 	/* CF-only stop first; do not load modules from the callback thread. */
 	shutdownPcCardCf();
+#ifdef ETH
 	stopSmbServer(); /* close its card files (up to 3 s); power goes off either way */
+#endif
 	if (ps2dev9_loaded) {
 		int dev9_ret = -1;
 		int retry = 100;
@@ -3112,7 +3120,9 @@ static void clearIopModuleState(void)
 #endif
 	have_vmcman = 0;
 	have_ps2ftpd = 0;
+#ifdef ETH
 	have_smbd = smbd_active = 0;
+#endif
 	have_ps2kbd = 0;
 	have_hdl_info = 0;
 	have_NetModules = 0;

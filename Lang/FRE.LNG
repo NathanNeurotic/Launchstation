@@ -729,3 +729,7 @@ lang(726, Dashboard_Enter_the_hardware_clock_time, "Saisir l'heure de l'horloge 
 lang(727, Dashboard_Set_the_hardware_clock_over_the_network, "Regler l'horloge interne par le reseau")
 lang(728, Dashboard_Set_the_Launchstation_clock_only, "Regler seulement l'horloge de Launchstation")
 lang(729, Dashboard_Show_the_hardware_clock_again, "Afficher a nouveau l'horloge interne")
+lang(730, Dashboard_Card_backup_recovery, "Restauration de sauvegardes de carte")
+lang(731, Dashboard_Update_same_features, "Rechercher une version plus recente avec les memes fonctions.")
+lang(732, Dashboard_Choose_card_backup_folder, "Choisissez le dossier qui contient WLE-MMCE-Backups.")
+lang(733, Dashboard_Card_backup_recovery_help, "Restaurez des images de carte depuis une sauvegarde existante.")

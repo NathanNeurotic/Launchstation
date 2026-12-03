@@ -6,6 +6,7 @@
 //
 //init.c loads the drivers (load_smb()); this file only talks to them.
 //--------------------------------------------------------------
+#ifdef SMB
 #include "launchelf.h"
 #include "dash_internal.h"
 #include "smb_shares.h"
@@ -580,6 +581,7 @@ int smbSharesReload(void)
 	smb_cfg_mc1_pending = 0;
 	return 1;
 }
+#endif
 //--------------------------------------------------------------
 //End of file: smb_shares.c
 //--------------------------------------------------------------

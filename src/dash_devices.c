@@ -836,6 +836,7 @@ static int safeAutoStartMask(void)
 	/* Defense in depth: these two are mutually exclusive even if some
 	 * caller bypassed settings validation or an old/corrupt config survived.
 	 * Never let the automatic startup walker switch between them mid-pass. */
+#if defined(MMCE) && defined(MX4SIO)
 	if ((mask & (DASH_DEVA_MMCE | DASH_DEVA_MX4SIO)) ==
 	    (DASH_DEVA_MMCE | DASH_DEVA_MX4SIO)) {
 		if (dashBootDeviceBit() == DASH_DEVA_MX4SIO)
@@ -843,6 +844,7 @@ static int safeAutoStartMask(void)
 		else
 			mask &= ~DASH_DEVA_MX4SIO;
 	}
+#endif
 	return mask;
 }
 

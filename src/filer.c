@@ -221,9 +221,7 @@ int USB_mass_scanned = 0;  //0==Not_found_OR_No_Multi 1==found_Multi_mass_once
 int USB_mass_loaded = 0;   //0==none, 1==internal, 2==external
 
 int readGENERIC(const char *path, FILEINFO *info, int max);
-#ifdef SMB
 int dashWorkerOnThread(void); /* dash_internal.h */
-#endif
 
 /* How the listing listDir() is making went, beyond its entries, for
  * getDirComplete(). The readers record each attempt to open the folder

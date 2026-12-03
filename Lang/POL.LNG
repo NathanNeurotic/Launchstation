@@ -729,3 +729,7 @@ lang(726, Dashboard_Enter_the_hardware_clock_time, "Wpisz czas zegara sprzetoweg
 lang(727, Dashboard_Set_the_hardware_clock_over_the_network, "Ustaw zegar sprzetowy przez siec")
 lang(728, Dashboard_Set_the_Launchstation_clock_only, "Ustaw tylko zegar Launchstation")
 lang(729, Dashboard_Show_the_hardware_clock_again, "Pokaz ponownie zegar sprzetowy")
+lang(730, Dashboard_Card_backup_recovery, "Odzyskiwanie kopii kart")
+lang(731, Dashboard_Update_same_features, "Sprawdz, czy jest nowsza wersja z tymi samymi funkcjami.")
+lang(732, Dashboard_Choose_card_backup_folder, "Wybierz folder zawierajacy WLE-MMCE-Backups.")
+lang(733, Dashboard_Card_backup_recovery_help, "Odzyskaj obrazy kart z istniejacej kopii zapasowej.")

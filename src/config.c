@@ -1168,7 +1168,9 @@ enum CONFIG_MAIN {
 	CONFIG_MAIN_FILENAME,
 	CONFIG_MAIN_SCREEN,
 	CONFIG_MAIN_SETTINGS,
+#if defined(ETH) || defined(UDPFS)
 	CONFIG_MAIN_NETWORK,
+#endif
 	CONFIG_MAIN_ADVANCED,
 	CONFIG_MAIN_LAST = CONFIG_MAIN_ADVANCED,
 
@@ -1602,8 +1604,10 @@ void config(char *mainMsg, char *CNF)
 						                       save_cwd_path, sizeof(save_cwd_path),
 						                       save_sysconf_path, sizeof(save_sysconf_path),
 						                       CNF, LoadedConfigPath, &has_override_path);
+#if defined(ETH) || defined(UDPFS)
 					} else if (s == CONFIG_MAIN_NETWORK) {
 						Config_Network();
+#endif
 					} else if (s == CONFIG_MAIN_ADVANCED) {
 						Config_Advanced();
 					} else if (s == CONFIG_MAIN_SAVE) {
@@ -1716,9 +1720,11 @@ void config(char *mainMsg, char *CNF)
 			sprintf(c, "  %s...", LNG(Startup_Settings));
 			printXY(c, x, y, setting->color[COLOR_TEXT], TRUE, 0);
 			y += FONT_HEIGHT;
+#if defined(ETH) || defined(UDPFS)
 			sprintf(c, "  %s...", LNG(Network_Settings));
 			printXY(c, x, y, setting->color[COLOR_TEXT], TRUE, 0);
 			y += FONT_HEIGHT;
+#endif
 			sprintf(c, "  Advanced Settings...");
 			printXY(c, x, y, setting->color[COLOR_TEXT], TRUE, 0);
 			y += FONT_HEIGHT;

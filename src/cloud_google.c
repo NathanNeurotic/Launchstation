@@ -2,6 +2,7 @@
 // Google OAuth device flow + Drive backup transport for wLaunchELF.
 // This is an original implementation against Google's documented APIs.
 //--------------------------------------------------------------
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "launchelf.h"
 #include "cloud_google.h"
 #include "cloud_http.h"
@@ -1633,3 +1634,4 @@ int cloudGoogleSyncBackupRoot(const char *backup_root, CloudGoogleSyncStats *sta
         return -1;
     return 0;
 }
+#endif

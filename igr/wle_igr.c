@@ -237,16 +237,23 @@ int main(int argc, char *argv[])
             start_module(bdmfs_fatfs_irx, size_bdmfs_fatfs_irx);
             start_module(usbmass_bd_irx, size_usbmass_bd_irx);
         }
-    } else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "mx4sio", 6)) {
+    }
+#ifndef WLE_IGR_NO_MX4SIO
+    else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "mx4sio", 6)) {
         start_module(bdm_irx, size_bdm_irx);
         start_module(bdmfs_fatfs_irx, size_bdmfs_fatfs_irx);
         start_module(mx4sio_bd_irx, size_mx4sio_bd_irx);
-    } else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "ilink", 5)) {
+    }
+#endif
+#ifndef WLE_IGR_NO_ILINK
+    else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "ilink", 5)) {
         start_module(bdm_irx, size_bdm_irx);
         start_module(bdmfs_fatfs_irx, size_bdmfs_fatfs_irx);
         if (start_module(iLinkman_irx, size_iLinkman_irx) >= 0)
             start_module(IEEE1394_bd_irx, size_IEEE1394_bd_irx);
-    } else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "ata", 3)) {
+    }
+#endif
+    else if (!strncmp((const char *)wleIgrEmbeddedConfig.app, "ata", 3)) {
         if (start_module(ps2dev9_irx, size_ps2dev9_irx) >= 0) {
             start_module(bdm_irx, size_bdm_irx);
             start_module(bdmfs_fatfs_irx, size_bdmfs_fatfs_irx);
