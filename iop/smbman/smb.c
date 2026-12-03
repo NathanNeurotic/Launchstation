@@ -1015,12 +1015,16 @@ static int smb_LegacyOpenAndX(int UID, int TID, char *filename, s64 *filesize, i
     OR->smbAndxCmd     = SMB_COM_NONE; // no ANDX command
     OR->AccessMask     = ((mode & O_RDWR) == O_RDWR || (mode & O_WRONLY)) ? 0x02 : 0x00;
     OR->FileAttributes = ((mode & O_RDWR) == O_RDWR || (mode & O_WRONLY)) ? EXT_ATTR_NORMAL : EXT_ATTR_READONLY;
-    if (mode & O_CREAT)
-        OR->CreateOptions |= 0x10;
-    if (mode & O_TRUNC)
-        OR->CreateOptions |= 0x02;
-    else
-        OR->CreateOptions |= 0x01;
+    if ((mode & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+        OR->CreateOptions = 0x10; // Create a missing file and fail if it exists.
+    } else {
+        if (mode & O_CREAT)
+            OR->CreateOptions |= 0x10;
+        if (mode & O_TRUNC)
+            OR->CreateOptions |= 0x02;
+        else
+            OR->CreateOptions |= 0x01;
+    }
 
     offset = 0;
     if (server_specs.Capabilities & SERVER_CAP_UNICODE) {
@@ -1041,13 +1045,15 @@ static int smb_LegacyOpenAndX(int UID, int TID, char *filename, s64 *filesize, i
     if (ORsp->smbH.Magic != SMB_MAGIC)
         return -EIO;
 
-    switch (ORsp->smbH.Eclass | (ORsp->smbH.Ecode << 16)) {
+    switch ((u16)ORsp->smbH.Eclass | ((u32)(u16)ORsp->smbH.Ecode << 16)) {
         // check there's no error
         case STATUS_SUCCESS:
             break;
         // check if access denied
         case STATUS_ACCESS_DENIED:
             return -EACCES;
+        case STATUS_OBJECT_NAME_COLLISION:
+            return -EEXIST;
         default:
             return -EIO;
     }

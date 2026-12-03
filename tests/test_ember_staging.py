@@ -250,6 +250,8 @@ static struct {
         u8 u8buff[MAX_SMB_BUF + MAX_SMB_BUF_HDR];
         NTCreateAndXRequest_t ntCreateAndXRequest;
         NTCreateAndXResponse_t ntCreateAndXResponse;
+        OpenAndXRequest_t openAndXRequest;
+        OpenAndXResponse_t openAndXResponse;
         QueryPathInformationRequest_t queryPathInformationRequest;
         QueryPathInformationResponse_t queryPathInformationResponse;
     } smb;
@@ -277,6 +279,9 @@ static int GetSMBServerReply(int mode, void *data, int size)
         reply = &SMB_buf.smb.ntCreateAndXResponse.smbH;
         SMB_buf.smb.ntCreateAndXResponse.FID = 7;
         SMB_buf.smb.ntCreateAndXResponse.FileSize = 25;
+    } else if (reply->Cmd == SMB_COM_OPEN_ANDX) {
+        request_disposition = SMB_buf.smb.openAndXRequest.CreateOptions;
+        reply = &SMB_buf.smb.openAndXResponse.smbH;
     } else {
         assert(reply->Cmd == SMB_COM_TRANSACTION2);
     }
@@ -285,7 +290,8 @@ static int GetSMBServerReply(int mode, void *data, int size)
     reply->Ecode = (u16)(reply_status >> 16);
     return 1;
 }
-''' + function('iop/smbman/smb.c', 'int smb_NTCreateAndX(') + function('iop/smbman/smb.c', 'int smb_QueryPathInformation(') + r'''
+''' + function('iop/smbman/smb.c', 'int smb_NTCreateAndX(') + function('iop/smbman/smb.c', 'int smb_QueryPathInformation(') + \
+    function('iop/smbman/smb.c', 'static int smb_LegacyOpenAndX(') + function('iop/smbman/smb.c', 'int smb_OpenAndX(') + r'''
 int main(void)
 {
     char name[] = "ember.elf";
@@ -302,6 +308,12 @@ int main(void)
     assert(request_disposition == 0x03);
     assert(smb_NTCreateAndX(1, 2, name, &size, O_WRONLY | O_CREAT | O_TRUNC) == 7);
     assert(request_disposition == 0x05);
+
+    reply_status = STATUS_OBJECT_NAME_COLLISION;
+    assert(smb_OpenAndX(1, 2, name, &size, O_WRONLY | O_CREAT | O_EXCL | O_TRUNC) == -EEXIST);
+    assert(request_disposition == 0x10);
+    assert(smb_OpenAndX(1, 2, name, &size, O_WRONLY | O_CREAT) == -EEXIST);
+    assert(request_disposition == 0x11);
 
     reply_status = STATUS_OBJECT_NAME_NOT_FOUND;
     assert(smb_QueryPathInformation(1, 2, &info, name) == -ENOENT);
