@@ -66,12 +66,14 @@ void getIpConfig(void)
 	int preferred_port;
 	int ports_to_try[2];
 	int port_ix;
+	int dir_ix;
 	int mc1_refused;
 	char c;
 	char buf[IPCONF_MAX_LEN];
 	char path[MAX_PATH];
 	char candidate[MAX_PATH];
 	char loaded_path[MAX_PATH];
+	const char *dirs[] = {LaunchElfDir, LaunchElfBootDir};
 	size_t dir_len;
 	static const char ipconfig_name[] = "IPCONFIG.DAT";
 
@@ -86,10 +88,22 @@ void getIpConfig(void)
 	LoadedIPConfigPath[0] = '\0';
 	loaded_path[0] = '\0';
 
-	// Prefer IPCONFIG in the same directory as the launched ELF.
-	dir_len = strnlen(LaunchElfDir, sizeof(candidate));
-	if (dir_len < sizeof(candidate) && (dir_len + sizeof(ipconfig_name)) <= sizeof(candidate)) {
-		memcpy(candidate, LaunchElfDir, dir_len);
+	/* Keep existing IPCONFIG precedence if loadConfig() used SYS-CONF, then
+	 * look beside the ELF for a new file saved there. */
+	for (dir_ix = 0; dir_ix < 2 && fd < 0; dir_ix++) {
+		const char *dir = dirs[dir_ix];
+		if (dir_ix > 0) {
+			if (!dir[0] || !strcmp(dir, LaunchElfDir) || !strncmp(dir, "cdfs:", 5))
+				continue;
+			if (!strncmp(dir, "mc1:", 4) && mc1AccessRefused()) {
+				mc1_refused = 1;
+				continue;
+			}
+		}
+		dir_len = strnlen(dir, sizeof(candidate));
+		if (dir_len + sizeof(ipconfig_name) > sizeof(candidate))
+			continue;
+		memcpy(candidate, dir, dir_len);
 		memcpy(candidate + dir_len, ipconfig_name, sizeof(ipconfig_name));
 		if (genFixPath(candidate, path) >= 0) {
 			fd = genOpen(path, FIO_O_RDONLY);

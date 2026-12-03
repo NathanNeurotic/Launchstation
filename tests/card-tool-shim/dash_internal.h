@@ -20,6 +20,8 @@ typedef int64_t s64;
 #define FIO_O_TRUNC O_TRUNC
 #define FIO_O_EXCL O_EXCL
 typedef struct { struct { unsigned int mode, size, hisize; unsigned char ctime[8], mtime[8]; } stat; char name[256]; } iox_dirent_t;
+typedef struct { unsigned int size; } iox_stat_t;
+enum { sceMcTypePS1 = 1, sceMcResSucceed = 0 };
 #define FIO_S_ISDIR(m) (((m) & 0x1000) != 0)
 enum { MAX_NAME = 256 };
 enum { DI_WARNING = 1, DI_FILE, DI_CLOSE, DI_MC, DI_PLUS, DI_CHECK, DI_FOLDER, DI_ARCHIVE_CREATE, DI_KEY, DI_EDIT, DI_IMAGE };
@@ -38,6 +40,12 @@ int genMkdir(const char *path, int mode);
 int genRemove(char *path);
 int genRmdir(char *path);
 int genRenameNoReplace(const char *from, const char *to);
+int genGetStat(const char *path, iox_stat_t *info);
+int filerRootMcPresent(int unit, int *type, int *free_kb);
+void filerRootMcPollIdle(void);
+int filerPrepareMemoryCardRead(int unit);
+int mcGetInfo(int port, int slot, int *type, int *blocks, int *formatted);
+int mcSync(int mode, int *cmd, int *result);
 int fileXioDevctl(const char *name, int cmd, void *arg, unsigned int arglen, void *buf, unsigned int buflen);
 int DelayThread(int usec);
 int genCmpFileExt(const char *filename, const char *extension);

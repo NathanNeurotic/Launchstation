@@ -68,6 +68,57 @@ static void map(const char *path, char *out)
 }
 
 static int open_dirs;
+int genGetStat(const char *path, iox_stat_t *info)
+{
+	char p[MAX_PATH];
+	struct stat st;
+
+	map(path, p);
+	if (stat(p, &st) < 0)
+		return -errno;
+	info->size = (unsigned int)st.st_size;
+	return 0;
+}
+
+int filerRootMcPresent(int unit, int *type, int *free_kb)
+{
+	const char *available = getenv("PS1_CARD_BLOCKS");
+	if (unit == 1 && getenv("PS1_CARD_UNRESOLVED"))
+		return -2;
+	if (unit != 1 || available == NULL)
+		return 0;
+	if (type)
+		*type = sceMcTypePS1;
+	if (free_kb)
+		*free_kb = 8 * atoi(available);
+	return 1;
+}
+
+void filerRootMcPollIdle(void) {}
+
+int filerPrepareMemoryCardRead(int unit)
+{
+	return filerRootMcPresent(unit, NULL, NULL) ? sceMcResSucceed : -1;
+}
+
+int mcGetInfo(int port, int slot, int *type, int *blocks, int *formatted)
+{
+	int free_kb;
+	if (slot != 0 || !filerRootMcPresent(port, type, &free_kb))
+		return -1;
+	*blocks = free_kb / 8;
+	*formatted = 1;
+	return 0;
+}
+
+int mcSync(int mode, int *cmd, int *result)
+{
+	(void)mode;
+	(void)cmd;
+	*result = sceMcResSucceed;
+	return 1;
+}
+
 int genOpen(const char *path, int mode)
 {
 	char p[MAX_PATH];
@@ -205,7 +256,9 @@ int genRenameNoReplace(const char *from, const char *to)
 		return -38;
 	if (access(b, F_OK) == 0)
 		return -17;
-	return rename(a, b) == 0 ? 0 : -5;
+	if (rename(a, b) < 0 || getenv("RENAME_UNCONFIRMED"))
+		return -EIO;
+	return 0;
 }
 int genCmpFileExt(const char *name, const char *ext)
 {
@@ -522,6 +575,8 @@ int main(int argc, char **argv)
 		dashMmceSwitch(argv[3] + 12);
 	} else if (!strncmp(argv[3], "ps1conv:", 8)) {
 		dashPs1SaveConvert(argv[3] + 8);
+	} else if (!strncmp(argv[3], "ps1restore:", 11)) {
+		dashPs1SaveRestore(argv[3] + 11);
 	} else if (!strncmp(argv[3], "importmany:", 11) || !strncmp(argv[3], "importmc", 8) ||
 	           !strncmp(argv[3], "ps1many:", 8) || !strncmp(argv[3], "convmany:", 9) ||
 	           !strncmp(argv[3], "archive:", 8)) {

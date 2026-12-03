@@ -114,8 +114,10 @@ int mcman_open1(int port, int slot, const char *filename, int flags)
 	}
 
 	r = mcman_getPS1direntry(port, slot, p, &fse, 1);
-	if ((fse->mode & 0xf0) == 0xa0)
-		r = -4;
+	if (r >= 0 && (fse->mode & 0xf0) == 0xa0)
+		r = sceMcResNoEntry;
+	if (r < 0 && r != sceMcResNoEntry)
+		return r;
 
 	fh->freeclink = r;
 
@@ -139,6 +141,9 @@ int mcman_open1(int port, int slot, const char *filename, int flags)
 		fh->status = 1;
 		return fd;
 	}
+	/* fileXio callers use O_EXCL to create an archive's staging file. */
+	if (r >= 0 && (flags & FIO_O_EXCL))
+		return -6; /* mapped to EEXIST by mc_open */
 
 	for (i = 0; i < MAX_FDHANDLES; i++) {
 		if ((mcman_fdhandles[i].status != 0) && \
@@ -496,6 +501,8 @@ int mcman_setinfo1(int port, int slot, const char *filename, sceMcTblGetDir *inf
 		memcpy(entry_name, info->EntryName, sizeof(info->EntryName));
 		entry_name[sizeof(info->EntryName)] = 0;
 		r = mcman_getPS1direntry(port, slot, entry_name, &fse1, 1);
+		if (r >= 0 && strcmp(filename[0] == '/' ? filename + 1 : filename, entry_name))
+			return -6; /* do not create duplicate live names */
 		if (r < 0) {
 			if (r != sceMcResNoEntry) {
 				ret = r;
@@ -509,14 +516,10 @@ int mcman_setinfo1(int port, int slot, const char *filename, sceMcTblGetDir *inf
 #endif
 
 	r = mcman_getPS1direntry(port, slot, filename, &fse2, 1);
-
-	if ((fse2->mode & 0xf0) == 0)
-		r = sceMcResNoEntry;
-
 	if (r < 0)
 		return r;
 
-	if (ret != sceMcResSucceed)
+	if ((fse2->mode & 0xf0) == 0 || ret != sceMcResSucceed)
 		return sceMcResNoEntry;
 
 	mce = mcman_get1stcacheEntp();
@@ -577,6 +580,7 @@ int mcman_setinfo1(int port, int slot, const char *filename, sceMcTblGetDir *inf
 		strncpy(fse2->name, info->EntryName, 20);
 
 	fse2->field_1e = 0;
+	fse2->edc = mcman_calcEDC((void *)fse2, 127);
 
 	r = McFlushCache(port, slot);
 

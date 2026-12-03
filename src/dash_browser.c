@@ -2940,6 +2940,7 @@ static void actionsMenu(void)
 		F_CONVERT_SAVE,
 		F_UNZIP,
 		F_CONVERT_PS1,
+		F_RESTORE_PS1,
 		F_MMCE_ACTIVE,
 		F_MMCE_SWITCH,
 		F_BACKUP_MCD,
@@ -3133,6 +3134,10 @@ static void actionsMenu(void)
 		      filerRootMcPresent(fb.dir[2] - '0', &ps1_type, NULL) > 0 && ps1_type == 1)))
 			ADD(DI_MC, "Convert to .mcs, .psv, .psx or raw...", fb.nmarked ? marked : "PS1 save; the original is only read", 0,
 			    F_CONVERT_PS1);
+		if (f != NULL && !isDir(f) && fb.nmarked == 0 &&
+		    (genCmpFileExt(f->name, "MCS") || genCmpFileExt(f->name, "PS1") || genCmpFileExt(f->name, "PSX") ||
+		     genCmpFileExt(f->name, "MCB") || genCmpFileExt(f->name, "PDA") || genCmpFileExt(f->name, "PSV")))
+			ADD(DI_MC, "Restore to PS1 memory card...", "Add a save to a physical PS1 card", 0, F_RESTORE_PS1);
 		if (f != NULL && !isDir(f) && fb.nmarked == 0 && genCmpFileExt(f->name, "MCD")) {
 			ADD(DI_MC, "Back up .mcd...", "verified byte-for-byte copy", 0, F_BACKUP_MCD);
 			ADD(DI_MC, "Export as PCSX2 .ps2...", "adds ECC and verifies the copy", 0, F_EXPORT_PS2);
@@ -3333,6 +3338,11 @@ static void actionsMenu(void)
 		case F_UNZIP:
 			if (prepareOp())
 				dashZipExtractHere(fb.dir, f->name);
+			refresh();
+			break;
+		case F_RESTORE_PS1:
+			if (fullPath(f, path, sizeof(path)) && prepareOp())
+				dashPs1SaveRestore(path);
 			refresh();
 			break;
 		case F_CONVERT_SAVE:

@@ -20,9 +20,11 @@
 //image and would refuse every one).
 //--------------------------------------------------------------
 #include <malloc.h>
+#include <errno.h>
 #include "dash_internal.h"
 #include "filer_shared.h"
 #include "mc_ps1_card.h"
+#include "mc_unit.h"
 #include "dash_card_tool.h"
 #include "mc_save_export.h"
 
@@ -256,6 +258,95 @@ static int p1ReadSave(const char *file, Ps1Save *s, int *fmt)
 		return 0;
 	}
 	return 1;
+}
+
+void dashPs1SaveRestore(const char *path)
+{
+	DashMenuItem cards[MC_UNITS];
+	char roots[MC_UNITS][8];
+	int units[MC_UNITS];
+	char dest[32], stage[32], detail[72];
+	iox_stat_t stat;
+	Ps1Save save;
+	const char *why = NULL;
+	const char *check_card = "Open the other memory card in Files, then retry restore.";
+	const char *result_path = dest;
+	int n = 0, unresolved = 0, unit, type, blocks, formatted, status, i;
+
+	if (!p1ReadSave(path, &save, NULL))
+		return;
+	if (save.name[0] == '.' || strpbrk(save.name, "/\\:*?")) {
+		why = "The save name cannot be used on a physical card.";
+		goto finish;
+	}
+	filerRootMcPollIdle();
+	for (unit = 0; unit < MC_UNITS; unit++) {
+		if (unit == mcPathUnit(path))
+			continue;
+		status = filerRootMcPresent(unit, &type, NULL);
+		if (status < 0)
+			unresolved = 1;
+		if (status <= 0 || type != sceMcTypePS1)
+			continue;
+		snprintf(roots[n], sizeof(roots[n]), "mc%c:/", '0' + unit);
+		cards[n] = (DashMenuItem){DI_MC, roots[n], NULL, 0};
+		units[n++] = unit;
+	}
+	if (n == 0) {
+		why = unresolved ? check_card : "Insert a formatted PS1 memory card in a different slot.";
+		goto finish;
+	}
+	i = dashModalMenu("Restore to PS1 memory card", unresolved ? check_card : save.name, cards, n, 0);
+	if (i < 0)
+		goto finish;
+	unit = units[i];
+	snprintf(dest, sizeof(dest), "%s%s", roots[i], save.name);
+	if (!dashModalConfirm("Restore this PS1 save?", dest, "Restore", 0))
+		goto finish;
+	if (filerPrepareMemoryCardRead(unit) != sceMcResSucceed ||
+	    mcGetInfo(MC_UNIT_PORT(unit), MC_UNIT_SLOT(unit), &type, &blocks, &formatted) < 0 ||
+	    mcSync(0, NULL, &status) <= 0 || status != sceMcResSucceed || type != sceMcTypePS1 || !formatted) {
+		why = "The selected slot no longer has a formatted PS1 card.";
+		goto finish;
+	}
+	status = genGetStat(dest, &stat);
+	if (status != -ENOENT || blocks < save.blocks) {
+		why = status >= 0 ? "This save already exists on the card." :
+		      status != -ENOENT ? "The destination could not be checked." : "The card does not have enough free blocks.";
+		goto finish;
+	}
+	for (i = 0; i < PS1_BLOCKS; i++) {
+		snprintf(stage, sizeof(stage), "mc%d:/WLEPS1-%02d", unit, i);
+		if (strcmp(stage, dest) && genGetStat(stage, &stat) == -ENOENT)
+			break;
+	}
+	if (i == PS1_BLOCKS) {
+		why = "No staging name is available on the card.";
+		goto finish;
+	}
+	dashLoadingBegin("Restoring PS1 save");
+	status = dashCardWriteVerified(stage, save.data, save.blocks * PS1_BLOCK);
+	if (status == 0) {
+		status = genRenameNoReplace(stage, dest);
+		if (status < 0) {
+			why = "The save name could not be confirmed. Check both names on the card.";
+			snprintf(detail, sizeof(detail), "%s or %s", stage, dest);
+			result_path = detail;
+		}
+	} else {
+		why = "The restore failed write verification.";
+		result_path = stage;
+	}
+	dashLoadingEnd();
+	dashModalMessage(status == 0 ? DI_CHECK : DI_WARNING,
+	                 status == 0 ? "PS1 save restored" : "PS1 save not restored",
+	                 why, result_path);
+	why = NULL;
+
+finish:
+	if (why)
+		dashModalMessage(DI_WARNING, "PS1 save not restored", why, path);
+	ps1SaveFree(&save);
 }
 
 /* Writes s into card; 1 when it fits, 0 after telling why not. Frees s. */
