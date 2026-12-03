@@ -332,7 +332,12 @@ static void cloudLink(void)
 	if (result == CLOUD_LINK_DONE)
 		dashModalMessage(DI_CHECK, "Google Drive linked",
 		                 "Native PS2 cloud backup is ready.",
-		                 "Use this tool to sync now, or enable Google Drive after IGR under Settings > Storage & devices > MMCE backups.");
+#ifdef MMCE
+		                 "Use this tool to sync now, or enable Google Drive after IGR under Settings > Storage & devices > MMCE backups."
+#else
+		                 "Use this tool to upload existing local backups or browse cloud history."
+#endif
+		                 );
 	else if (result == CLOUD_LINK_EXPIRED)
 		dashModalMessage(DI_WARNING, "Google code expired",
 		                 "The sign-in code was not approved in time.",
@@ -351,7 +356,11 @@ static void cloudSyncNow(void)
 
 	if (dashCfg.igr_backup_path[0] == '\0') {
 		dashModalMessage(DI_WARNING, "No MMCE backup destination saved",
+#ifdef MMCE
 		                 "Choose Backup folder under Settings > Storage & devices > MMCE backups. Select the parent of WLE-MMCE-Backups, then upload again.",
+#else
+		                 "Choose Backup folder under Settings > Storage & devices > Card backup recovery. Select the parent of WLE-MMCE-Backups, then upload again.",
+#endif
 		                 "Existing backups are not moved or deleted.");
 		return;
 	}
@@ -730,7 +739,12 @@ void dashToolsSyncAllMmceCards(void)
 	dashModalMessage((total.failed || total.save_failed) ? DI_WARNING : DI_CHECK,
 	                 (total.failed || total.save_failed) ? "Local card backup completed with errors" : "All cards backed up locally",
 	                 summary,
-	                 "Link Google Drive to upload this history too.");
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+	                 "Link Google Drive to upload this history too."
+#else
+	                 NULL
+#endif
+	                 );
 	dashToolsRefreshMmceStatus();
 }
 #endif

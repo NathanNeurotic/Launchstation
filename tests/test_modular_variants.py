@@ -74,6 +74,10 @@ for code in ("CORE", "NT", "MM", "MX", "IL", "PX", "NTDSMMMXPX"):
             expected = feature in features and (label != '"Back up cards & upload"' or "NT" in features)
             assert (label in gui) == expected, (code, label)
     assert '"Recover saved card image..."' in gui, code
+    assert ('"Link Google Drive to upload this history too."' in gui) == ("MM" in features and "NT" in features), code
+    assert ('"Use this tool to sync now, or enable Google Drive after IGR under Settings > Storage & devices > MMCE backups."' in gui) == ("NT" in features and "MM" in features), code
+    assert ('"Use this tool to upload existing local backups or browse cloud history."' in gui) == ("NT" in features and "MM" not in features), code
+    assert ('Settings > Storage & devices > Card backup recovery.' in gui) == ("NT" in features and "MM" not in features), code
 
 # The updater of a modular build names its own package and the modular release.
 header = (ROOT / "include" / "self_update.h").read_text(encoding="utf-8")
@@ -85,6 +89,10 @@ updater = (ROOT / "src" / "self_update.c").read_text(encoding="utf-8")
 # Modular updaters download the per-commit package MODULAR.json names, never a clobbered name.
 assert 'SELF_UPDATE_FOLDER "-%.12s.psu", commit' in updater and "selfUpdateUseCommit(latest)" in tools
 workflow = (ROOT / ".github" / "workflows" / "modular.yml").read_text(encoding="utf-8")
+assert "persist-credentials: false" in workflow
+assert 'gh release upload "${tag}" "${missing_versioned[@]}"' in workflow
+assert 'gh release upload "${tag}" "${versioned[@]}"' not in workflow
+assert '--pattern MODULAR.json' in workflow
 assert workflow.index('verify "${versioned[@]}"') < workflow.index("upload \"${tag}\" artifacts/MODULAR.json")
 assert 'SELF_UPDATE_TAG "/MODULAR.json"' in tools and '/releases/tags/" SELF_UPDATE_TAG' in tools
 

@@ -44,6 +44,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || '' }}
 
       - name: Resolve the pinned ps2build SDK
@@ -173,15 +174,6 @@ jobs:
           for file in artifacts/*; do
             [ "$(basename "${file}")" = MODULAR.json ] || uploads+=("${file}")
           done
-          previous=""
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            previous="$(gh release view "${tag}" --json targetCommitish --jq '.targetCommitish')"
-            gh release upload "${tag}" "${versioned[@]}" "${uploads[@]}" --clobber
-          else
-            gh release create "${tag}" "${versioned[@]}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
-              --notes-file "${notes}" --target "${SHA}" --prerelease --latest=false
-          fi
-          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
           # GitHub's reported digests, read page by page, without inflating download counts.
           list_assets() {
             local page=1 rows
@@ -202,6 +194,44 @@ jobs:
                 "${RUNNER_TEMP}/remote.txt" || { echo "Release asset verification failed: ${name}" >&2; exit 1; }
             done
           }
+          previous=""
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
+            list_assets
+            if awk '$1 == "MODULAR.json" { found = 1 } END { exit !found }' "${RUNNER_TEMP}/remote.txt"; then
+              gh release download "${tag}" --pattern MODULAR.json --output "${RUNNER_TEMP}/prev-modular.json" --clobber
+              previous="$(jq -r '.target_commitish // empty' "${RUNNER_TEMP}/prev-modular.json")"
+              if ! [[ "${previous}" =~ ^[0-9a-f]{40}$ ]]; then
+                previous=""
+              fi
+            fi
+            if [ -z "${previous}" ]; then
+              previous="$(gh release view "${tag}" --json targetCommitish --jq '.targetCommitish')"
+            fi
+            missing_versioned=()
+            for file in "${versioned[@]}"; do
+              name="$(basename "${file}")"
+              size="$(stat -c '%s' "${file}")"
+              digest="sha256:$(sha256sum "${file}" | cut -d' ' -f1)"
+              remote_row="$(awk -v n="${name}" '$1 == n { print $2, $3; exit }' "${RUNNER_TEMP}/remote.txt")"
+              if [ -n "${remote_row}" ]; then
+                if [ "${remote_row}" != "${size} ${digest}" ]; then
+                  echo "Refusing to replace existing commit package with different content: ${name} (remote=${remote_row}, local=${size} ${digest})" >&2
+                  exit 1
+                fi
+              else
+                missing_versioned+=("${file}")
+              fi
+            done
+            if [ "${#missing_versioned[@]}" -gt 0 ]; then
+              gh release upload "${tag}" "${missing_versioned[@]}"
+            fi
+            gh release upload "${tag}" "${uploads[@]}" --clobber
+          else
+            gh release create "${tag}" "${versioned[@]}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
+              --notes-file "${notes}" --target "${SHA}" --prerelease --latest=false
+            release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
+          fi
           list_assets
           verify "${versioned[@]}" "${uploads[@]}"
           gh release upload "${tag}" artifacts/MODULAR.json --clobber
@@ -220,4 +250,4 @@ jobs:
           fi
           gh release edit "${tag}" --title "Launchstation Modular ${build}" --notes-file "${notes}" \
             --target "${SHA}" --prerelease --latest=false
-          echo "Published ${tag}: $(ls artifacts | wc -l) files at ${SHA}"
+          echo "Published ${tag}: $(find artifacts -maxdepth 1 -mindepth 1 | wc -l) files at ${SHA}"
