@@ -1693,8 +1693,8 @@ int pollRootMemoryCardDevices(void)
 	 * start; presence stays as last known meanwhile. */
 	if (!isMemoryCardRpcReady())
 		return FALSE;
-	/* The device list can outlive an initial busy-skip in mcMultitapRefresh().
-	 * Retry at this poll boundary or its multitap units stay unavailable. */
+	/* Refresh here after any pending status request has completed. Games,
+	 * Files and pickers list the resulting cached state. */
 	mcMultitapRefresh();
 	/* Polling must never reset MX4SIO or send mc1 requests through its
 	 * SIO2 hooks. Explicit browsing performs the foreground stack switch. */
