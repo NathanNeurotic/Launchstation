@@ -265,11 +265,13 @@ void dashPs1SaveRestore(const char *path)
 	DashMenuItem cards[MC_UNITS];
 	char roots[MC_UNITS][8];
 	int units[MC_UNITS];
-	char dest[32], stage[32];
+	char dest[32], stage[32], detail[72];
 	iox_stat_t stat;
 	Ps1Save save;
 	const char *why = NULL;
-	int n = 0, unit, type, blocks, formatted, status, i;
+	const char *check_card = "Open the other memory card in Files, then retry restore.";
+	const char *result_path = dest;
+	int n = 0, unresolved = 0, unit, type, blocks, formatted, status, i;
 
 	if (!p1ReadSave(path, &save, NULL))
 		return;
@@ -277,18 +279,24 @@ void dashPs1SaveRestore(const char *path)
 		why = "The save name cannot be used on a physical card.";
 		goto finish;
 	}
+	filerRootMcPollIdle();
 	for (unit = 0; unit < MC_UNITS; unit++) {
-		if (unit == mcPathUnit(path) || filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS1)
+		if (unit == mcPathUnit(path))
+			continue;
+		status = filerRootMcPresent(unit, &type, NULL);
+		if (status < 0)
+			unresolved = 1;
+		if (status <= 0 || type != sceMcTypePS1)
 			continue;
 		snprintf(roots[n], sizeof(roots[n]), "mc%c:/", '0' + unit);
 		cards[n] = (DashMenuItem){DI_MC, roots[n], NULL, 0};
 		units[n++] = unit;
 	}
 	if (n == 0) {
-		why = "Insert a formatted PS1 memory card in a different slot.";
+		why = unresolved ? check_card : "Insert a formatted PS1 memory card in a different slot.";
 		goto finish;
 	}
-	i = dashModalMenu("Restore to PS1 memory card", save.name, cards, n, 0);
+	i = dashModalMenu("Restore to PS1 memory card", unresolved ? check_card : save.name, cards, n, 0);
 	if (i < 0)
 		goto finish;
 	unit = units[i];
@@ -320,15 +328,19 @@ void dashPs1SaveRestore(const char *path)
 	status = dashCardWriteVerified(stage, save.data, save.blocks * PS1_BLOCK);
 	if (status == 0) {
 		status = genRenameNoReplace(stage, dest);
-		if (status < 0)
-			why = "The verified copy is on the card under the temporary name shown below.";
+		if (status < 0) {
+			why = "The save name could not be confirmed. Check both names on the card.";
+			snprintf(detail, sizeof(detail), "%s or %s", stage, dest);
+			result_path = detail;
+		}
 	} else {
 		why = "The restore failed write verification.";
+		result_path = stage;
 	}
 	dashLoadingEnd();
 	dashModalMessage(status == 0 ? DI_CHECK : DI_WARNING,
 	                 status == 0 ? "PS1 save restored" : "PS1 save not restored",
-	                 why, status == 0 ? dest : stage);
+	                 why, result_path);
 	why = NULL;
 
 finish:

@@ -39,8 +39,15 @@ static int genRead(int fd, char *buf, int size) {
 static void genClose(int fd) { assert(fd >= 0); }
 static void updateIpConfigRuntimeState(void) { ip_config_cached = 1; }
 static void refreshIpConfigRuntimeState(void) {}
+static void configResolveMcAliasPath(char *path, size_t size) { (void)path; (void)size; }
+static void configBuildSysconfPathForLoaded(char *path, size_t size, const char *name, const char *loaded) {
+    (void)loaded;
+    snprintf(path, size, "mc0:/SYS-CONF/%s", name);
+}
 '''
 code += header[header.index("enum CONFIG_SAVE_TARGET {"):header.index("void configBuildSaveTargets(")]
+code += config[config.index("void configAppendPathFile("):config.index("void configBuildSysconfPath(")]
+code += config[config.index("static void configBuildSaveTargetsFrom("):config.index("void configBuildSaveTargets(")]
 code += config[config.index("static int configPathIsDisc("):config.index("/* The location the save prompt")]
 code += startup[startup.index("void getIpConfig(void)\n{"):startup.index("//scanSystemCnf")]
 code += r'''
@@ -54,6 +61,8 @@ static void expect_target(const char *boot, const char *override, const char *lo
 }
 
 int main(void) {
+    char override[MAX_PATH], cwd[MAX_PATH], sysconf[MAX_PATH];
+    int has_override;
     const char *boot_cnf = "mc1:/APPS/LAUNCHSTATION.CNF";
     const char *sysconf_cnf = "mc0:/SYS-CONF/LAUNCHSTATION.CNF";
     expect_target(boot_cnf, "", "", CONFIG_SAVE_TARGET_CWD);
@@ -67,6 +76,23 @@ int main(void) {
     card = -1;
     expect_target("mass:/apps/LAUNCHSTATION.CNF", "", "", CONFIG_SAVE_TARGET_CWD);
     expect_target("cdfs:/LAUNCHSTATION.CNF", "", "", CONFIG_SAVE_TARGET_CANCEL);
+
+    strcpy(LaunchElfDir, "host:/apps/");
+    strcpy(LaunchElfBootDir, LaunchElfDir);
+    configBuildSaveTargetsFrom(override, sizeof(override), cwd, sizeof(cwd), sysconf, sizeof(sysconf),
+                               "IPCONFIG.DAT", "", &has_override, "mass:/settings/");
+    assert(!has_override && !*override && !*cwd);
+    assert(!strcmp(sysconf, "mc0:/SYS-CONF/IPCONFIG.DAT"));
+    configBuildSaveTargetsFrom(override, sizeof(override), cwd, sizeof(cwd), sysconf, sizeof(sysconf),
+                               "IPCONFIG.DAT", "host:/apps/IPCONFIG.DAT", &has_override, "mass:/settings/");
+    assert(!has_override && !strcmp(cwd, "host:/apps/IPCONFIG.DAT"));
+    configBuildSaveTargetsFrom(override, sizeof(override), cwd, sizeof(cwd), sysconf, sizeof(sysconf),
+                               "LAUNCHSTATION.CNF", "", &has_override, "mass:/settings/");
+    assert(has_override && !strcmp(override, "mass:/settings/LAUNCHSTATION.CNF"));
+    files[0] = "mc0:/SYS-CONF/IPCONFIG.DAT";
+    getIpConfig();
+    assert(!strcmp(LoadedIPConfigPath, files[0]));
+    ip_config_cached = 0;
 
     strcpy(LaunchElfDir, "mc0:/SYS-CONF/");
     strcpy(LaunchElfBootDir, "mass:/apps/");

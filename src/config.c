@@ -321,8 +321,11 @@ static void configBuildSysconfPathForLoaded(char *dst, size_t dst_size, const ch
 static void configBuildSaveTargetsFrom(char *save_override_path, size_t save_override_path_size, char *save_cwd_path, size_t save_cwd_path_size, char *save_sysconf_path, size_t save_sysconf_path_size, const char *filename, const char *loaded_path, int *has_override_path, const char *override_dir)
 {
 	int use_override;
+	/* HOST needs its IP settings before starting the network. A previously
+	 * readable HOST copy may be saved again; new files belong in SYS-CONF. */
+	int host_ip = !strncmp(LaunchElfBootDir, "host", 4) && !strcmp(filename, "IPCONFIG.DAT");
 
-	use_override = (override_dir[0] != '\0');
+	use_override = !host_ip && override_dir[0] != '\0';
 	if (has_override_path != NULL)
 		*has_override_path = use_override;
 
@@ -335,6 +338,8 @@ static void configBuildSaveTargetsFrom(char *save_override_path, size_t save_ove
 
 	configAppendPathFile(save_cwd_path, save_cwd_path_size, LaunchElfBootDir[0] ? LaunchElfBootDir : LaunchElfDir, filename);
 	configResolveMcAliasPath(save_cwd_path, save_cwd_path_size);
+	if (host_ip && (loaded_path == NULL || strcmp(loaded_path, save_cwd_path)))
+		save_cwd_path[0] = '\0';
 	configBuildSysconfPathForLoaded(save_sysconf_path, save_sysconf_path_size, filename, loaded_path);
 }
 void configBuildSaveTargets(char *save_override_path, size_t save_override_path_size, char *save_cwd_path, size_t save_cwd_path_size, char *save_sysconf_path, size_t save_sysconf_path_size, const char *filename, const char *loaded_path, int *has_override_path)
@@ -1394,9 +1399,11 @@ int configSaveTargetPrompt(const char *save_override_path, const char *save_cwd_
 		configFormatSavePromptLine(lines[option_count], sizeof(lines[option_count]), save_override_path, loaded_path, 0x7fffffff);
 		option_count++;
 	}
-	targets[option_count] = CONFIG_SAVE_TARGET_CWD;
-	configFormatSavePromptLine(lines[option_count], sizeof(lines[option_count]), save_cwd_path, loaded_path, 0x7fffffff);
-	option_count++;
+	if (save_cwd_path[0]) {
+		targets[option_count] = CONFIG_SAVE_TARGET_CWD;
+		configFormatSavePromptLine(lines[option_count], sizeof(lines[option_count]), save_cwd_path, loaded_path, 0x7fffffff);
+		option_count++;
+	}
 	targets[option_count] = CONFIG_SAVE_TARGET_SYSCONF;
 	configFormatSavePromptLine(lines[option_count], sizeof(lines[option_count]), save_sysconf_path, loaded_path, 0x7fffffff);
 	option_count++;

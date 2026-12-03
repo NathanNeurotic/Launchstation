@@ -83,6 +83,8 @@ int genGetStat(const char *path, iox_stat_t *info)
 int filerRootMcPresent(int unit, int *type, int *free_kb)
 {
 	const char *available = getenv("PS1_CARD_BLOCKS");
+	if (unit == 1 && getenv("PS1_CARD_UNRESOLVED"))
+		return -2;
 	if (unit != 1 || available == NULL)
 		return 0;
 	if (type)
@@ -91,6 +93,8 @@ int filerRootMcPresent(int unit, int *type, int *free_kb)
 		*free_kb = 8 * atoi(available);
 	return 1;
 }
+
+void filerRootMcPollIdle(void) {}
 
 int filerPrepareMemoryCardRead(int unit)
 {
@@ -252,7 +256,9 @@ int genRenameNoReplace(const char *from, const char *to)
 		return -38;
 	if (access(b, F_OK) == 0)
 		return -17;
-	return rename(a, b) == 0 ? 0 : -5;
+	if (rename(a, b) < 0 || getenv("RENAME_UNCONFIRMED"))
+		return -EIO;
+	return 0;
 }
 int genCmpFileExt(const char *name, const char *ext)
 {

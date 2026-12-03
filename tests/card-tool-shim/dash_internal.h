@@ -42,6 +42,7 @@ int genRmdir(char *path);
 int genRenameNoReplace(const char *from, const char *to);
 int genGetStat(const char *path, iox_stat_t *info);
 int filerRootMcPresent(int unit, int *type, int *free_kb);
+void filerRootMcPollIdle(void);
 int filerPrepareMemoryCardRead(int unit);
 int mcGetInfo(int port, int slot, int *type, int *blocks, int *formatted);
 int mcSync(int mode, int *cmd, int *result);
