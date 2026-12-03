@@ -99,9 +99,14 @@ void padPollingThread(void *args)
 
 		if (ds34usb_get_status(0) & DS34USB_STATE_RUNNING) {
 			ret[3] = ds34usb_get_data(0, (u8 *)&buttons_t[3].btns);
-			ds34usb_set_rumble(0, padRumbleLevel(), padRumbleLevel());
-			if (gipRumbleTestLevel) /* Controller tester: vibration check, on a DS3/DS4 USB pad too */
-				ds34usb_set_rumble(0, gipRumbleTestLevel, gipRumbleTestLevel);
+			{
+				/* One rumble write per tick: the controller tester's level only raises it. Two
+				 * ds34usb_set_rumble calls in the same tick stutter the motors and double USB traffic. */
+				u8 lvl = (u8)padRumbleLevel();
+				if (gipRumbleTestLevel > lvl)
+					lvl = gipRumbleTestLevel; /* Controller tester: vibration check, on a DS3/DS4 USB pad too */
+				ds34usb_set_rumble(0, lvl, lvl);
+			}
 			if (ret[3] != 0) {
 				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
 			}
@@ -117,6 +122,12 @@ void padPollingThread(void *args)
 			if (ret[3] != 0) {
 				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
 			}
+		} else {
+			/* No USB pad on slot 3 this tick (none connected, or one just disconnected). Clear its
+			 * last-read state so a stale frame is not left looking like buttons held down. */
+			ret[3] = 0;
+			paddata_t[3] = 0;
+			memset(&buttons_t[3], 0, sizeof(buttons_t[3]));
 		}
 
 
@@ -154,6 +165,7 @@ void padForgetAfterRecovery(void)
 	DeleteSema(semPoll); DeleteSema(semRunning); DeleteSema(semFinish);
 	isRunning = 0;
 	ds34usb_reset(); ds34bt_reset();
+	gipusb_deinit(); /* drop the GIP bind too, so setupPad() rebinds it after the IOP work */
 	clearPadPressState();
 }
 
@@ -504,7 +516,7 @@ static int setupPadUntil(u64 deadline)
 	int usb_ready = ds34usb_init(deadline);
 	int bt_ready = ds34bt_init(deadline);
 	if (deadline && (!usb_ready || !bt_ready)) return 0;
-	gipusb_init(); /* Xbox One / Series pads; not part of the ready check, so a missing one never fails startup */
+	gipusb_init(deadline); /* Xbox One / Series pads; not part of the ready check, so a missing one never fails startup */
 
 	for (port = 0; port < 2; port++) {
 		padtype_t[port] = 0;  // Assume that we don't have a proper PS2 controller
@@ -571,6 +583,7 @@ int reopenPadPorts(void)
 			WaitSema(semFinish);
 			ds34usb_reset();
 			ds34bt_reset();
+			gipusb_deinit(); /* reopenPadPorts rebinds every pad client; clear the GIP bind first */
 		}
 		padPortClose(1, 0);
 		padPortClose(0, 0);
