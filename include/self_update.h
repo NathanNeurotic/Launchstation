@@ -33,6 +33,10 @@ int selfUpdateLocatePsuElf(const unsigned char *package, int size, int *offset);
 extern void (*selfUpdateWriteProgress)(int written, int total);
 
 /* package_bytes: the release asset's size; the package is downloaded into RAM, so 0 (unknown) is refused. */
+#ifdef LS_VARIANT
+/* Downloads the package published for this commit (MODULAR.json target_commitish); 0 if not hex. */
+int selfUpdateUseCommit(const char *commit);
+#endif
 int selfUpdateInstall(const char *ca_path, const char *expected_sha256, int package_bytes,
                       char *result, int result_size);
 

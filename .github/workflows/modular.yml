@@ -159,29 +159,62 @@ jobs:
             printf 'Builds without NT have no updater: download them again to update. The full builds are the standard and DS downloads on the [latest release](https://github.com/%s/releases/tag/latest).\n\n' "${GITHUB_REPOSITORY}"
             printf 'Not tested on a PS2.\n'
           } > "${notes}"
+          # The updaters download APP_LAUNCHSTATION-<code>-<commit>.psu, the package MODULAR.json
+          # names, so publishing never changes bytes a published manifest points at. The plain
+          # names are the human downloads. The previous commit's packages stay for clients that
+          # read the old manifest; older ones are removed.
+          short="${SHA:0:12}"
+          mkdir -p "${RUNNER_TEMP}/versioned"
+          for psu in artifacts/APP_LAUNCHSTATION-*.psu; do
+            cp "${psu}" "${RUNNER_TEMP}/versioned/$(basename "${psu}" .psu)-${short}.psu"
+          done
+          versioned=("${RUNNER_TEMP}"/versioned/*.psu)
           uploads=()
           for file in artifacts/*; do
             [ "$(basename "${file}")" = MODULAR.json ] || uploads+=("${file}")
           done
+          previous=""
           if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release upload "${tag}" "${uploads[@]}" --clobber
+            previous="$(gh release view "${tag}" --json targetCommitish --jq '.targetCommitish')"
+            gh release upload "${tag}" "${versioned[@]}" "${uploads[@]}" --clobber
           else
-            gh release create "${tag}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
+            gh release create "${tag}" "${versioned[@]}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
               --notes-file "${notes}" --target "${SHA}" --prerelease --latest=false
           fi
-          # Check GitHub's reported digest without inflating download counts.
           release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100" --paginate \
-            --jq '.[] | "\(.name) \(.size) \(.digest)"' > "${RUNNER_TEMP}/remote.txt"
-          for file in "${uploads[@]}"; do
-            name="$(basename "${file}")"
-            expected="${name} $(stat -c '%s' "${file}") sha256:$(sha256sum "${file}" | cut -d' ' -f1)"
-            grep -qxF "${expected}" "${RUNNER_TEMP}/remote.txt" || { echo "Release asset verification failed: ${name}" >&2; exit 1; }
-          done
+          # GitHub's reported digests, read page by page, without inflating download counts.
+          list_assets() {
+            local page=1 rows
+            : > "${RUNNER_TEMP}/remote.txt"
+            while :; do
+              rows="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100&page=${page}" \
+                --jq '.[] | "\(.name) \(.size) \(.digest) \(.id)"')"
+              [ -n "${rows}" ] || break
+              printf '%s\n' "${rows}" >> "${RUNNER_TEMP}/remote.txt"
+              page=$((page + 1))
+            done
+          }
+          verify() {
+            local file name
+            for file in "$@"; do
+              name="$(basename "${file}")"
+              grep -q "^${name} $(stat -c '%s' "${file}") sha256:$(sha256sum "${file}" | cut -d' ' -f1) " \
+                "${RUNNER_TEMP}/remote.txt" || { echo "Release asset verification failed: ${name}" >&2; exit 1; }
+            done
+          }
+          list_assets
+          verify "${versioned[@]}" "${uploads[@]}"
           gh release upload "${tag}" artifacts/MODULAR.json --clobber
-          manifest_digest="sha256:$(sha256sum artifacts/MODULAR.json | cut -d' ' -f1)"
-          test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100" \
-            --paginate --jq '.[] | select(.name == "MODULAR.json") | .digest')" = "${manifest_digest}"
+          list_assets
+          verify artifacts/MODULAR.json
+          awk -v keep="${short}" -v prev="${previous:0:12}" '
+            match($1, /^APP_LAUNCHSTATION-[A-Z]+-[0-9a-f]+\.psu$/) {
+              commit = $1; sub(/^.*-/, "", commit); sub(/\.psu$/, "", commit)
+              if (length(commit) == 12 && commit != keep && commit != prev) print $1, $4
+            }' "${RUNNER_TEMP}/remote.txt" | while read -r name id; do
+            echo "Removing ${name}"
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${id}"
+          done
           if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" -f sha="${SHA}" -F force=true
           fi

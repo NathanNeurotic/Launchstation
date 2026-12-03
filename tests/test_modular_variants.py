@@ -81,6 +81,11 @@ assert '"APP_LAUNCHSTATION-" LS_VARIANT_CODE' in header and '#define SELF_UPDATE
 assert '#define SELF_UPDATE_FOLDER "APP_LAUNCHSTATION-DS"' in header
 assert '#define SELF_UPDATE_FOLDER "APP_LAUNCHSTATION"' in header
 tools = (ROOT / "src" / "dash_tools.c").read_text(encoding="utf-8")
+updater = (ROOT / "src" / "self_update.c").read_text(encoding="utf-8")
+# Modular updaters download the per-commit package MODULAR.json names, never a clobbered name.
+assert 'SELF_UPDATE_FOLDER "-%.12s.psu", commit' in updater and "selfUpdateUseCommit(latest)" in tools
+workflow = (ROOT / ".github" / "workflows" / "modular.yml").read_text(encoding="utf-8")
+assert workflow.index('verify "${versioned[@]}"') < workflow.index("upload \"${tag}\" artifacts/MODULAR.json")
 assert 'SELF_UPDATE_TAG "/MODULAR.json"' in tools and '/releases/tags/" SELF_UPDATE_TAG' in tools
 
 with tempfile.TemporaryDirectory() as tmp:

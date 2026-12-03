@@ -1049,6 +1049,12 @@ void dashToolsCheckUpdates(void)
 		return;
 	}
 	cloudHttpResponseFree(&response);
+#ifdef LS_VARIANT
+	if (!selfUpdateUseCommit(latest)) {
+		updateCheckMessage(DI_WARNING, "Update check failed", "MODULAR.json does not name a commit.", NULL);
+		return;
+	}
+#endif
 
 	if (strcmp(GIT_HASH, "local") != 0 && strlen(GIT_HASH) <= strlen(latest) &&
 	    !strncmp(latest, GIT_HASH, strlen(GIT_HASH)))

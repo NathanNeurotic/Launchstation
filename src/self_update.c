@@ -12,7 +12,27 @@
 #include <malloc.h>
 #include <ctype.h>
 
-#define UPDATE_ELF_URL "https://github.com/NathanNeurotic/Launchstation/releases/download/" SELF_UPDATE_TAG "/" SELF_UPDATE_ASSET
+#define UPDATE_RELEASE_URL "https://github.com/NathanNeurotic/Launchstation/releases/download/" SELF_UPDATE_TAG "/"
+#ifdef LS_VARIANT
+/* Modular packages are published once per commit, as APP_LAUNCHSTATION-<code>-<12 hex>.psu,
+ * before MODULAR.json names that commit, so a check never pairs one build's digest with
+ * another build's bytes. selfUpdateUseCommit() picks the package MODULAR.json named. */
+static char modular_url[sizeof(UPDATE_RELEASE_URL) + sizeof(SELF_UPDATE_FOLDER) + 18];
+#define UPDATE_ELF_URL modular_url
+
+int selfUpdateUseCommit(const char *commit)
+{
+    int i;
+
+    for (i = 0; i < 12; i++)
+        if (commit == NULL || !isxdigit((unsigned char)commit[i]))
+            return 0;
+    snprintf(modular_url, sizeof(modular_url), UPDATE_RELEASE_URL SELF_UPDATE_FOLDER "-%.12s.psu", commit);
+    return 1;
+}
+#else
+#define UPDATE_ELF_URL UPDATE_RELEASE_URL SELF_UPDATE_ASSET
+#endif
 #define UPDATE_MAX_ELF (16 * 1024 * 1024)
 #define UPDATE_SPACE_MARGIN (32 * 1024) /* card cluster rounding and directory entries */
 /* Heap that must stay free beside a RAM download, for TLS, drawing and
