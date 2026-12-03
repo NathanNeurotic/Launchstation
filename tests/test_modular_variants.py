@@ -53,7 +53,8 @@ cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 assert cc, "A host C preprocessor is required for the modular menu checks"
 menus = "\n".join("\n".join(line for line in (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
                             if not line.lstrip().startswith("#include"))
-                  for filename in ("dash_settings.c", "dash_tools.c", "dash_devices.c", "dash_browser.c"))
+                  for filename in ("dash_settings.c", "dash_tools.c", "dash_devices.c", "dash_browser.c",
+                                   "config.c", "config_advanced.c"))
 for code in codes:
     features = variant.parse(code)
     defines = [flag for feature in features for flag in variant.REMOVE[feature][0]]
@@ -62,7 +63,8 @@ for code in codes:
                                   encoding="utf-8")
     for feature, labels in {
         "NT": ('P_NETWORK, "Network"', '"FTP / Remote access"', '{setting->Misc_PS2Net, DI_SHARE}',
-               '"Auto-start network (UDPFS)"', '"Check for updates"'),
+               '"Auto-start network (UDPFS)"', '"Check for updates"',
+               'LNG(Network_Settings)', 'CONFIG_ADVANCED_HOSTWRITE', 'LNG(Enable_Network_write)'),
         "MM": ('"Auto-start MMCE SD card"', '"OPL IGR automatic MMCE backup"', '"Back up cards & upload"',
                '"Store NEW snapshot on MMCE..."', '"Install as NEW selectable MMCE card..."',
                '"Install as MMCE Game ID card..."'),
