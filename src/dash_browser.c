@@ -1053,11 +1053,9 @@ static int ps1SaveTargets(int *idx, int max)
 	return n;
 }
 
-/* Extracts the focused or marked .psu saves straight onto memory card
- * port 0 or 1 (A5 in the 2026-11 feedback round, Berion): the same classic
- * PSU restore as "Extract PSU" after a copy and a visit to mc0:/, without
- * the trip. The clipboard is borrowed for the restore and put back. */
-static void opExtractPsuTo(int port)
+/* Use the classic PSU restore directly on the chosen memory card. The
+ * clipboard is borrowed for the restore and put back. */
+static void opExtractPsuTo(int unit)
 {
 	static int idx[MAX_ENTRY];
 	int n = psuTargets(idx, MAX_ENTRY), i, saved_n = nclipFiles, saved_cut = browser_cut, type = 0;
@@ -1066,10 +1064,10 @@ static void opExtractPsuTo(int port)
 	FILEINFO *saved = NULL;
 	int clipboard_lost;
 
-	if (n == 0 || port < 0 || port > 1)
+	if (n == 0 || !prepareOp())
 		return;
-	snprintf(dest, sizeof(dest), "mc%d:/", port);
-	if (filerRootMcPresent(port, &type, NULL) <= 0 || type != 2) {
+	snprintf(dest, sizeof(dest), "mc%d:/", unit);
+	if (filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS2) {
 		dashModalMessage(DI_WARNING, "No PS2 memory card", "Insert a PS2 memory card in that slot and try again.", dest);
 		return;
 	}
@@ -1077,8 +1075,6 @@ static void opExtractPsuTo(int port)
 		dashModalMessage(DI_WARNING, "Not enough memory", "The clipboard cannot hold this selection.", NULL);
 		return;
 	}
-	if (!prepareOp())
-		return;
 	if (filerConfirmExploitModify(dest, NULL) <= 0)
 		return;
 	if (saved_n > 0) {
@@ -1133,19 +1129,21 @@ static void opExtractPsuTo(int port)
 
 /* Marked save files of any format Import save... reads, mixed, straight
  * onto the PS2 card in mc<port>: (wLaunchELF_R3Z's "Extract saves..."). */
-static void opImportSavesTo(int port)
+static void opImportSavesTo(int unit)
 {
 	static int idx[MAX_ENTRY];
 	const char **names;
 	char dest[8];
 	int n = saveFileTargets(idx, MAX_ENTRY), k, type = 0;
 
-	snprintf(dest, sizeof(dest), "mc%d:/", port);
-	if (n == 0 || filerRootMcPresent(port, &type, NULL) <= 0 || type != 2) {
+	if (n == 0 || !prepareOp())
+		return;
+	snprintf(dest, sizeof(dest), "mc%d:/", unit);
+	if (filerRootMcPresent(unit, &type, NULL) <= 0 || type != sceMcTypePS2) {
 		dashModalMessage(DI_WARNING, "No PS2 memory card", "Insert a PS2 memory card in that slot and try again.", dest);
 		return;
 	}
-	if (!prepareOp() || filerConfirmExploitModify(dest, NULL) <= 0)
+	if (filerConfirmExploitModify(dest, NULL) <= 0)
 		return;
 	if ((names = (const char **)malloc((size_t)n * sizeof(*names))) == NULL) {
 		dashModalMessage(DI_WARNING, "Not enough memory", "The selection is too large.", NULL);
@@ -1153,7 +1151,7 @@ static void opImportSavesTo(int port)
 	}
 	for (k = 0; k < n; k++)
 		names[k] = fb.files[idx[k]].name;
-	dashCardImportMany(fb.dir, names, n, port);
+	dashCardImportMany(fb.dir, names, n, unit);
 	free(names);
 	refresh();
 }
@@ -2894,10 +2892,11 @@ static void actionsMenu(void)
 	const char *psu_label;
 	int in_folder = fb.dir[0] && !isMisc(fb.dir);
 	int is_elf = 0, has_target = (fb.nmarked > 0 || f != NULL);
-	DashMenuItem items[72];
-	int ids[72], n = 0, r, sw_card, sw_chan, ps1_type = 0;
+	DashMenuItem items[70 + MC_UNITS];
+	int ids[sizeof(items) / sizeof(items[0])], n = 0, r, sw_card, sw_chan, ps1_type = 0;
+	char extract_labels[MC_UNITS][32];
 	char marked[24], sort_detail[48], game_id[11];
-	int ps1_idx[16], nsave = 0;
+	int ps1_idx[16], nsave = 0, npsu = 0;
 	static int sv_idx[MAX_ENTRY];
 	enum {
 		F_OPEN,
@@ -2907,10 +2906,6 @@ static void actionsMenu(void)
 		F_PASTE_RENAME,
 		F_ARCHIVE,
 		F_PSU,
-		F_PSU_MC0,
-		F_SAVES_MC0,
-		F_SAVES_MC1,
-		F_PSU_MC1,
 		F_IMPORT_SAVES,
 		F_DELETE,
 		F_RENAME,
@@ -2958,7 +2953,8 @@ static void actionsMenu(void)
 		F_BOOKMARK,
 		F_HOME,
 		F_REFRESH,
-		F_HDD_APP
+		F_HDD_APP,
+		F_EXTRACT_SAVE_TO_MC /* The MC_UNITS IDs starting here encode the target unit. */
 	};
 	static const char *const show_names[] = {"File names", "Names and details", "Game titles and details", "Game titles"};
 	static const char *const sort_names[FB_SORT_COUNT] = {"As stored", "Name", "Game title", "Size", "Date-Time", "Kind", "Type"};
@@ -3004,20 +3000,33 @@ static void actionsMenu(void)
 		if (en[PASTE] && clipFoldersOnly() && strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3))
 			ADD(DI_ARCHIVE_CREATE, "Create archive...", nclipFiles > 1 ? "One .psu, .psv, .cbs or .zip per copied save" :
 			                                                 ".psu, .psv, .cbs or .zip of the copied save", 0, F_ARCHIVE);
-		if (strncmp(fb.dir, "mc", 2) && strncmp(fb.dir, "vmc", 3)) {
+		{
 			static int psu_idx[MAX_ENTRY];
-			int npsu = psuTargets(psu_idx, MAX_ENTRY), nsav = npsu ? 0 : saveFileTargets(psu_idx, MAX_ENTRY), port;
+			int count, unit, source_unit = mcPathUnit(fb.dir);
 
-			/* A .psu goes straight onto a card from here, no copy and no trip
-			 * to mc0:/ (Berion); marked saves of other or mixed formats too.
-			 * Rows stay visible, dimmed, with the reason. */
-			for (port = 0; npsu + nsav > 0 && port < 2; port++) {
-				int type = 0, present = filerRootMcPresent(port, &type, NULL), ok = present > 0 && type == 2;
-				static const char *const labels[] = {"Extract to mc0:/", "Extract to mc1:/"};
+			npsu = psuTargets(psu_idx, MAX_ENTRY);
+			count = npsu;
+			if (count == 0 && source_unit < 0 && strncmp(fb.dir, "vmc", 3))
+				count = saveFileTargets(psu_idx, MAX_ENTRY);
+			/* Show empty built-in slots as before. Extra slots follow the
+			 * device list and appear only when a card has answered. */
+			for (unit = 0; count > 0 && unit < MC_UNITS; unit++) {
+				int type = 0, present, ok;
 
-				ADD(DI_MC, labels[port],
-				    ok ? (npsu > 1 || nsav ? marked : "straight onto the card") : present > 0 ? "not a PS2 card" : "no card",
-				    !ok, nsav ? (port == 0 ? F_SAVES_MC0 : F_SAVES_MC1) : port == 0 ? F_PSU_MC0 : F_PSU_MC1);
+				if (unit == source_unit)
+					continue;
+				present = filerRootMcPresent(unit, &type, NULL);
+				ok = present > 0 && type == sceMcTypePS2;
+				if (MC_UNIT_SLOT(unit) == 0)
+					snprintf(extract_labels[unit], sizeof(extract_labels[unit]), "Extract to mc%d:/", unit);
+				else if (present == 1)
+					snprintf(extract_labels[unit], sizeof(extract_labels[unit]), "Extract to mc%d:/ (%d-%c)",
+					         unit, MC_UNIT_PORT(unit) + 1, 'A' + MC_UNIT_SLOT(unit));
+				else
+					continue;
+				ADD(DI_MC, extract_labels[unit],
+				    ok ? (count > 1 ? marked : "straight onto the card") : present > 0 ? "not a PS2 card" : "no card",
+				    !ok, F_EXTRACT_SAVE_TO_MC + unit);
 			}
 		}
 		if ((nsave = saveFileTargets(sv_idx, MAX_ENTRY)) > 0)
@@ -3155,6 +3164,15 @@ static void actionsMenu(void)
 	r = dashModalMenu(localizeDashboardText("File Browser"), fb.dir[0] ? fb.dir : localizeDashboardText("Devices"), items, n, 0);
 	if (r < 0 || items[r].disabled)
 		return;
+	if (ids[r] >= F_EXTRACT_SAVE_TO_MC) {
+		int unit = ids[r] - F_EXTRACT_SAVE_TO_MC;
+
+		if (npsu > 0)
+			opExtractPsuTo(unit);
+		else
+			opImportSavesTo(unit);
+		return;
+	}
 	switch (ids[r]) {
 		case F_OPEN:
 			activate();
@@ -3176,16 +3194,6 @@ static void actionsMenu(void)
 			break;
 		case F_PSU:
 			opPaste(PASTE_PSU);
-			break;
-		case F_PSU_MC0:
-			opExtractPsuTo(0);
-			break;
-		case F_PSU_MC1:
-			opExtractPsuTo(1);
-			break;
-		case F_SAVES_MC0:
-		case F_SAVES_MC1:
-			opImportSavesTo(ids[r] == F_SAVES_MC1);
 			break;
 		case F_DELETE:
 			opDelete();

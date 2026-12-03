@@ -892,7 +892,7 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 
 	strcpy(tmp, out);
 	genLimObjName(tmp, 0);  //the name it gets there: a new name can name the source once cut to fit
-	if (!strcmp(in, out) || !strcmp(in, tmp)) {
+	if (PasteMode != PM_PSU_BACKUP && (!strcmp(in, out) || !strcmp(in, tmp))) {
 		if (PSU_restart_f)  //the first pass found them different: a mapping changed under the open .psu
 			return copyMapFailed(recurses);
 		return COPY_KEPT_DESTINATION;  //in and out are the same: nothing to copy, nor for a Move to delete
@@ -952,6 +952,14 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 				move_manifest.error = -ENOTSUP;
 		}
 		if (PasteMode == PM_PSU_BACKUP) {
+			int card_backup = mcPathUnit(outPath) >= 0;
+			size_t in_length = strlen(in);
+
+			if (card_backup && !strncmp(outPath, in, in_length) && outPath[in_length] == '/') {
+				filerCopyDiagStage("Destination is inside the source save");
+				ret = copyDiagFail(-EINVAL);
+				goto folder_exit;
+			}
 			i = strlen(out) - 1;
 			if (out[i] == '/')
 				out[i] = 0;
@@ -993,7 +1001,7 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 			}
 			//Here a timestamp has been added to the name if requested by PSU_DateNames
 
-			genLimObjName(tmp, 4);  //Limit name to leave room for 4 characters more
+			genLimObjName(tmp, card_backup ? 5 : 4);  //The card rename needs room for the terminator too.
 			strcat(tmp, ".psu");    //add the PSU file extension
 #if defined(ETH) || defined(UDPFS)
 			if (!strncmp(tmp, "host:/", 6))
@@ -1003,9 +1011,15 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 			//another save (or a file that is no PSU) of that name stays, and this one
 			//is named after its folder too, as PSU_HugeNames names it: replacing that
 			//backup would lose the other save after a Move
-			if (!psu_huge && fileShowTitles() && file.title[0] && psu_backup_holds_other_save(tmp, mcT_head_p)) {
-				psu_huge = 1;
-				goto psu_backup_name;
+			if ((card_backup || (!psu_huge && fileShowTitles() && file.title[0])) &&
+			    psu_backup_holds_other_save(tmp, mcT_head_p)) {
+				if (!psu_huge && fileShowTitles() && file.title[0]) {
+					psu_huge = 1;
+					goto psu_backup_name;
+				}
+				filerCopyDiagStage("A different backup or file uses this PSU name");
+				ret = copyDiagFail(-EEXIST);
+				goto folder_exit;
 			}
 			if (setting->PSU_DateNames && setting->PSU_NoOverwrite) {
 				if (0 <= (out_fd = genOpen(tmp, FIO_O_RDONLY))) {  //Name conflict ?

@@ -546,8 +546,8 @@ lines = run(mc1mix, "c0")                                                # decli
 assert not kind(lines, "MESSAGE|") and not kind(lines, "MCFREE|") and mc_tree(1) == tree
 
 _br = (root / "src/dash_browser.c").read_text(encoding="utf-8")
-assert "dashCardImportMany(fb.dir, names, m, -1);" in _br and "dashCardImportMany(fb.dir, names, n, port);" in _br
-assert "nsav ? (port == 0 ? F_SAVES_MC0 : F_SAVES_MC1)" in _br and "filerConfirmExploitModify(dest, NULL) <= 0" in _br
+assert "dashCardImportMany(fb.dir, names, m, -1);" in _br and "dashCardImportMany(fb.dir, names, n, unit);" in _br
+assert "opImportSavesTo(unit);" in _br and "filerConfirmExploitModify(dest, NULL) <= 0" in _br
 assert "mcSaveFormatKnownExt(dot)" in _br   # marked files only, by extension
 
 # 9. safety copies are pruned to the newest ten, and only ours

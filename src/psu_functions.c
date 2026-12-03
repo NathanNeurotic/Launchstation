@@ -1,5 +1,6 @@
 #include "psu_functions.h"
 #include "init.h"
+#include "mc_unit.h"
 #include <string.h>
 
 #define PSU_HEADER_SIZE ((int)sizeof(psu_header))
@@ -60,8 +61,12 @@ int psu_backup_holds_other_save(const char *path, const mcT_header *folder_stats
 	int fd, other;
 
 	fd = genOpen(path, FIO_O_RDONLY);
-	if (fd < 0)
-		return 0;  //nothing there
+	if (fd < 0) {
+		iox_stat_t stat;
+
+		/* An unreadable card entry must not be treated as an empty name. */
+		return mcPathUnit(path) >= 0 && genGetStat(path, &stat) != -ENOENT;
+	}
 	other = genRead(fd, (void *)&psu_head, sizeof(psu_head)) != PSU_HEADER_SIZE ||
 	        !(psu_head.attr & sceMcFileAttrSubdir) ||
 	        strncmp((const char *)psu_head.name, (const char *)folder_stats->name, sizeof(psu_head.name));
@@ -234,7 +239,6 @@ int psu_backup_finalize_root_image(int out_fd, const char *path, const mcT_heade
 	psu_header psu_head;
 	int result, closed;
 
-	genLseek(out_fd, 0, SEEK_SET);
 	clear_psu_header(&psu_head);
 	psu_head.attr = folder_stats->attr;
 	psu_head.size = psu_content;
@@ -243,7 +247,7 @@ int psu_backup_finalize_root_image(int out_fd, const char *path, const mcT_heade
 	memcpy(psu_head.name, folder_stats->name, sizeof(psu_head.name));
 	psu_head.unknown_1_u16 = folder_stats->unknown_1_u16;
 	psu_head.unknown_2_u64 = folder_stats->unknown_2_u64;
-	result = genWrite(out_fd, (void *)&psu_head, sizeof(psu_head));
+	result = genLseek(out_fd, 0, SEEK_SET) == 0 ? genWrite(out_fd, (void *)&psu_head, sizeof(psu_head)) : -EIO;
 	result = (result == PSU_HEADER_SIZE) ? 0 : (result < 0 ? result : -EIO);
 	genLseek(out_fd, 0, SEEK_END);
 	closed = genClose(out_fd);
