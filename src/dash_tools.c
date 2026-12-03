@@ -907,15 +907,46 @@ typedef struct {
 	int out_size;
 } UpdateJob;
 
+static int updateFetchRelease(UpdateJob *j)
+{
+#ifdef LS_VARIANT
+	/* The modular release holds about 190 files, so GitHub's release JSON is
+	 * larger than CLOUD_HTTP_BODY_MAX. CI publishes MODULAR.json beside them:
+	 * target_commitish plus each variant PSU's name, size and SHA-256 digest,
+	 * in the API's own form, so the parsers below read it unchanged. */
+	char *body = malloc(CLOUD_HTTP_BODY_MAX + 1);
+	int size = 0;
+
+	if (body == NULL) {
+		snprintf(j->out, j->out_size, "Not enough memory for the update check.");
+		return -1;
+	}
+	if (cloudHttpDownloadMem("https://github.com/NathanNeurotic/Launchstation/releases/download/"
+	                         SELF_UPDATE_TAG "/MODULAR.json",
+	                         (unsigned char *)body, CLOUD_HTTP_BODY_MAX, j->ca_path, &size, NULL,
+	                         j->out, j->out_size) < 0) {
+		free(body);
+		return -1;
+	}
+	body[size] = '\0';
+	j->response->status = 200;
+	j->response->body = body;
+	j->response->body_len = size;
+	return 0;
+#else
+	return cloudHttpRequest("GET", "api.github.com",
+	                        "/repos/NathanNeurotic/Launchstation/releases/tags/" SELF_UPDATE_TAG,
+	                        j->headers, NULL, 0, j->ca_path, j->response,
+	                        j->out, j->out_size);
+#endif
+}
+
 static void updateJobRun(void *arg)
 {
 	UpdateJob *j = arg;
 
 	if (j->kind == 0)
-		j->ret = cloudHttpRequest("GET", "api.github.com",
-		                          "/repos/NathanNeurotic/Launchstation/releases/tags/latest",
-		                          j->headers, NULL, 0, j->ca_path, j->response,
-		                          j->out, j->out_size);
+		j->ret = updateFetchRelease(j);
 	else if (j->kind == 1)
 		j->ret = updateCommitRelation(GIT_HASH, j->latest, j->ca_path, j->headers,
 		                              j->out, j->out_size);

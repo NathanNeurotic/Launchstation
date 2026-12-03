@@ -41,7 +41,8 @@ assert "cloudGoogleSyncBackupRoot" in tools
 assert "total.candidates == 0" in tools
 assert "!j->total.candidates" in tools
 assert "No cloud upload was attempted." in tools
-assert "/repos/NathanNeurotic/Launchstation/releases/tags/latest" in tools
+assert '"/repos/NathanNeurotic/Launchstation/releases/tags/" SELF_UPDATE_TAG' in tools
+assert '#define SELF_UPDATE_TAG "latest"' in (root / "include/self_update.h").read_text()
 assert '"WLE-UPDATE-CA.PEM"' in tools
 assert "releaseJsonString" in tools
 

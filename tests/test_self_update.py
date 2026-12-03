@@ -65,7 +65,7 @@ assert update_ca.count("-----BEGIN CERTIFICATE-----") >= 2
 
 # Controller variants select matching package and ELF names.
 header = (root / "include/self_update.h").read_text()
-assert '#ifdef DS34' in header
+assert '#elif defined(DS34)' in header
 assert '"APP_LAUNCHSTATION-DS"' in header and '"APP_LAUNCHSTATION"' in header
 assert '"LAUNCHSTATION-DS.ELF"' in header and '"LAUNCHSTATION.ELF"' in header
 assert 'releaseAssetDigest(response.body, SELF_UPDATE_ASSET' in tools

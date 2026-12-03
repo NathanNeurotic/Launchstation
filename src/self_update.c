@@ -11,7 +11,7 @@
 #include <malloc.h>
 #include <ctype.h>
 
-#define UPDATE_ELF_URL "https://github.com/NathanNeurotic/Launchstation/releases/download/latest/" SELF_UPDATE_ASSET
+#define UPDATE_ELF_URL "https://github.com/NathanNeurotic/Launchstation/releases/download/" SELF_UPDATE_TAG "/" SELF_UPDATE_ASSET
 #define UPDATE_MAX_ELF (16 * 1024 * 1024)
 #define UPDATE_SPACE_MARGIN (32 * 1024) /* card cluster rounding and directory entries */
 /* Heap that must stay free beside a RAM download, for TLS, drawing and
