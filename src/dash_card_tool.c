@@ -1993,7 +1993,7 @@ void dashCardTool(const char *image)
 {
 	CardIo io;
 	McViewArcade arcade;
-	char path[MAX_PATH], subtitle[96];
+	char path[MAX_PATH], subtitle[160]; /* stats, then the arcade ID and the longest game name */
 	uint32_t freec = 0, total = 0;
 	int r, n, found, is_arcade, i, sel = 0, writable;
 

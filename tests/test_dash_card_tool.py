@@ -124,6 +124,7 @@ for filename, ecc, title_id, game, header, tail in (
     ("unknown.ps2", True, b"NM99999", "unknown game", arcade_header, b""),
     # trailing blanks after the marker, and a file longer than the read buffer
     ("spaced.bin", False, b"NM00012", "Time Crisis 3", b"#PS2 Arcade Title.txt \t\r\n", b"\r\n" + b"x" * 600),
+    ("longname.ps2", True, b"NM00035", "The Battle of YuYu Hakusho - Deathmatch! Dark Martial Arts Association", arcade_header, b""),
 ):
     p = "mass:/" + filename
     c = fx.Card(8, ecc)
@@ -149,7 +150,8 @@ for root_title in (None, b"TITLE:NM00007\n", arcade_header + b"TITLE:\n",
         c.root.append((fx.MODE_FILE, len(root_title), c.add_file(root_title), "title.txt"))
     put(p, c.finish())
     lines = run(p)
-    assert kind(lines, "MENU|regular.mcd|1 save, "), lines
+    menu = kind(lines, "MENU|regular.mcd|1 save, ")
+    assert menu and " - arcade " not in menu[0].split("|")[2], lines
 host(p).unlink()
 
 # 2. copy A -> B: the save lands, B's old bytes are in WLE-Safety, A is untouched
