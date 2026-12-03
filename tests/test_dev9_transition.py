@@ -51,6 +51,7 @@ static const char *ftpd_args;
 static int pcCardCfOwnsBus(void) { return cf_owned; }
 static int switchNetworkStack(int mode) { assert(mode==NETWORK_STACK_ETH); return network_allowed; }
 static void showLoadingModulesMsg(const char *name) { (void)name; }
+static void DashStorageProbeStatus(const char *text) { (void)text; }
 static void ensureCoreIoStackReady(void) {}
 static void setupPowerOff(void) { power_calls++; }
 static void load_pflash(void) { flash_calls++; xfromserv_loaded=1; }
