@@ -160,9 +160,7 @@ static u8 have_cdvd = 0;
 static u8 have_usbd = 0;
 #ifdef DS34
 static u8 have_ds34 = 0;
-#ifdef DS34
 static u8 have_gipusb = 0;
-#endif
 #endif
 static u8 have_usb_mass = 0;
 
@@ -1568,8 +1566,6 @@ static void loadUsbDModule(void)
 }
 //------------------------------
 //endfunc loadUsbDModule
-//---------------------------------------------------------------------------
-//---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 /* fileXioGetStat with a real deadline. The library call waits inside the
  * RPC forever when a wedged slot never answers, freezing the console; this
