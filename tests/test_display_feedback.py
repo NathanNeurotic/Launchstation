@@ -127,7 +127,10 @@ with tempfile.TemporaryDirectory(prefix="display-", dir=build) as tmp:
     subprocess.run([str(exe)], check=True)
 
 font = (root / "src/dash_font.c").read_text()
-assert "top = dashGfxTextY(y + sel.yshift);" in function(font, "static float drawRun(")
+draw_run = function(font, "static float drawRun(")
+assert "const float center = y + 16.0f * scale;" in draw_run
+assert "y += dashGfxTextY(center) - center;" in draw_run
+assert "top = y + sel.yshift;" in draw_run
 assert "TV_mode_480P,\n\tTV_mode_576P," in (root / "include/launchelf.h").read_text()
 assert gs.count("case TV_mode_576P:") == 2  # initial setup and live changes
 assert '"VGA", "480p", "576p"' in (root / "src/dash_settings.c").read_text()
