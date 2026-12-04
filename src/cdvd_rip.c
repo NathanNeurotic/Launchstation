@@ -61,7 +61,7 @@ int cdvdRipTitleLookup(const char *list, size_t len, const char *id, char *out, 
 	return 0;
 }
 
-void cdvdRipFileName(const char *id, const char *title, char *out, size_t size)
+void cdvdRipFileName(const char *id, const char *title, const char *ext, char *out, size_t size)
 {
 	size_t n;
 	const char *s;
@@ -93,9 +93,102 @@ void cdvdRipFileName(const char *id, const char *title, char *out, size_t size)
 			n--;
 		out[n] = '\0';
 	}
-	if (n + 5 > size)
-		n = size - 5;
-	strcpy(out + n, ".iso");
+	if (n + strlen(ext) + 2 > size)
+		n = size - strlen(ext) - 2;
+	out[n] = '.';
+	strcpy(out + n + 1, ext);
+}
+
+static int bcd(unsigned char b)
+{
+	return (b >> 4) > 9 || (b & 15) > 9 ? -1 : (b >> 4) * 10 + (b & 15);
+}
+
+/* BCD absolute time to LBA; -1 when it is not BCD or before 00:02:00 */
+static int64_t msfLba(const unsigned char *m)
+{
+	int mi = bcd(m[0]), se = bcd(m[1]), fr = bcd(m[2]);
+	if (mi < 0 || se < 0 || fr < 0 || se > 59 || fr > 74)
+		return -1;
+	return ((int64_t)mi * 60 + se) * 75 + fr - 150;
+}
+
+int cdvdRipTocParse(const unsigned char toc[1024], CdvdRipTrack tracks[99], uint32_t *leadout)
+{
+	int first = -1, last = -1, i, n;
+	int64_t end = -1;
+	unsigned char seen[100] = {0};
+
+	for (i = 0; i < 102; i++) {
+		const unsigned char *e = toc + i * 10;
+		int point = e[2];
+		if (point == 0xA0)
+			first = bcd(e[7]);
+		else if (point == 0xA1)
+			last = bcd(e[7]);
+		else if (point == 0xA2)
+			end = msfLba(e + 7);
+		else if (bcd(point) > 0) {
+			int t = bcd(point);
+			int64_t lba = msfLba(e + 7);
+			if (seen[t] || lba < 0)
+				return 0;
+			seen[t] = 1;
+			tracks[t - 1].number = t;
+			tracks[t - 1].audio = !(e[0] & 0x40);
+			tracks[t - 1].lba = (uint32_t)lba;
+		}
+	}
+	if (first != 1 || last < 1 || end <= 0)
+		return 0;
+	n = last;
+	for (i = 0; i < n; i++)
+		if (!seen[i + 1] || tracks[i].lba >= end || (i && tracks[i].lba <= tracks[i - 1].lba))
+			return 0;
+	*leadout = (uint32_t)end;
+	return n;
+}
+
+int cdvdRipCueSheet(const char *bin, const CdvdRipTrack *tracks, int n, char *out, size_t size)
+{
+	size_t len;
+	int i, w;
+
+	w = snprintf(out, size, "FILE \"%s\" BINARY\r\n", bin);
+	if (w < 0 || (size_t)w >= size)
+		return -1;
+	len = (size_t)w;
+	for (i = 0; i < n; i++) {
+		uint32_t f = tracks[i].lba;
+		w = snprintf(out + len, size - len, "  TRACK %02d %s\r\n    INDEX 01 %02u:%02u:%02u\r\n", tracks[i].number,
+		             tracks[i].audio ? "AUDIO" : "MODE2/2352", (unsigned)(f / 4500), (unsigned)(f / 75 % 60),
+		             (unsigned)(f % 75));
+		if (w < 0 || (size_t)w >= size - len)
+			return -1;
+		len += (size_t)w;
+	}
+	return (int)len;
+}
+
+static void le32(unsigned char *b, uint32_t v)
+{
+	b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8);
+	b[2] = (unsigned char)(v >> 16); b[3] = (unsigned char)(v >> 24);
+}
+
+void cdvdRipVcdHeader(const unsigned char toc[1024], uint32_t sectors, unsigned char out[0x410])
+{
+	memset(out, 0, 0x410);
+	memcpy(out, toc, 1024);
+	le32(out + 0x408, sectors);
+	le32(out + 0x40C, sectors);
+}
+
+void cdvdRipRawSector(const unsigned char in[2340], unsigned char out[2352])
+{
+	static const unsigned char sync[12] = {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+	memcpy(out, sync, 12);
+	memcpy(out + 12, in, 2340);
 }
 
 static void megabytes(uint64_t bytes, char *out, size_t size)

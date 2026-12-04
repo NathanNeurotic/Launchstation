@@ -49,14 +49,53 @@ int main(void)
 	/* the list may end without a newline, and a shorter ID must not match a longer one */
 	assert(cdvdRipTitleLookup(list, strlen(list), "SLUS_203.2", out, sizeof(out)) && !strcmp(out, "Short"));
 
-	cdvdRipFileName("SCES_527.58", NULL, out, sizeof(out)); assert(!strcmp(out, "SCES_527.58.iso"));
-	cdvdRipFileName("SCES_527.58", "The Getaway: Black Monday", out, sizeof(out));
+	cdvdRipFileName("SCES_527.58", NULL, "iso", out, sizeof(out)); assert(!strcmp(out, "SCES_527.58.iso"));
+	cdvdRipFileName("SCES_527.58", "The Getaway: Black Monday", "iso", out, sizeof(out));
 	assert(!strcmp(out, "SCES_527.58.The Getaway - Black Monday.iso"));
-	cdvdRipFileName("SLPS_251.43", ".hack//Akusei Hen'i Vol. 2", out, sizeof(out));
+	cdvdRipFileName("SLPS_251.43", ".hack//Akusei Hen'i Vol. 2", "iso", out, sizeof(out));
 	assert(!strcmp(out, "SLPS_251.43.hackAkusei Hen'i Vol. 2.iso"));
-	cdvdRipFileName("SLUS_1", "A <b>?*|\"\\ c...", out, sizeof(out)); assert(!strcmp(out, "SLUS_1.A b c.iso"));
-	cdvdRipFileName("SLUS_1", "\xc3\xa9", out, sizeof(out)); assert(!strcmp(out, "SLUS_1.iso"));
-	cdvdRipFileName("SLUS_203.27", "Aggressive Inline", out, 20); assert(strlen(out) == 19 && !strcmp(out + 15, ".iso"));
+	cdvdRipFileName("SLUS_1", "A <b>?*|\"\\ c...", "VCD", out, sizeof(out)); assert(!strcmp(out, "SLUS_1.A b c.VCD"));
+	cdvdRipFileName("SLUS_1", "\xc3\xa9", "iso", out, sizeof(out)); assert(!strcmp(out, "SLUS_1.iso"));
+	cdvdRipFileName("SLUS_203.27", "Aggressive Inline", "iso", out, 20); assert(strlen(out) == 19 && !strcmp(out + 15, ".iso"));
+
+	/* PS1: a data track and two audio tracks */
+	{
+		unsigned char toc[1024], hdr[0x410], raw[2352], in[2340];
+		CdvdRipTrack t[99];
+		uint32_t lead = 0;
+		char cue[512];
+		int n;
+		memset(toc, 0, sizeof(toc));
+		/* A0 first track 1, A1 last track 3, A2 lead-out 30:00:00 */
+		toc[0] = 0x41; toc[2] = 0xA0; toc[7] = 0x01; toc[8] = 0x20;
+		toc[10] = 0x01; toc[12] = 0xA1; toc[17] = 0x03;
+		toc[20] = 0x01; toc[22] = 0xA2; toc[27] = 0x30;
+		/* tracks out of order on purpose: found by point, not by slot */
+		toc[30] = 0x01; toc[32] = 0x03; toc[37] = 0x25; toc[38] = 0x00; toc[39] = 0x10; /* 25:00:10 */
+		toc[40] = 0x41; toc[42] = 0x01; toc[37 + 10] = 0x00; toc[48] = 0x02; toc[49] = 0x00; /* 00:02:00 = LBA 0 */
+		toc[50] = 0x01; toc[52] = 0x02; toc[57] = 0x20; toc[58] = 0x14; toc[59] = 0x74; /* 20:14:74 */
+		n = cdvdRipTocParse(toc, t, &lead);
+		assert(n == 3 && lead == 30 * 4500 - 150);
+		assert(!t[0].audio && t[0].lba == 0 && t[1].audio && t[1].lba == (20 * 60 + 14) * 75 + 74 - 150 &&
+		       t[2].audio && t[2].lba == 25 * 4500 + 10 - 150);
+		assert(cdvdRipCueSheet("SLUS_007.52.Thrill Kill.bin", t, n, cue, sizeof(cue)) > 0);
+		assert(!strcmp(cue, "FILE \"SLUS_007.52.Thrill Kill.bin\" BINARY\r\n"
+		                    "  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"
+		                    "  TRACK 02 AUDIO\r\n    INDEX 01 20:12:74\r\n"
+		                    "  TRACK 03 AUDIO\r\n    INDEX 01 24:58:10\r\n"));
+		assert(cdvdRipCueSheet("x.bin", t, n, cue, 40) == -1);
+		cdvdRipVcdHeader(toc, lead, hdr);
+		assert(!memcmp(hdr, toc, 1024) && hdr[0x408] == (lead & 0xff) && hdr[0x409] == (lead >> 8 & 0xff) &&
+		       !memcmp(hdr + 0x408, hdr + 0x40C, 4) && hdr[0x400] == 0);
+		/* a missing track, a bad lead-out or non-BCD time is refused */
+		toc[42] = 0x00; assert(cdvdRipTocParse(toc, t, &lead) == 0); toc[42] = 0x01;
+		toc[27] = 0x00; assert(cdvdRipTocParse(toc, t, &lead) == 0); toc[27] = 0x30;
+		toc[58] = 0x1A; assert(cdvdRipTocParse(toc, t, &lead) == 0); toc[58] = 0x14;
+		assert(cdvdRipTocParse(toc, t, &lead) == 3);
+		memset(in, 0x5a, sizeof(in));
+		cdvdRipRawSector(in, raw);
+		assert(raw[0] == 0 && raw[1] == 0xff && raw[10] == 0xff && raw[11] == 0 && raw[12] == 0x5a && raw[2351] == 0x5a);
+	}
 
 	cdvdRipProgressText(0, 4370ull << 20, 0, out, sizeof(out)); assert(!strcmp(out, "0 of 4,370 MB"));
 	cdvdRipProgressText(52ull << 20, 4370ull << 20, 10000, out, sizeof(out));
