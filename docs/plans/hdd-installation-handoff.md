@@ -219,6 +219,29 @@ console HDD boot flags, physical adapters and >2 TiB support need separate
 hardware evidence. Do not mark formats or installers console-verified until
 those results exist.
 
+## Parity goals added 2026-12-03
+
+These come from tester screenshots of another dashboard's HDD Manager and
+Tools > CDVD Ripper, and from a tester chat (R3Z3N, Berion). They are goals for
+this PR. Everything is written here from scratch; no code is taken from that
+dashboard. Status is against `master` at `328ff07`.
+
+| Goal | Status | Notes and acceptance |
+| --- | --- | --- |
+| Rename partition | PRESENT | `A_RENAME` in `src/dash_hdd.c`. |
+| Hide / show in HOSDMenu HDD Browser | PRESENT | `A_VISIBILITY`. |
+| Install apps from PSU (8 MiB launcher) | PRESENT | `A_INSTALL_APP`. |
+| Game mini partitions (8 MiB launcher per game) | PRESENT | `A_INSTALL_GAME`, "Add PS2 games to the HDD menu...". Check that a multi-select of many games makes one launcher each and skips games that already have one. |
+| Inject APA header, Edit SYSTEM.CNF, HDD status, Refresh | PRESENT | Format is shown in the header and in HDD status, e.g. "APA-Jail (APA + exFAT)". |
+| Enable console HDD boot flag | PRESENT | `hddEnableBootFlag` (`src/hdd_install_boot.c`), same config write as FMCB's `EnableHDDBooting`; opt-in row with read-back. Some phats ship with it off. |
+| HDD-OSD save attributes on `hdd0:__common` | PARTIAL | Paste sets 0xC4A7 / 0xC4AF only on the second-level folder (as wLaunchELF_ISR PR 100). Berion found HDD OSD 1.10U also needs it on the parent (e.g. `APPS`). Goal: when the second-level folder gets it, give the parent the same attribute. |
+| Partition dates | MISSING | List `PP.*` partitions newest first; pick up and move, mark several, save. Writes only the creation time of `PP.*` partitions (never `__*` or other partitions) so PSBBN DP and HDD-OSD Browser 2.0 show apps in the chosen order. Read each header back after writing. |
+| Update PSBBN DP | MISSING | Run PSBBN DP's own update on an installed drive. Keep its online updater as the source; no update logic of our own beyond fetching and applying its package. |
+| CDVD Ripper: PS2 disc to ISO | MISSING | Tools > CDVD Ripper. Targets: `ata0:` (exFAT), USB, network shares, and an HDL/APA game partition. Name pre-filled from the title ID (e.g. `SCES_527.58`) plus the game name from the network title list when online, otherwise the user types it. Progress bar, average speed, time left, Cancel, and "Continue in background". A cancelled or failed rip removes its partial file. Read errors are retried and then reported with the sector number, never padded silently. |
+| PS1 disc to BIN+CUE or VCD | MISSING | Raw 2352-byte sectors (2336 is the minimum POPStarter accepts). BIN+CUE: tracks in the `.bin`, track list in the `.cue`. VCD: the full TOC header in front of the image, as POPStarter expects. Multi-track (CDDA) discs keep every track. |
+
+None of this is tested on PCSX2 or a real PS2 yet.
+
 ## References and entry points
 
 - Berion's PS2 HDD Helper DLC22 formatter and Tasker, the supplied R4D archives,
