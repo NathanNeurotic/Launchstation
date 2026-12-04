@@ -155,18 +155,18 @@ jobs:
           build="$(git rev-list --count HEAD)"
           notes="${RUNNER_TEMP}/modular-notes.md"
           {
-            printf 'Modular Launchstation builds from build %s (%s). Pick the features you want; each build updates itself from this release.\n\n' "${build}" "${SHA}"
+            printf 'Modular Launchstation builds from build %s (%s). Pick the features you want. Network-enabled builds update from this release.\n\n' "${build}" "${SHA}"
             printf 'Each name lists the features it has: **NT** network, **DS** DS3/DS4 pads, **MM** MMCE, **MX** MX4SIO, **PX** PSX DESR extras (XFROM flash and DVR HDD), **IL** i.LINK. **CORE** has none of them. USB, HDD, memory cards and exFAT are in every build.\n\n'
             printf 'Builds without NT have no updater: download them again to update. The full builds are the standard and DS downloads on the [latest release](https://github.com/%s/releases/tag/latest).\n\n' "${GITHUB_REPOSITORY}"
             printf 'Not tested on a PS2.\n'
           } > "${notes}"
           # The updaters download APP_LAUNCHSTATION-<code>-<commit>.psu, the package MODULAR.json
-          # names, so publishing never changes bytes a published manifest points at. The plain
-          # names are the human downloads. The previous commit's packages stay for clients that
-          # read the old manifest; older ones are removed.
+          # names, so publishing never changes bytes a published manifest points at. Keep the
+          # previous commit's packages for clients that already read its manifest. Only NT
+          # builds have an updater; offline builds use the same plain downloads as before.
           short="${SHA:0:12}"
           mkdir -p "${RUNNER_TEMP}/versioned"
-          for psu in artifacts/APP_LAUNCHSTATION-*.psu; do
+          for psu in artifacts/APP_LAUNCHSTATION-NT*.psu; do
             cp "${psu}" "${RUNNER_TEMP}/versioned/$(basename "${psu}" .psu)-${short}.psu"
           done
           versioned=("${RUNNER_TEMP}"/versioned/*.psu)
