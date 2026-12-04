@@ -20,6 +20,8 @@ typedef struct
 	u32			post;			// offset/post....
 	u16			nsub;
 	u16			type;
+	u16         hdl_pending;
+	u16         hdl_part; /* 0 uses the normal header area; otherwise extent index + 1. */
 	char		id[APA_IDMAX];
 	apa_sub_t parts[APA_MAXSUB+1];	// Partition data (0 = main partition, 1+ = sub-partition)
 } hdd_file_slot_t;

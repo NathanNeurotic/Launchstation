@@ -1,6 +1,7 @@
 #include "hdd_install.h"
 #include "install_tar.h"
 #include <ctype.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,8 +35,13 @@ int hddInstallNeedsAsset(unsigned flags, unsigned asset)
 }
 int hddInstallSelectedAsset(const HddInstall *in, unsigned asset)
 {
+    int update = (in->flags & HDD_INSTALL_UPDATE) != 0;
+    /* An update fetches its kernel with the Enter-button textures, and only
+     * the archives newer than the installed ones once those are known. */
+    if (update && in->update_assets && (asset == HI_SYSTEM || asset == HI_LANGUAGE || asset == HI_CHANNELS))
+        return !!(in->update_assets & (1u << asset));
     if (asset == HI_CHANNELS || asset == HI_KERNEL_JPN)
-        return (in->flags & HDD_INSTALL_PSBBN) && !strcmp(in->language.code, "jpn");
+        return (in->flags & HDD_INSTALL_PSBBN) && !strcmp(in->language.code, "jpn") && !(update && asset == HI_KERNEL_JPN);
     /* PSBBN profiles reuse the extras slot for DP's Ember BIOS dep.zip. */
     if (asset == HI_EXTRAS && (in->flags & HDD_INSTALL_PSBBN) && in->game_launcher >= HDD_GAME_RIPTOPL) return 1;
     return hddInstallNeedsAsset(in->flags, asset);
@@ -453,6 +459,7 @@ static void archiveVersion(const char *name, char version[16])
     else n--; /* the dot before tar.gz */
     memcpy(version, v ? v + 2 : "", n); version[n] = 0;
 }
+void hddInstallArchiveVersion(const char *name, char version[16]) { archiveVersion(name, version); }
 /* Same keys and order as DP's PSBBN-Installer.sh and HOSDMenu-Installer.sh.
  * psbbn is NULL when only HOSDMenu is installed. */
 static int versionText(const char *psbbn, const char *language, const char *channels, const char *code,
@@ -491,6 +498,162 @@ int hddInstallRepairVersionText(const char *osd_language, unsigned apa_mb, const
     if (osd_language && !strncmp(osd_language, "jap", 3)) memcpy(code, "jpn", 3);
     else if (osd_language && strspn(osd_language, "abcdefghijklmnopqrstuvwxyz") == 3) memcpy(code, osd_language, 3);
     return versionText(osd_language ? "4.0.0" : NULL, "", "", code, apa_mb, osdmenu, out, capacity);
+}
+
+/* "KEY = value" as DP reads it: awk -F' *= *' '$1=="KEY"{print $2}'. */
+static int versionValue(const char *text, const char *key, char *value, size_t capacity)
+{
+    size_t n = strlen(key);
+    *value = 0;
+    for (const char *line = text; line && *line; line = strchr(line, '\n'), line = line ? line + 1 : NULL) {
+        const char *p = line, *end;
+        if (strncmp(p, key, n)) continue;
+        p += n; while (*p == ' ') p++;
+        if (*p != '=') continue;
+        p++; while (*p == ' ') p++;
+        end = p + strcspn(p, " =\r\n");
+        if ((size_t)(end - p) >= capacity) return -EINVAL;
+        memcpy(value, p, end - p); value[end - p] = 0;
+        return 1;
+    }
+    return 0;
+}
+/* sort -V for DP's dotted versions: <0, 0 or >0. */
+static int versionCompare(const char *a, const char *b)
+{
+    while (*a || *b) {
+        if (!*a || !*b) return *a ? 1 : -1;
+        if (isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
+            unsigned long x = strtoul(a, (char **)&a, 10), y = strtoul(b, (char **)&b, 10);
+            if (x != y) return x < y ? -1 : 1;
+        } else {
+            if (*a != *b) return (unsigned char)*a < (unsigned char)*b ? -1 : 1;
+            a++; b++;
+        }
+    }
+    return 0;
+}
+int hddInstallUpdatePlan(const char *text, HddInstall *in, char installed[16])
+{
+    static const char *const languages[] = {"jpn", "ger", "ita", "por", "spa", "fre", "hun", "rus"};
+    char language[8], enter[8];
+    size_t n;
+    if (!text || !in || !installed) return -EINVAL;
+    n = strcspn(text, "\r\n");
+    if (!n || n >= 16) return -ENOENT;
+    memcpy(installed, text, n); installed[n] = 0;
+    if (strspn(installed, "0123456789.") != n) return -ENOENT;
+    /* Older releases need DP's own clean-up of files and partitions. */
+    if (versionCompare(installed, "4.0.0") < 0) return -EOPNOTSUPP;
+    if (versionValue(text, "LANG", language, sizeof(language)) < 0 ||
+        versionValue(text, "ENTER", enter, sizeof(enter)) < 0 ||
+        versionValue(text, "SCREEN", in->screen, sizeof(in->screen)) < 0) return -EINVAL;
+    strcpy(in->language.code, "eng");
+    for (unsigned i = 0; i < sizeof(languages) / sizeof(*languages); i++)
+        if (!strcmp(language, languages[i])) strcpy(in->language.code, language);
+    int jpn = !strcmp(in->language.code, "jpn");
+    in->enter = !strcmp(enter, "O") || (!*enter && jpn) ? 'O' : !strcmp(enter, "X") || !*enter ? 'X' : 0;
+    /* DP deletes and recreates __linux.6 and __linux.9 below 4.1.0. */
+    in->recreate = versionCompare(installed, "4.1.0") < 0 ? (1u << 4) | (1u << 6) : 0;
+    return 0;
+}
+int hddInstallUpdateNeeded(const char *text, HddInstall *in)
+{
+    char latest[16], current[16];
+    unsigned count = 0, assets = 0;
+    const char *keys[] = {NULL, "LANG_VER", "CHAN_VER"};
+    in->update_assets = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        unsigned asset = i == 2 ? HI_CHANNELS : HI_SYSTEM + i;
+        if (!hddInstallSelectedAsset(in, asset)) continue;
+        archiveVersion(i == 2 ? in->channels : in->archives[i], latest);
+        if (!*latest) return -EINVAL;
+        if (!keys[i]) { size_t n = strcspn(text, "\r\n"); if (n >= sizeof(current)) n = 0; memcpy(current, text, n); current[n] = 0; }
+        else if (versionValue(text, keys[i], current, sizeof(current)) < 0) *current = 0;
+        if (versionCompare(latest, current) > 0) { assets |= 1u << asset; count++; }
+    }
+    in->update_assets = assets;
+    return count;
+}
+static int append(char *out, size_t capacity, size_t *used, const char *format, ...)
+{
+    va_list args;
+    int n;
+    va_start(args, format);
+    n = vsnprintf(out + *used, capacity - *used, format, args);
+    va_end(args);
+    if (n < 0 || (size_t)n >= capacity - *used) return -ENOSPC;
+    *used += n; return 0;
+}
+/* DP's installer: line 1 is the release; APA_SIZE, LANG, ENTER and SCREEN are
+ * added when missing, LANG_VER and CHAN_VER set, lines starting "eng" go. */
+int hddInstallUpdateVersionText(const char *old, const HddInstall *in, char *out, size_t capacity)
+{
+    char psbbn[16], language[16], channels[16], value[16];
+    const char *line = old;
+    size_t used = 0;
+    int jpn, has_lang = 0, has_lang_ver = 0, has_chan = 0;
+    if (!old || !in || !out || !capacity) return -EINVAL;
+    archiveVersion(in->archives[0], psbbn); archiveVersion(in->archives[1], language); archiveVersion(in->channels, channels);
+    if (!*psbbn || !*language) return -EINVAL;
+    jpn = !strcmp(in->language.code, "jpn");
+#define PUT(...) do { if (append(out, capacity, &used, __VA_ARGS__) < 0) return -ENOSPC; } while (0)
+    PUT("%s\n", psbbn);
+    line = strchr(old, '\n'); line = line ? line + 1 : old + strlen(old);
+    while (*line) {
+        size_t length = strcspn(line, "\n");
+        int keep = strncmp(line, "eng", 3) != 0;
+        if (!strncmp(line, "LANG =", 6)) has_lang = 1;
+        if (!strncmp(line, "LANG_VER =", 10)) { has_lang_ver = 1; keep = 0; PUT("LANG_VER = %s\n", language); }
+        else if (!strncmp(line, "CHAN_VER =", 10)) { has_chan = 1; keep = 0; PUT("CHAN_VER = %s\n", jpn ? channels : ""); }
+        if (keep) PUT("%.*s\n", (int)length, line);
+        line += length; if (*line) line++;
+    }
+    if (versionValue(old, "APA_SIZE", value, sizeof(value)) <= 0) PUT("APA_SIZE = 131072\n");
+    if (!has_lang) PUT("LANG = %s\n", in->language.code);
+    if (!has_lang_ver) PUT("LANG_VER = %s\n", language);
+    if (!has_chan) PUT("CHAN_VER = %s\n", jpn ? channels : "");
+    if (versionValue(old, "ENTER", value, sizeof(value)) <= 0 || !*value) PUT("ENTER = %c\n", jpn ? 'O' : 'X');
+    if (versionValue(old, "SCREEN", value, sizeof(value)) <= 0 || !*value) PUT("SCREEN = 4:3\n");
+#undef PUT
+    return (int)used;
+}
+static const char *find(const char *at, const char *end, const char *text)
+{
+    size_t n = strlen(text);
+    for (; (size_t)(end - at) >= n; at++) if (!memcmp(at, text, n)) return at;
+    return NULL;
+}
+/* DP's sed: the first <item value=...> line in menu sysconf_value_2_0 becomes
+ * the screen size in the language PSBBN shows. */
+int hddInstallScreenXml(const char *xml, size_t size, const char *language, const char *screen, char *out, size_t capacity)
+{
+    static const char *const full[][2] = {
+        {"jpn", "\xe3\x83\x95\xe3\x83\xab"}, {"eng", "Full"}, {"fre", "Plein \xc3\xa9" "cran"}, {"spa", "Pantalla Completa"},
+        {"ger", "Ganzer Bildschirm"}, {"ita", "Schermo Intero"}, {"dut", "Volledig"}, {"por", "Completo"},
+        {"hun", "Teljes"}, {"rus", "\xd0\x92\xd0\xb5\xd1\x81\xd1\x8c \xd1\x8d\xd0\xba\xd1\x80\xd0\xb0\xd0\xbd"}
+    };
+    static const char menu[] = "<menu id=\"sysconf_value_2_0\">", item[] = "<item value=";
+    const char *name = "4:3", *end = xml + size, *start, *stop, *at, *eol;
+    char replacement[64];
+    int n;
+    if (!xml || !out || !language || !screen) return -EINVAL;
+    if (!strcmp(screen, "full")) {
+        name = "";
+        for (unsigned i = 0; i < sizeof(full) / sizeof(*full); i++) if (!strcmp(language, full[i][0])) name = full[i][1];
+    } else if (!strcmp(screen, "16:9")) name = "16:9";
+    start = find(xml, end, menu);
+    if (!start) return -ENOENT;
+    stop = find(start, end, "</menu>");
+    at = find(start, end, item);
+    if (!stop || !at || at > stop) return -ENOENT;
+    eol = memchr(at, '\n', end - at); if (!eol) eol = end;
+    n = snprintf(replacement, sizeof(replacement), "<item value=\"%s\"/>", name);
+    if (n < 0 || (size_t)n >= sizeof(replacement) || size - (eol - at) + n > capacity) return -ENOSPC;
+    memcpy(out, xml, at - xml);
+    memcpy(out + (at - xml), replacement, n);
+    memcpy(out + (at - xml) + n, eol, end - eol);
+    return (int)(size - (eol - at) + n);
 }
 
 /* Archive.org metadata has a files array; choose the newest complete semantic

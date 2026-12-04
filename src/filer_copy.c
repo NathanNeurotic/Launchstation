@@ -374,6 +374,30 @@ static int isHddCommonParty(const char *party)
 	return (!strncmp(party, "hdd", 3) && party[3] >= '0' && party[3] <= '9' && !strcmp(party + 4, ":__common"));
 }
 
+/* The HDD-OSD Browser lists a __common folder as a save only when it has one of
+ * these attributes. wLaunchELF_ISR PR 100 sets them on the second-level folder
+ * (out is pfs0:/APPS/NAME/); Berion found HDD OSD 1.10U also needs them on the
+ * first-level folder (APPS), so it gets the regular one too. */
+static void setHddOsdSaveAttributes(const char *out, int protect)
+{
+	char parent[MAX_PATH], *slash;
+	iox_stat_t st;
+	const char *c;
+	int level = 0;
+
+	for (c = out; *c; c++)
+		level += *c == '/';
+	if (level != 3 || snprintf(parent, sizeof(parent), "%s", out) >= (int)sizeof(parent))
+		return;
+	memset(&st, 0, sizeof(st));
+	st.attr = protect ? HDD_ATTR_save_prot_folder : HDD_ATTR_save_folder;
+	fileXioChStat(out, &st, FIO_CST_ATTR);
+	slash = strchr(strchr(parent, '/') + 1, '/');
+	slash[1] = '\0';
+	st.attr = HDD_ATTR_save_folder;
+	fileXioChStat(parent, &st, FIO_CST_ATTR);
+}
+
 static int calcTransferSpeed(u64 bytes, int millis)
 {
 	u64 bytes_per_second;
@@ -1133,19 +1157,8 @@ restart_copy:  //restart point for PM_PSU_RESTORE to reprocess modified argument
 			}
 
 			//Set save folder attributes for __common partition when copying to HDD to make it show up in the HDD-OSD Browser
-			if (isHddCommonParty(outParty) && !(file.stats.AttrFile & sceMcFileAttrPDAExec)) {
-				//Calculate the out level
-				ret = 0;
-				for (i = 0; i <= strlen(out); i++) {
-					if (out[i] == '/')
-						ret++;
-				}
-				if (ret == 3) { //Only set attributes for the second-level folder (out is pfs0:/?/?/)
-					iox_stat.attr = (file.stats.AttrFile & sceMcFileAttrDupProhibit) ? HDD_ATTR_save_prot_folder : HDD_ATTR_save_folder;
-					fileXioChStat(out, &iox_stat, FIO_CST_ATTR);
-					iox_stat.attr = 0; //Reset attributes
-				}
-			}
+			if (isHddCommonParty(outParty) && !(file.stats.AttrFile & sceMcFileAttrPDAExec))
+				setHddOsdSaveAttributes(out, file.stats.AttrFile & sceMcFileAttrDupProhibit);
 		}
 		//Here a destination folder, or a PSU file exists, ready to receive files
 		sprintf(in, "%s%s/", inPath, file.name);      //restore phys dev spec to 'in'

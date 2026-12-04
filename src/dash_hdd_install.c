@@ -145,9 +145,14 @@ int dashHddInstallPrepare(HddInstall *in)
         }
         for (int i = 0; i < choices.count; i++) {
             labels[i] = choices.languages[i].name;
-            if (!strcmp(choices.languages[i].code, "eng")) initial = i;
+            if (!strcmp(choices.languages[i].code, (in->flags & HDD_INSTALL_UPDATE) ? in->language.code : "eng")) initial = i;
         }
-        selected = dashModalSelect(dashHddInstallChoiceTitle(in, HDD_CHOICE_LANGUAGE, "PSBBN language", title, sizeof(title)), labels, choices.count, initial);
+        /* An update keeps the installed language, as DP's own updater does. */
+        if ((in->flags & HDD_INSTALL_UPDATE) && strcmp(choices.languages[initial].code, in->language.code)) {
+            dashModalMessage(DI_WARNING, "PSBBN language unavailable", "PSBBN DP no longer offers the installed language. The HDD has not been changed.", NULL);
+            hddInstallRelease(in); return 0;
+        }
+        selected = (in->flags & HDD_INSTALL_UPDATE) ? initial : dashModalSelect(dashHddInstallChoiceTitle(in, HDD_CHOICE_LANGUAGE, "PSBBN language", title, sizeof(title)), labels, choices.count, initial);
         if (selected < 0) { hddInstallRelease(in); return -ECANCELED; }
         in->language = choices.languages[selected];
         hddInstallLog("PSBBN language: %s (%s); repository %.7s", in->language.name, in->language.code, in->commit);

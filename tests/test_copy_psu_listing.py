@@ -281,7 +281,7 @@ code += psu_source[psu_source.index('#define PSU_HEADER_SIZE'):].replace(
 a = copy.index('/* One paste context')
 b = copy.index('static int isMemoryCardLikePath(', a)
 code += copy[a:b]
-for signature in ('static int isMemoryCardLikePath(', 'static int isHddCommonParty(',
+for signature in ('static int isMemoryCardLikePath(', 'static int isHddCommonParty(', 'static void setHddOsdSaveAttributes(',
                   'static int calcTransferSpeed(', 'static int calcRemainingTime(',
                   'static int smoothTransferSpeed(', 'static int applyMcInfoToMcPath(',
                   'static int udpfsReadsDecompressed(', 'static int verifyUdpfsCopy('):

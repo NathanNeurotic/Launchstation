@@ -87,9 +87,9 @@ static int fileXioUmount(const char *p){assert(p);unmounted++;return 0;}
 a = source.index('static const char *const linux_names')
 code += source[a:source.index('static uint32_t le32(', a)] + function('static uint32_t le32(')
 a = source.index('typedef struct {\n    HddInstall *in;')
-code += source[a:source.index('} Payload;', a) + len('} Payload;')]
+code += source[a:source.index('\n', source.index('enum { ROUTE_SKIP', a)) + 1]
 for sig in ('static int routePath(', 'static int ensureDirectory(', 'static int mkdirParents(', 'static int begin(', 'static int data(',
-            'static int end(', 'static int readArchive(', 'static int archives(', 'static int verifyRequired(', 'int hddInstallPsbbnPayload('):
+            'static int end(', 'static int readArchive(', 'static int archives(', 'static int verifyRequired(', 'static int checkHeader(', 'int hddInstallPsbbnPayload('):
     code += function(sig)
 code += r'''
 static void put32(unsigned char *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=n>>(8*i);}

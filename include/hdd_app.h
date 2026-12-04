@@ -26,6 +26,12 @@ typedef struct {
 } HddAppJournal;
 int hddAppJournalEncode(const HddAppJournal *journal, unsigned char bytes[HDD_APP_JOURNAL_SIZE]);
 int hddAppJournalDecode(HddAppJournal *journal, const unsigned char bytes[HDD_APP_JOURNAL_SIZE]);
+
+#define HDD_HOSDMENU_PATH "/osdmenu/hosdmenu.elf"
+#define HDD_RIPTOPL_PATH "/launcher/RIPTOPL-RA-UNPAKT.ELF"
+/* On the HDD worker, check for a regular file in __system. Returns 1 when
+ * present, 0 when absent, or a negative error when the probe fails. */
+int dashHddSystemFile(const char *relative_path);
 void dashHddInstallApp(const char *psu_path);
 
 /* A PS2 game image in ata0:/DVD or ata0:/CD and its 8 MiB launcher partition,

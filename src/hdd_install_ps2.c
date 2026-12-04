@@ -12,6 +12,8 @@
 #include <time.h>
 #define EXTRAS_URL "https://archive.org/download/psbbn-definitive-english-patch-v2/extras.zip"
 #define EMBER_DEP_URL "https://archive.org/download/psbbn-definitive-project-dependencies/dep.zip"
+/* CosmicScale's Extras.sh uses this item independently of the PSBBN release. */
+#define PS2LINUX_ARCHIVE_ITEM "psbbn-definitive-patch-v4.1"
 /* Immutable archive referenced by DP's HOSDMenu-Installer.sh. Recorded from
  * https://archive.org/metadata/psbbn-definitive-english-patch-v2 . */
 #define EXTRAS_SHA1 "9e664b10e261b718a0c597363fc1e023601f92cf"
@@ -158,6 +160,16 @@ static int findLauncher(const HddInstall *in, const char *path)
     for (unsigned i = 0; i < in->launcher_count; i++) if (!strcmp(in->launcher_files[i].path, path)) return (int)i;
     return -ENOENT;
 }
+int hddInstallKernelAsset(const HddInstall *in, const char *name, char path[], size_t capacity, uint32_t *size)
+{
+    char want[192], leaf[32];
+    snprintf(want, sizeof(want), "scripts/assets/kernel/%s", name);
+    int index = findLauncher(in, want);
+    if (index < 0) return index;
+    launcherStageName(index, leaf);
+    *size = in->launcher_files[index].size;
+    return pathJoin(path, capacity, in->stage, leaf);
+}
 static const char *launcherIcon(const HddInstall *in)
 { return in->game_launcher >= HDD_GAME_RIPTOPL ? "icons/ico/APP_RIPTOPL_LST.ico" : in->game_launcher == HDD_GAME_NEUTRINO ? "icons/ico/APP_NHDDL_LST.ico" : "icons/ico/APP_OPL_LST.ico"; }
 static const char *launcherArt(const HddInstall *in)
@@ -214,7 +226,8 @@ static int checkLaunchers(HddInstall *in)
 {
     int ready;
     if (!(in->flags & HDD_INSTALL_PSBBN)) return 0;
-    ready = launcherManifest(in); if (ready < 0) return ready;
+    /* An update stages DP's kernel and Enter-button textures here instead. */
+    ready = (in->flags & HDD_INSTALL_UPDATE) ? 0 : launcherManifest(in); if (ready < 0) return ready;
     for (unsigned i = 0; i < in->launcher_count; i++) {
         char name[32]; int ret;
         launcherStageName(i, name);
@@ -284,7 +297,7 @@ static int zipWrite(void *ctx, const void *data, unsigned size)
     ZipContext *z = ctx;
     return z->output < 0 ? 0 : writeAll(z->output, data, size);
 }
-static int osdResources(HddInstall *in, const char *destination)
+static int osdResourcesMode(HddInstall *in, const char *destination, int replace)
 {
     char path[MAX_PATH], entry[128];
     ZipContext ctx = {-1, -1};
@@ -298,7 +311,8 @@ static int osdResources(HddInstall *in, const char *destination)
     for (unsigned i = 0; i < 7; i++) {
         if (destination) {
             if (pathJoin(path, sizeof(path), destination, hddInstallOsdFiles[i]) < 0) { ret = -ENAMETOOLONG; goto done; }
-            ctx.output = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | (in->owned && (in->recovery_attempts || in->resumed) ? FIO_O_TRUNC : FIO_O_EXCL));
+            ctx.output = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT |
+                (replace || (in->owned && (in->recovery_attempts || in->resumed)) ? FIO_O_TRUNC : FIO_O_EXCL));
             if (ctx.output < 0) { ret = ctx.output; goto done; }
         }
         snprintf(entry, sizeof(entry), "extras/%s", hddInstallOsdFiles[i]);
@@ -310,6 +324,11 @@ static int osdResources(HddInstall *in, const char *destination)
     ret = 0;
 done:
     return closeResult(ctx.input, ret);
+}
+
+static int osdResources(HddInstall *in, const char *destination)
+{
+    return osdResourcesMode(in, destination, 0);
 }
 
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
@@ -357,12 +376,12 @@ static int upstreamText(HddInstall *in, const char *file, CloudHttpResponse *res
     }
     return 0;
 }
-static int archiveMetadata(HddInstall *in, CloudHttpResponse *response)
+static int archiveMetadata(HddInstall *in, const char *item, CloudHttpResponse *response)
 {
     char path[128]; int ret;
     memset(response, 0, sizeof(*response));
-    if (!in->archive_item[0]) return -EINVAL;
-    snprintf(path, sizeof(path), "/metadata/%s", in->archive_item);
+    if (!item[0]) return -EINVAL;
+    snprintf(path, sizeof(path), "/metadata/%s", item);
     hddInstallLog("GET https://archive.org%s", path);
     ret = cloudHttpRequest("GET", "archive.org", path, NULL, NULL, 0,
                        in->ca_path, response, in->error, sizeof(in->error));
@@ -388,7 +407,7 @@ int hddInstallLanguageChoices(HddInstall *in, HddInstallLanguage *languages, uns
     if (ret >= 0) ret = hddInstallLanguages(script.body, english.body, languages, capacity);
     count = ret;
     cloudHttpResponseFree(&script); cloudHttpResponseFree(&english);
-    if (ret >= 0) ret = archiveMetadata(in, &response);
+    if (ret >= 0) ret = archiveMetadata(in, in->archive_item, &response);
     if (ret >= 0) {
         for (int i = 0; i < count; i++) {
             snprintf(prefix, sizeof(prefix), "language-pak-%s-v", languages[i].code);
@@ -438,6 +457,34 @@ static int collectLauncher(void *context, const char *name, const char *hash, ui
     file = &in->launcher_files[in->launcher_count++];
     strcpy(file->path, path); strcpy(file->hash, hash); file->size = size; list->bytes += size;
     return 0;
+}
+/* Update PSBBN DP: the files DP's installer copies for the Enter button. */
+static int collectKernel(void *context, const char *name, const char *hash, uint32_t size, int directory)
+{
+    HddInstall *in = context;
+    HddInstallFile *file;
+    if (directory || (strcmp(name, in->enter == 'O' ? "vmlinux_jpn" : "vmlinux") && strcmp(name, "o.tm2") && strcmp(name, "x.tm2")))
+        return 0;
+    if (in->launcher_count >= 3 || !size) return -EINVAL;
+    file = &in->launcher_files[in->launcher_count++];
+    snprintf(file->path, sizeof(file->path), "scripts/assets/kernel/%s", name);
+    strcpy(file->hash, hash); file->size = size;
+    return 0;
+}
+static int updateMetadata(HddInstall *in)
+{
+    CloudHttpResponse response;
+    char path[256];
+    int ret;
+    free(in->launcher_files); in->launcher_files = NULL; in->launcher_count = 0;
+    if (!in->enter) return 0;
+    in->launcher_files = calloc(3, sizeof(*in->launcher_files));
+    if (!in->launcher_files) return -ENOMEM;
+    snprintf(path, sizeof(path), HDD_INSTALL_API "/contents/scripts/assets/kernel?ref=%s", in->commit);
+    ret = request(in, path, &response); if (ret < 0) return ret;
+    ret = hddInstallDirectory(response.body, collectKernel, in);
+    cloudHttpResponseFree(&response);
+    return ret < 0 ? ret : in->launcher_count == 3 ? 0 : -ENOENT;
 }
 static int launcherMetadata(HddInstall *in)
 {
@@ -500,6 +547,16 @@ static void installerHttpsStatus(const char *status, void *context)
     snprintf(text, sizeof(text), "%.48s: %.72s", *phase, status);
     hddInstallProgress(text, 0, 0);
 }
+static int resolveLinuxArchive(HddInstall *in)
+{
+    CloudHttpResponse response;
+    int ret = archiveMetadata(in, PS2LINUX_ARCHIVE_ITEM, &response);
+    if (ret < 0) return ret;
+    ret = hddInstallLinuxMetadata(response.body, in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX]) ? 0 : -EINVAL;
+    cloudHttpResponseFree(&response);
+    if (!ret) strcpy(in->linux_archive_item, PS2LINUX_ARCHIVE_ITEM);
+    return ret;
+}
 static int resolveInstaller(HddInstall *in, const char **phase)
 {
     CloudHttpResponse response;
@@ -553,13 +610,13 @@ static int resolveInstaller(HddInstall *in, const char **phase)
         }
     }
     if (in->flags & HDD_INSTALL_PSBBN) {
-        *phase = "Game launcher package metadata";
-        ret = launcherMetadata(in);
+        *phase = in->flags & HDD_INSTALL_UPDATE ? "PSBBN kernel metadata" : "Game launcher package metadata";
+        ret = in->flags & HDD_INSTALL_UPDATE ? updateMetadata(in) : launcherMetadata(in);
         if (ret < 0) goto invalid;
     }
     if (in->flags & HDD_INSTALL_PSBBN) {
         *phase = "PSBBN release metadata";
-        ret = archiveMetadata(in, &response);
+        ret = archiveMetadata(in, in->archive_item, &response);
         if (ret >= 0) {
             char language_prefix[32];
             const char *prefixes[] = {"psbbn-definitive-patch-v", language_prefix};
@@ -567,12 +624,15 @@ static int resolveInstaller(HddInstall *in, const char **phase)
             for (unsigned i = 0; i < 2; i++)
                 if (!hddInstallArchiveMetadata(response.body, prefixes[i], in->archives[i],
                                                in->hashes[HI_SYSTEM + i], &in->sizes[HI_SYSTEM + i])) ret = -EINVAL;
-            if ((in->flags & HDD_INSTALL_PS2LINUX) && !hddInstallLinuxMetadata(response.body,
-                    in->hashes[HI_PS2LINUX], &in->sizes[HI_PS2LINUX])) ret = -EINVAL;
             if (hddInstallSelectedAsset(in, HI_CHANNELS) && !hddInstallArchiveMetadata(response.body,
                     "channels-jpn-v", in->channels, in->hashes[HI_CHANNELS], &in->sizes[HI_CHANNELS])) ret = -EINVAL;
         }
         cloudHttpResponseFree(&response);
+        if (ret < 0) goto invalid;
+    }
+    if (in->flags & HDD_INSTALL_PS2LINUX) {
+        *phase = "PS2 Linux archive metadata";
+        ret = resolveLinuxArchive(in);
         if (ret < 0) goto invalid;
     }
     in->download_bytes = downloadBytes(in);
@@ -614,7 +674,7 @@ static int downloadInstaller(HddInstall *in, const char **phase)
         in->downloaded_assets &= ~(1u << asset);
         if (asset == HI_EXTRAS) snprintf(url, sizeof(url), "%s", in->game_launcher >= HDD_GAME_RIPTOPL ? EMBER_DEP_URL : EXTRAS_URL);
         else if (asset == HI_PS2LINUX)
-            snprintf(url, sizeof(url), "https://archive.org/download/%s/PS2Linux.tar.gz", in->archive_item);
+            snprintf(url, sizeof(url), "https://archive.org/download/%s/PS2Linux.tar.gz", in->linux_archive_item);
         else if (asset == HI_SYSTEM || asset == HI_LANGUAGE || asset == HI_CHANNELS)
             snprintf(url, sizeof(url), "https://archive.org/download/%s/%s", in->archive_item,
                      asset == HI_CHANNELS ? in->channels : in->archives[asset - HI_SYSTEM]);
@@ -690,6 +750,129 @@ int hddInstallDownload(HddInstall *in)
     cloudHttpSetStatusCallback(NULL, NULL);
     return ret;
 }
+
+static int resolveRiptopl(HddInstall *in, const char **phase)
+{
+    CloudHttpResponse response;
+    uint64_t total;
+    int ret = 0;
+    in->ready = 0;
+    in->error[0] = 0;
+    if (!in->jail || in->game_launcher < HDD_GAME_RIPTOPL || in->game_launcher > HDD_GAME_RIPTOPL_NEUTRINO)
+        return -EINVAL;
+    hddInstallStatus("Reading PSBBN DP repository", 0, 0);
+    if (!in->commit[0]) {
+        ret = request(in, HDD_INSTALL_API "/git/ref/heads/main", &response);
+        if (ret < 0) return ret;
+        ret = hddInstallCommit(response.body, in->commit) ? 0 : -EINVAL;
+        cloudHttpResponseFree(&response);
+        if (ret < 0) goto invalid;
+    }
+    *phase = "Ember BIOS dependency metadata";
+    memset(&response, 0, sizeof(response));
+    ret = cloudHttpRequest("GET", "archive.org", "/metadata/psbbn-definitive-project-dependencies",
+                           NULL, NULL, 0, in->ca_path, &response, in->error, sizeof(in->error));
+    if (ret < 0 || response.status != 200 || !response.body) {
+        cloudHttpResponseFree(&response);
+        if (ret >= 0) ret = -EIO;
+        goto invalid;
+    }
+    ret = hddInstallDependencyMetadata(response.body, in->hashes[HI_EXTRAS], &in->sizes[HI_EXTRAS]) ? 0 : -EINVAL;
+    cloudHttpResponseFree(&response);
+    if (ret < 0) goto invalid;
+    *phase = "Game launcher package metadata";
+    ret = launcherMetadata(in);
+    if (ret < 0) goto invalid;
+    total = in->sizes[HI_EXTRAS];
+    for (unsigned i = 0; i < in->launcher_count; i++) total += in->launcher_files[i].size;
+    in->download_bytes = total;
+    in->manifest_ready = 1;
+    return 0;
+invalid:
+    hddInstallLog("ERROR RiptOPL resolve rc=%d detail=%s", ret, in->error);
+    hddInstallLogFlush(in);
+    if (!in->error[0])
+        snprintf(in->error, sizeof(in->error), "Failed to read RiptOPL package metadata (error %d).", ret);
+    return ret;
+}
+
+int hddInstallRiptoplResolve(HddInstall *in)
+{
+    const char *phase = "PSBBN DP repository";
+    int ret;
+    hddInstallPhase(HDD_INSTALL_PHASE_DOWNLOAD);
+    cloudHttpSetStatusCallback(installerHttpsStatus, &phase);
+    cloudHttpSetCaBundle(in->ca_data, in->ca_size);
+    cloudHttpDownloadBatchBegin();
+    ret = resolveRiptopl(in, &phase);
+    cloudHttpDownloadBatchEnd();
+    cloudHttpSetCaBundle(NULL, 0);
+    cloudHttpSetStatusCallback(NULL, NULL);
+    return ret;
+}
+
+static int downloadRiptopl(HddInstall *in, const char **phase)
+{
+    char local[MAX_PATH];
+    int fd, size = 0, ret;
+    unsigned saved_flags = in->flags;
+    uint64_t total = in->sizes[HI_EXTRAS], downloaded = 0;
+    if (!in->manifest_ready || !in->sizes[HI_EXTRAS] || !in->launcher_count) return -EINVAL;
+    for (unsigned i = 0; i < in->launcher_count; i++) total += in->launcher_files[i].size;
+    if (pathJoin(local, sizeof(local), in->stage, hddInstallAssetName(HI_EXTRAS)) < 0) {
+        ret = -ENAMETOOLONG;
+        goto invalid;
+    }
+    if ((in->downloaded_assets & (1u << HI_EXTRAS)) && checkHash(in, HI_EXTRAS) == 0) {
+        downloaded += in->sizes[HI_EXTRAS];
+        hddInstallOverall(downloaded, total);
+    } else {
+        in->downloaded_assets &= ~(1u << HI_EXTRAS);
+        fd = genOpen(local, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
+        if (fd < 0) { ret = fd; goto invalid; }
+        *phase = hddInstallAssetName(HI_EXTRAS);
+        InstallTransfer transfer = {hddInstallAssetName(HI_EXTRAS), 0, total, in->sizes[HI_EXTRAS]};
+        ret = cloudHttpDownloadAlignedFd(EMBER_DEP_URL, fd, in->ca_path, in->sizes[HI_EXTRAS], &size, NULL,
+                                         transferProgress, &transfer, in->error, sizeof(in->error));
+        ret = closeResult(fd, ret);
+        if (ret < 0 || (uint32_t)size != in->sizes[HI_EXTRAS]) {
+            if (ret >= 0) ret = -EIO;
+            goto invalid;
+        }
+        ret = checkHash(in, HI_EXTRAS);
+        if (ret < 0) goto invalid;
+        in->downloaded_assets |= 1u << HI_EXTRAS;
+        downloaded += in->sizes[HI_EXTRAS];
+    }
+    in->flags |= HDD_INSTALL_PSBBN;
+    ret = downloadLaunchers(in, phase, downloaded, total);
+    in->flags = saved_flags;
+    if (ret < 0) goto invalid;
+    in->ready = 1;
+    return 0;
+invalid:
+    in->flags = saved_flags;
+    hddInstallLog("ERROR RiptOPL download rc=%d detail=%s", ret, in->error);
+    hddInstallLogFlush(in);
+    if (!in->error[0])
+        snprintf(in->error, sizeof(in->error), "Downloaded RiptOPL files failed verification (error %d).", ret);
+    return ret;
+}
+
+int hddInstallRiptoplDownload(HddInstall *in)
+{
+    const char *phase = "PSBBN DP repository";
+    int ret;
+    hddInstallPhase(HDD_INSTALL_PHASE_DOWNLOAD);
+    cloudHttpSetStatusCallback(installerHttpsStatus, &phase);
+    cloudHttpSetCaBundle(in->ca_data, in->ca_size);
+    cloudHttpDownloadBatchBegin();
+    ret = downloadRiptopl(in, &phase);
+    cloudHttpDownloadBatchEnd();
+    cloudHttpSetCaBundle(NULL, 0);
+    cloudHttpSetStatusCallback(NULL, NULL);
+    return ret;
+}
 #else
 int hddInstallResolve(HddInstall *in)
 {
@@ -697,6 +880,16 @@ int hddInstallResolve(HddInstall *in)
     return -ENOSYS;
 }
 int hddInstallDownload(HddInstall *in)
+{
+    snprintf(in->error, sizeof(in->error), "This build does not include native HTTPS networking.");
+    return -ENOSYS;
+}
+int hddInstallRiptoplResolve(HddInstall *in)
+{
+    (void)in;
+    return -ENOSYS;
+}
+int hddInstallRiptoplDownload(HddInstall *in)
 {
     snprintf(in->error, sizeof(in->error), "This build does not include native HTTPS networking.");
     return -ENOSYS;
@@ -1021,13 +1214,12 @@ static int installEmberBios(HddInstall *in)
 /* Installed after the system/language archives so their older launcher copies
  * cannot replace this commit's binaries. Neutrino's complete runtime stays on
  * exFAT, matching NHDDL's ATA layout and DP's game installer. */
-static int installLaunchers(HddInstall *in)
+static int installLaunchersMode(HddInstall *in, int preserve_existing)
 {
     static const char *const folders[] = {"APPS", "ART", "CFG", "CHT", "LNG", "THM", "VMC", "CD", "DVD", "POPS", "nhddl", "Ember", "Ember/games"};
     char target[MAX_PATH], name[32];
     int ret;
     uint64_t total = 0, copied = 0;
-    if (!(in->flags & HDD_INSTALL_PSBBN)) return 0;
     if (!in->jail || !in->launcher_count || !in->launcher_files) return -EINVAL;
     for (unsigned i = 0; i < in->launcher_count; i++)
         if (strncmp(in->launcher_files[i].path, "icons/", 6)) total += in->launcher_files[i].size;
@@ -1054,12 +1246,19 @@ static int installLaunchers(HddInstall *in)
     }
     if (in->game_launcher >= HDD_GAME_RIPTOPL) {
         static const char credit[] = "Ember by Gageformer\nhttps://github.com/Gageformer/Ember/releases\n";
+        iox_stat_t st;
         ret = installEmberBios(in); if (ret < 0) return ret;
-        ret = writeNew(in, "ata0:/Ember/README.txt", credit, sizeof(credit) - 1);
-        if (ret < 0) return ret;
+        if (!preserve_existing || fileXioGetStat("ata0:/Ember/README.txt", &st) < 0) {
+            ret = writeNew(in, "ata0:/Ember/README.txt", credit, sizeof(credit) - 1);
+            if (ret < 0) return ret;
+        }
     }
     {
         char config[512], path[128];
+        const char *cfg_path = in->game_launcher >= HDD_GAME_RIPTOPL ? "ata0:/settings_riptopl.cfg" : "ata0:/conf_opl.cfg";
+        iox_stat_t st;
+        if (preserve_existing && fileXioGetStat(cfg_path, &st) == 0 && !FIO_S_ISDIR(st.mode))
+            return 0;
         const char *language = !strcmp(in->language.code, "por") ? "Portuguese_BR" : in->language.name;
         snprintf(path, sizeof(path), "scripts/assets/OPL/LNG/lang_%s.lng", language);
         if (!*language || findLauncher(in, path) < 0) language = "English";
@@ -1073,8 +1272,14 @@ static int installLaunchers(HddInstall *in)
                 language, in->game_launcher == HDD_GAME_RIPTOPL_NEUTRINO ? 1u : 0u);
         }
         if (n < 0 || n >= (int)sizeof(config)) return -ENOSPC;
-        return writeNew(in, in->game_launcher >= HDD_GAME_RIPTOPL ? "ata0:/settings_riptopl.cfg" : "ata0:/conf_opl.cfg", config, n);
+        return writeNew(in, cfg_path, config, n);
     }
+}
+
+static int installLaunchers(HddInstall *in)
+{
+    if (!(in->flags & HDD_INSTALL_PSBBN)) return 0;
+    return installLaunchersMode(in, 0);
 }
 
 static int installGamePartition(HddInstall *in)
@@ -1229,5 +1434,255 @@ failed:
     }
     if (ret < 0) snprintf(in->error, sizeof(in->error), "Software installation failed (error %d). The HDD is formatted, but installation is incomplete.", ret);
     else hddInstallOverall(100, 1000);
+    return ret;
+}
+
+static int pathIsRegular(const char *path)
+{
+    iox_stat_t st;
+    return fileXioGetStat(path, &st) == 0 && !FIO_S_ISDIR(st.mode);
+}
+
+static int copyPfsFile(const char *src, const char *dst, int excl)
+{
+    unsigned char *buffer = malloc(32768);
+    int in_fd = -1, out_fd = -1, ret = 0;
+    if (!buffer) return -ENOMEM;
+    in_fd = genOpen(src, FIO_O_RDONLY);
+    if (in_fd < 0) { free(buffer); return in_fd; }
+    out_fd = genOpen(dst, FIO_O_WRONLY | FIO_O_CREAT | (excl ? FIO_O_EXCL : FIO_O_TRUNC));
+    if (out_fd < 0) { genClose(in_fd); free(buffer); return out_fd; }
+    for (;;) {
+        int n = genRead(in_fd, buffer, 32768);
+        if (n < 0) { ret = n; break; }
+        if (n == 0) break;
+        ret = writeAll(out_fd, buffer, (unsigned)n);
+        if (ret < 0) break;
+    }
+    ret = closeResult(out_fd, ret);
+    ret = closeResult(in_fd, ret);
+    if (ret < 0) {
+        char remove[MAX_PATH];
+        snprintf(remove, sizeof(remove), "%s", dst);
+        genRemove(remove);
+    }
+    free(buffer);
+    return ret;
+}
+
+static int writeTextFile(const char *path, const char *text, size_t len, int replace)
+{
+    int fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | (replace ? FIO_O_TRUNC : FIO_O_EXCL)), ret;
+    if (fd < 0) return fd;
+    ret = closeResult(fd, writeAll(fd, text, (unsigned)len));
+    if (ret < 0) {
+        char remove[MAX_PATH];
+        snprintf(remove, sizeof(remove), "%s", path);
+        genRemove(remove);
+    }
+    return ret;
+}
+
+int hddInstallExistingHosdCopy(HddInstall *in, const HddExistingState *state)
+{
+    static const char *const partitions[] = {"hdd0:__system", "hdd0:__sysconf"};
+    static const char *const pfs[] = {"pfs0:", "pfs1:"};
+    char config[4096];
+    int ret, mounts = 0, stage_mounted = 0;
+    if (!in || !state || !in->ready || state->layout == HDD_EXISTING_NONE) return -EINVAL;
+    hddInstallPhase(HDD_INSTALL_PHASE_INSTALL);
+    ret = hddInstallMountStage(in);
+    if (ret < 0) goto failed;
+    stage_mounted = 1;
+    if (in->owned) {
+        ret = hddInstallFindStage(in);
+        if (ret < 0) goto failed;
+    }
+    ret = checkHash(in, HI_MBR);
+    if (ret >= 0) ret = checkHash(in, HI_HOSD);
+    if (ret >= 0) ret = checkHash(in, HI_EXTRAS);
+    if (ret < 0) goto failed;
+    for (unsigned i = 0; i < 2; i++) {
+        ret = fileXioMount(pfs[i], partitions[i], FIO_MT_RDWR);
+        if (ret < 0) goto failed;
+        mounts++;
+    }
+    {
+        static const char *const dirs[] = {"pfs0:/osdmenu", "pfs0:/osd100", "pfs1:/osdmenu"};
+        for (unsigned i = 0; i < 3; i++) {
+            ret = makeDirectory(dirs[i], 0);
+            if (ret < 0) goto failed;
+        }
+    }
+    if (pathIsRegular("pfs0:/osdmenu/hosdmenu.elf") && !pathIsRegular("pfs0:/osdmenu/hosdmenu.elf.bak")) {
+        ret = copyPfsFile("pfs0:/osdmenu/hosdmenu.elf", "pfs0:/osdmenu/hosdmenu.elf.bak", 1);
+        if (ret < 0) goto failed;
+    }
+    ret = copyFile(in, hddInstallAssetName(HI_HOSD), in->sizes[HI_HOSD], "pfs0:/osdmenu/hosdmenu.elf", 1);
+    if (ret >= 0 && in->sizes[HI_VERSION])
+        ret = copyFile(in, hddInstallAssetName(HI_VERSION), in->sizes[HI_VERSION], "pfs0:/osdmenu/version.txt", 1);
+    if (ret >= 0) ret = osdResourcesMode(in, "pfs0:/osd100", 1);
+    if (ret < 0) goto failed;
+    if (!pathIsRegular("pfs1:/osdmenu/OSDMBR.CNF")) {
+        ret = hddExistingDefaultMbrConfig(state, in->commit, config, sizeof(config));
+        if (ret < 0) goto failed;
+        ret = writeTextFile("pfs1:/osdmenu/OSDMBR.CNF", config, (size_t)ret, 0);
+        if (ret < 0) goto failed;
+    }
+    if (!pathIsRegular("pfs1:/osdmenu/OSDMENU.CNF")) {
+        ret = hddExistingDefaultMenuConfig(state, in->commit, config, sizeof(config));
+        if (ret < 0) goto failed;
+        ret = writeTextFile("pfs1:/osdmenu/OSDMENU.CNF", config, (size_t)ret, 0);
+        if (ret < 0) goto failed;
+    }
+    ret = 0;
+failed:
+    while (mounts) {
+        int closed = fileXioUmount(pfs[--mounts]);
+        if (ret >= 0 && closed < 0) ret = closed;
+    }
+    if (stage_mounted) {
+        int closed = hddInstallUnmountStage(in);
+        if (ret >= 0 && closed < 0) ret = closed;
+    }
+    if (ret < 0 && !in->error[0])
+        snprintf(in->error, sizeof(in->error), "HOSDMenu installation failed (error %d).", ret);
+    return ret;
+}
+
+static int updateRiptoplLauncherPartition(HddInstall *in)
+{
+    const char *title = hddInstallGameName(in->game_launcher);
+    const char *id = "APP_RIPTOPL";
+    char path[MAX_PATH], name[32], elf[128], info[1024];
+    unsigned char *icon;
+    iox_stat_t st;
+    int index = findLauncher(in, launcherIcon(in));
+    int art = findLauncher(in, launcherArt(in));
+    int fd, ret, n;
+    if (index < 0 || art < 0 || in->launcher_files[index].size > 1024 * 1024) return -EINVAL;
+    icon = malloc(in->launcher_files[index].size);
+    if (!icon) return -ENOMEM;
+    launcherStageName(index, name);
+    ret = pathJoin(path, sizeof(path), in->stage, name);
+    if (ret >= 0) {
+        fd = genOpen(path, FIO_O_RDONLY);
+        ret = fd < 0 ? fd : closeResult(fd, readAll(fd, icon, in->launcher_files[index].size));
+    }
+    if (ret >= 0 && fileXioGetStat("hdd0:PP.LAUNCHER", &st) < 0)
+        ret = launcherPartition(in, "PP.LAUNCHER", HDD_INSTALL_PFS_GAME);
+    snprintf(elf, sizeof(elf), "hdd0:__system:pfs:/launcher/%s", hddInstallGameElf(in->game_launcher));
+    if (ret >= 0)
+        ret = InjectHddAppLauncherWithArg("PP.LAUNCHER", elf, title, icon, in->launcher_files[index].size, NULL);
+    free(icon);
+    if (ret < 0) return ret;
+    ret = fileXioMount("pfs3:", "hdd0:PP.LAUNCHER", FIO_MT_RDWR);
+    if (ret < 0) return ret;
+    ret = makeDirectory("pfs3:/res", 0);
+    n = snprintf(info, sizeof(info),
+        "title = [LCH] %s\ntitle_id = %s\ntitle_sub_id = 0\nrelease_date = \n"
+        "developer_id = \npublisher_id = Homebrew\nnote = \ncontent_web = \n"
+        "image_topviewflag = 0\nimage_type = 0\nimage_count = 1\nimage_viewsec = 600\n"
+        "copyright_viewflag = 0\ncopyright_imgcount = 0\ngenre = \nparental_lock = 1\n"
+        "effective_date = 0\nexpire_date = 0\nviolence_flag = 0\ncontent_type = 255\ncontent_subtype = 0\n",
+        title, id);
+    if (ret >= 0) ret = (n < 0 || n >= (int)sizeof(info)) ? -ENOSPC : writeTextFile("pfs3:/res/info.sys", info, (size_t)n, 1);
+    launcherStageName(art, name);
+    if (ret >= 0) ret = copyFile(in, name, in->launcher_files[art].size, "pfs3:/res/jkt_001.png", 1);
+    {
+        int closed = fileXioUmount("pfs3:");
+        if (ret >= 0) ret = closed;
+    }
+    return ret;
+}
+
+int hddInstallRiptoplApply(HddInstall *in, const HddExistingState *state,
+                           int update_pp_launcher)
+{
+    unsigned saved_flags;
+    int ret, mounted_system = 0, mounted_sysconf = 0;
+    if (!in || !state || !in->ready || !in->jail ||
+        (in->game_launcher != HDD_GAME_RIPTOPL && in->game_launcher != HDD_GAME_RIPTOPL_NEUTRINO))
+        return -EINVAL;
+    hddInstallPhase(HDD_INSTALL_PHASE_INSTALL);
+    ret = hddInstallMountStage(in);
+    if (ret < 0) goto failed;
+    if (in->owned) {
+        ret = hddInstallFindStage(in);
+        if (ret < 0) { hddInstallUnmountStage(in); goto failed; }
+    }
+    ret = checkHash(in, HI_EXTRAS);
+    if (ret >= 0) {
+        saved_flags = in->flags;
+        in->flags |= HDD_INSTALL_PSBBN;
+        ret = checkLaunchers(in);
+        in->flags = saved_flags;
+    }
+    { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+    if (ret < 0) goto failed;
+    ret = fileXioMount("pfs0:", "hdd0:__system", FIO_MT_RDWR);
+    if (ret < 0) goto failed;
+    mounted_system = 1;
+    ret = installLaunchersMode(in, 1);
+    mounted_system = 0;
+    { int closed = fileXioUmount("pfs0:"); if (ret >= 0) ret = closed; }
+    if (ret < 0) goto failed;
+    if (update_pp_launcher) {
+        ret = updateRiptoplLauncherPartition(in);
+        if (ret < 0) goto failed;
+    }
+    ret = fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDWR);
+    if (ret < 0) goto failed;
+    mounted_sysconf = 1;
+    ret = makeDirectory("pfs1:/osdmenu", 0);
+    if (ret < 0) goto failed;
+    if (pathIsRegular("pfs1:/osdmenu/OSDMENU.CNF")) {
+        char *cur = calloc(1, 16384), *merged = calloc(1, 16384);
+        int fd = -1, len = 0;
+        if (!cur || !merged) { free(cur); free(merged); ret = -ENOMEM; goto failed; }
+        fd = genOpen("pfs1:/osdmenu/OSDMENU.CNF", FIO_O_RDONLY);
+        if (fd < 0) { free(cur); free(merged); ret = fd; goto failed; }
+        while (len < 16383) {
+            int n = genRead(fd, cur + len, (unsigned)(16383 - len));
+            if (n < 0) { ret = n; break; }
+            if (n == 0) { ret = 0; break; }
+            len += n;
+        }
+        if (ret >= 0 && len >= 16383) ret = -EFBIG;
+        ret = closeResult(fd, ret);
+        if (ret >= 0 && !pathIsRegular("pfs1:/osdmenu/OSDMENU.CNF.bak"))
+            ret = copyPfsFile("pfs1:/osdmenu/OSDMENU.CNF", "pfs1:/osdmenu/OSDMENU.CNF.bak", 1);
+        if (ret >= 0) {
+            ret = hddExistingMergeMenuRiptopl(cur, in->game_launcher, merged, 16384);
+            if (ret > 0) ret = writeTextFile("pfs1:/osdmenu/OSDMENU.CNF", merged, (size_t)ret, 1);
+        }
+        free(cur);
+        free(merged);
+        if (ret < 0) goto failed;
+    } else {
+        char config[4096], merged[4096];
+        HddExistingState base = *state;
+        int mret;
+        base.has_riptopl = 0;
+        ret = hddExistingDefaultMenuConfig(&base, in->commit, config, sizeof(config));
+        if (ret < 0) goto failed;
+        mret = hddExistingMergeMenuRiptopl(config, in->game_launcher, merged, sizeof(merged));
+        if (mret < 0) { ret = mret; goto failed; }
+        ret = writeTextFile("pfs1:/osdmenu/OSDMENU.CNF", mret > 0 ? merged : config,
+                            mret > 0 ? (size_t)mret : strlen(config), 0);
+        if (ret < 0) goto failed;
+    }
+    ret = 0;
+failed:
+    if (mounted_sysconf) {
+        int closed = fileXioUmount("pfs1:");
+        if (ret >= 0 && closed < 0) ret = closed;
+    }
+    if (mounted_system) {
+        int closed = fileXioUmount("pfs0:");
+        if (ret >= 0 && closed < 0) ret = closed;
+    }
+    if (ret < 0 && !in->error[0])
+        snprintf(in->error, sizeof(in->error), "RiptOPL setup failed (error %d).", ret);
     return ret;
 }

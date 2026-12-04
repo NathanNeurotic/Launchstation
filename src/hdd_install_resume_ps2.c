@@ -14,7 +14,9 @@ static int journalPath(char *path, unsigned size, const HddInstall *in, unsigned
 int hddInstallResumeSave(HddInstall *in)
 {
     char path[MAX_PATH]; int ret, fd;
-    if (current != in || !in->stage_ready || !in->owned) return -EINVAL;
+    if (!in || !in->stage_ready || !in->owned) return -EINVAL;
+    if (in->no_resume) return 0;
+    if (current != in) return -EINVAL;
     if (hddInstallRecoveryFault()) return HDD_INSTALL_ATA_TIMEOUT;
     unsigned char *bytes = malloc(HDD_INSTALL_RESUME_MAX);
     if (!bytes) return -ENOMEM;
@@ -181,6 +183,7 @@ int hddInstallResumeLoad(HddInstall *in, HddFormatPlan *plan, unsigned *sequence
 }
 int hddInstallResumeRemove(HddInstall *in)
 {
+    if (in && in->no_resume) return 0;
     if (hddInstallRecoveryFault()) return HDD_INSTALL_ATA_TIMEOUT;
     for (unsigned i = 0; i < 2; i++) {
         char path[MAX_PATH];

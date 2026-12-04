@@ -7,7 +7,8 @@ enum {
     HDD_FS_UNKNOWN = 0,
     HDD_FS_APA = 1,
     HDD_FS_EXFAT = 2,
-    HDD_FS_FAT32 = 4
+    HDD_FS_FAT32 = 4,
+    HDD_FS_APA_JAIL_E = 8
 };
 
 /* Read exactly one physical 512-byte sector; return 0 or a negative error.

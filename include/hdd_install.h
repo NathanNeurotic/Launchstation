@@ -28,7 +28,9 @@ typedef struct {
 } HddInstallFile;
 typedef struct { char code[4], name[48]; } HddInstallLanguage;
 
-enum { HDD_INSTALL_HOSD = 1, HDD_INSTALL_APPS = 2, HDD_INSTALL_PSBBN = 4, HDD_INSTALL_PS2LINUX = 8 };
+/* HDD_INSTALL_UPDATE with HDD_INSTALL_PSBBN: "Update PSBBN DP" on an
+ * installed drive: only DP's archives and its Enter-button kernel/textures. */
+enum { HDD_INSTALL_HOSD = 1, HDD_INSTALL_APPS = 2, HDD_INSTALL_PSBBN = 4, HDD_INSTALL_PS2LINUX = 8, HDD_INSTALL_UPDATE = 16 };
 enum { HI_MBR, HI_HOSD, HI_WLE, HI_R3CONFIG, HI_EXTRAS, HI_VERSION, HI_SYSTEM, HI_LANGUAGE, HI_WLE_ART, HI_R3_ART,
        HI_PS2LINUX, HI_KERNEL_NTSC, HI_KERNEL_VGA, HI_CHANNELS, HI_KERNEL_JPN };
 
@@ -60,8 +62,14 @@ typedef struct {
     unsigned applied, populated, committed;
     unsigned apa_sectors;
     unsigned resumed;
+    unsigned no_resume;
     uint32_t pfs_start[HDD_INSTALL_PFS_COUNT];
     unsigned pfs_intent;
+    char linux_archive_item[96];
+    /* Update PSBBN DP: version.txt's ENTER ('O', 'X' or 0 to leave as is)
+     * and SCREEN, and the __linux volumes DP recreates for old releases. */
+    char enter, screen[8];
+    unsigned recreate, update_assets;
 } HddInstall;
 
 unsigned hddInstallPartitionMb(const HddInstall *install, unsigned index);
@@ -128,10 +136,73 @@ enum { HDD_BOOT_ENABLED, HDD_BOOT_ALREADY_ENABLED };
 int hddEnableBootFlag(void);
 int hddInstallPsbbnPartitions(HddInstall *install);
 int hddInstallPsbbnPayload(void *install, const HddFormatIo *io);
+/* Update PSBBN DP, as DP's PC installer's -update does: its archives over
+ * __linux.1, .4, .5, .6 (.9 for Japanese), __system and __sysconf, then the
+ * Enter button and screen size from version.txt. __linux.7 (PSBBN's own
+ * settings), the music volume and __contents are never written. Runs inside
+ * hddExistingRaw. */
+int hddInstallPsbbnUpdate(void *install, const HddFormatIo *io);
+/* From the drive's version.txt: language, ENTER, SCREEN and which volumes to
+ * recreate. -ENOENT without one, -EOPNOTSUPP for 4.0.0 and older (DP's PC
+ * installer also cleans those up). installed gets the first line. */
+int hddInstallUpdatePlan(const char *version_txt, HddInstall *install, char installed[16]);
+/* After hddInstallResolve: keeps only the archives newer than version.txt
+ * says (as DP does) and returns how many there are. */
+int hddInstallUpdateNeeded(const char *version_txt, HddInstall *install);
+/* "name-v4.2.0.tar.gz" -> "4.2.0"; empty when the name has no version. */
+void hddInstallArchiveVersion(const char *name, char version[16]);
+/* version.txt after an update, line for line as DP's installer edits it. */
+int hddInstallUpdateVersionText(const char *old, const HddInstall *install, char *out, size_t capacity);
+/* sysconf.xml with DP's screen size as the first choice of its menu. */
+int hddInstallScreenXml(const char *xml, size_t size, const char *language, const char *screen, char *out, size_t capacity);
+/* The staged copy of a file from DP's scripts/assets/kernel (update only). */
+int hddInstallKernelAsset(const HddInstall *install, const char *name, char path[], size_t capacity, uint32_t *size);
 int hddInstallClaimStage(HddInstall *install);
 int hddInstallFindStage(HddInstall *install);
 int hddInstallPfsPartition(HddInstall *install, unsigned mb, const char *name, unsigned slot);
 int hddInstallCleanup(HddInstall *install);
+
+/* Existing-drive HOSDMenu install/repair and explicit RiptOPL setup. */
+enum {
+    HDD_EXISTING_NONE = 0,
+    HDD_EXISTING_PLAIN_APA = 1,
+    HDD_EXISTING_A2 = 2,
+    HDD_EXISTING_TYPE_D = 3
+};
+enum {
+    HDD_ROUTE_NONE = 0,
+    HDD_ROUTE_HOSDMENU = 1 << 0,
+    HDD_ROUTE_PSBBN = 1 << 1,
+    HDD_ROUTE_FHDB = 1 << 2,
+    HDD_ROUTE_PS2BBL = 1 << 3,
+    HDD_ROUTE_OTHER_MBR = 1 << 4
+};
+typedef struct {
+    unsigned layout;
+    uint32_t total_sectors, apa_sectors, write_limit;
+    uint32_t mbr_start, mbr_sectors;
+    unsigned routes;
+    int has_hosdmenu, has_mbr_cnf, has_menu_cnf, has_osd100;
+    int has_riptopl, has_settings_riptopl, has_pp_launcher;
+} HddExistingState;
+
+int hddExistingClassifyLayout(unsigned fs, const unsigned char sector0[512],
+                              uint32_t total_sectors, uint32_t apa_sectors,
+                              unsigned *layout, uint32_t *write_limit,
+                              uint32_t *mbr_start, uint32_t *mbr_sectors);
+int hddExistingDefaultMbrConfig(const HddExistingState *state, const char *commit,
+                                char *out, size_t capacity);
+int hddExistingDefaultMenuConfig(const HddExistingState *state, const char *commit,
+                                 char *out, size_t capacity);
+int hddExistingMergeMenuRiptopl(const char *existing, unsigned game_launcher,
+                                char *out, size_t capacity);
+int hddExistingSummary(const HddExistingState *state, int riptopl_action,
+                       char *body, size_t capacity);
+int hddInstallExistingHosdCopy(HddInstall *install, const HddExistingState *state);
+int hddInstallRiptoplResolve(HddInstall *install);
+int hddInstallRiptoplDownload(HddInstall *install);
+int hddInstallRiptoplApply(HddInstall *install, const HddExistingState *state,
+                           int update_pp_launcher);
 
 /* Installer progress/log: one serialized writer, UI snapshots, no
  * file I/O while the log lock is held. Times are elapsed milliseconds. */

@@ -211,7 +211,7 @@ int hddGameInfo(const HddGame *game, char out[1024])
 int hddGameSystemCnf(const HddGame *game, char out[512])
 {
     int n = snprintf(out, 512, "BOOT2 = PATINFO\nHDDUNITPOWER = NICHDD\n"
-                     "path = hdd0:__system:pfs:/launcher/RIPTOPL-RA-UNPAKT.ELF\ntitleid = %s\nnohistory = 1\n"
+                     "path = hdd0:__system:pfs:" HDD_RIPTOPL_PATH "\ntitleid = %s\nnohistory = 1\n"
                      "arg = %s\narg = %s\narg = %s\narg = ata\nskip_argv0 = 0\n",
                      game->id, game->file, game->id, game->dvd ? "DVD" : "CD");
     return n > 0 && n < 512 ? n : -EOVERFLOW;
