@@ -5,12 +5,14 @@ This guide reflects the code on `master`: the five visible tabs in `src/dash_mai
 | Visible tab | User-facing behavior | Source |
 | --- | --- | --- |
 | **Home** | Continue (pinned, recent, favorites), nested Applications library (Grid/List/Carousel), Last folder and configured launch-key shortcuts | `src/dash_home.c`, `src/dash_apps.c` |
-| **Games** | PS2 ISO images in the OPL `DVD` and `CD` folders of every running device Neutrino can start from (USB, MX4SIO, MMCE, iLink, exFAT HDD, UDPFS, SMB), with OPL cover art; OK starts the game through Neutrino with the File Browser's launch options, including those saved with **Save for this game**; Triangle opens Details, Show in File Browser and Refresh games | `src/dash_games.c`, `src/dash_art.c` |
+| **Games** | Discovers PS2 ISOs in OPL-style `DVD` and `CD` folders, POPStarter VCDs in `POPS`, and Ember images under `EMBER/games/` on running, supported devices. Confirm uses the same loader and saved options as the File Browser. Triangle opens Game settings for Neutrino titles, Details, Show in File Browser and Refresh games | `src/dash_games.c`, `src/dash_art.c` |
 | **Files** | Direct persistent File Browser, remembered folder and selection across tabs; device roots | `src/dash_browser.c`, `src/dash_devices.c` |
 | **Tools** | File Browser shortcut to Files, Text Editor (and a Hex Editor on any file from the File Browser), Start disc, PS1/PS2 image shortcuts, MISC commands, USB unit diagnostics, HDD Manager, memory card exploit installer, OPL IGR setup, PS2 browser, OSDSYS, FTP / Remote access, Google Drive backups, system and build information, Reboot IOP, Power off | `src/dash_tools.c` |
 | **Settings** | Appearance, Home & applications, Sound, Input, Launching, Storage & devices (with MMCE backups), Network, System | `src/dash_settings.c` |
 
 L1/R1 switches tabs; START opens the Dashboard menu from native screens. SELECT changes Grid/List/Carousel in Home's Applications library. Lists wrap around, and page jumps stop at the boundaries before wrapping.
+
+Games builds its list on the first visit. To include a device whose driver was not running, open the device in Files, then select **Refresh games** in the Games tab's Triangle menu. **Refresh application library** in the Dashboard menu rescans the Applications library in Home.
 
 Applications can be hidden from Home and the library with **Hide from view**; choose the **All including hidden** filter to find them again. Tools → MISC commands opens a popup menu. The dashboard is the only interface; classic file, HDD and launch logic runs underneath it. `DASH_SEC_APPS` and `DASH_SEC_DEVICES` are internal compatibility constants, not extra tabs.
 
