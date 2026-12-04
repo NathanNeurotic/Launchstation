@@ -164,6 +164,7 @@ static void actDiskIdRepair(void){assert(0);}
 static void actPartitionDates(void){assert(0);}
 static void actExistingHosd(void){assert(0);}
 static void actRiptoplSetup(void){assert(0);}
+static void actPsbbnUpdate(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}
 static void dashHddInstallGame(void){game_calls++;}
 static int dashModalMenu(const char *title,const char *subtitle,const DashMenuItem *items,int n,int initial){

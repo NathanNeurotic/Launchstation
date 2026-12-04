@@ -275,6 +275,8 @@ static int pfsProbeClose(int slot,int result){(void)slot;return result;}
 static void dpRepairRun(HddJob*j){j->ret=-ENOENT;}
 static void existingInspectRun(HddJob*j){j->ret=-ENOSYS;}
 static void existingHosdRun(HddJob*j){j->ret=-ENOSYS;}
+static void psbbnCheckRun(HddJob*j){j->ret=-ENOSYS;}
+static void psbbnUpdateRun(HddJob*j){j->ret=-ENOSYS;}
 static void riptoplSetupRun(HddJob*j){j->ret=-ENOSYS;}
 ''' + vmc_unmount + "\n" + release + job + r'''
 int main(void) {

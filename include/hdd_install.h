@@ -28,7 +28,9 @@ typedef struct {
 } HddInstallFile;
 typedef struct { char code[4], name[48]; } HddInstallLanguage;
 
-enum { HDD_INSTALL_HOSD = 1, HDD_INSTALL_APPS = 2, HDD_INSTALL_PSBBN = 4, HDD_INSTALL_PS2LINUX = 8 };
+/* HDD_INSTALL_UPDATE with HDD_INSTALL_PSBBN: "Update PSBBN DP" on an
+ * installed drive: only DP's archives and its Enter-button kernel/textures. */
+enum { HDD_INSTALL_HOSD = 1, HDD_INSTALL_APPS = 2, HDD_INSTALL_PSBBN = 4, HDD_INSTALL_PS2LINUX = 8, HDD_INSTALL_UPDATE = 16 };
 enum { HI_MBR, HI_HOSD, HI_WLE, HI_R3CONFIG, HI_EXTRAS, HI_VERSION, HI_SYSTEM, HI_LANGUAGE, HI_WLE_ART, HI_R3_ART,
        HI_PS2LINUX, HI_KERNEL_NTSC, HI_KERNEL_VGA, HI_CHANNELS, HI_KERNEL_JPN };
 
@@ -64,6 +66,10 @@ typedef struct {
     uint32_t pfs_start[HDD_INSTALL_PFS_COUNT];
     unsigned pfs_intent;
     char linux_archive_item[96];
+    /* Update PSBBN DP: version.txt's ENTER ('O', 'X' or 0 to leave as is)
+     * and SCREEN, and the __linux volumes DP recreates for old releases. */
+    char enter, screen[8];
+    unsigned recreate, update_assets;
 } HddInstall;
 
 unsigned hddInstallPartitionMb(const HddInstall *install, unsigned index);
@@ -130,6 +136,27 @@ enum { HDD_BOOT_ENABLED, HDD_BOOT_ALREADY_ENABLED };
 int hddEnableBootFlag(void);
 int hddInstallPsbbnPartitions(HddInstall *install);
 int hddInstallPsbbnPayload(void *install, const HddFormatIo *io);
+/* Update PSBBN DP, as DP's PC installer's -update does: its archives over
+ * __linux.1, .4, .5, .6 (.9 for Japanese), __system and __sysconf, then the
+ * Enter button and screen size from version.txt. __linux.7 (PSBBN's own
+ * settings), the music volume and __contents are never written. Runs inside
+ * hddExistingRaw. */
+int hddInstallPsbbnUpdate(void *install, const HddFormatIo *io);
+/* From the drive's version.txt: language, ENTER, SCREEN and which volumes to
+ * recreate. -ENOENT without one, -EOPNOTSUPP for 4.0.0 and older (DP's PC
+ * installer also cleans those up). installed gets the first line. */
+int hddInstallUpdatePlan(const char *version_txt, HddInstall *install, char installed[16]);
+/* After hddInstallResolve: keeps only the archives newer than version.txt
+ * says (as DP does) and returns how many there are. */
+int hddInstallUpdateNeeded(const char *version_txt, HddInstall *install);
+/* "name-v4.2.0.tar.gz" -> "4.2.0"; empty when the name has no version. */
+void hddInstallArchiveVersion(const char *name, char version[16]);
+/* version.txt after an update, line for line as DP's installer edits it. */
+int hddInstallUpdateVersionText(const char *old, const HddInstall *install, char *out, size_t capacity);
+/* sysconf.xml with DP's screen size as the first choice of its menu. */
+int hddInstallScreenXml(const char *xml, size_t size, const char *language, const char *screen, char *out, size_t capacity);
+/* The staged copy of a file from DP's scripts/assets/kernel (update only). */
+int hddInstallKernelAsset(const HddInstall *install, const char *name, char path[], size_t capacity, uint32_t *size);
 int hddInstallClaimStage(HddInstall *install);
 int hddInstallFindStage(HddInstall *install);
 int hddInstallPfsPartition(HddInstall *install, unsigned mb, const char *name, unsigned slot);

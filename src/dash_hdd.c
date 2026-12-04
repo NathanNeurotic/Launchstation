@@ -147,7 +147,9 @@ enum {
 	HOP_EXISTING_HOSD,
 	HOP_RIPTOPL_SETUP,
 	HOP_DATES_LIST,
-	HOP_DATES_SAVE
+	HOP_DATES_SAVE,
+	HOP_PSBBN_CHECK,
+	HOP_PSBBN_UPDATE
 };
 
 typedef struct
@@ -182,6 +184,7 @@ typedef struct
 	int abandoned;
 	HddExistingState existing;
 	unsigned existing_launcher;
+	char text[1024]; /* PSBBN DP's version.txt */
 } HddJob;
 
 /* Match File Browser: retain up to MOUNT_LIMIT partitions, reuse the first
@@ -654,6 +657,62 @@ out:
 #endif
 }
 
+/* Update PSBBN DP: the installed drive and its version.txt. */
+static void psbbnCheckRun(HddJob *j)
+{
+	existingInspectRun(j);
+	j->size = -ENOENT;
+	if (j->ret >= 0 && j->existing.layout != HDD_EXISTING_PLAIN_APA && (j->existing.routes & HDD_ROUTE_PSBBN))
+		j->size = readText("ata0:/version.txt", j->text, sizeof(j->text));
+}
+
+static void psbbnUpdateRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	static char path[] = "ata0:/version.txt";
+	HddInstall *in = j->installer;
+	char updated[1024];
+	int ret, stage_mounted = 0, n = 0, fd;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	filerSizeCacheInvalidate("ata0:/");
+	ret = hddInstallMountStage(in);
+	if (ret < 0) goto out;
+	stage_mounted = 1;
+	ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallDownload(in);
+	if (ret >= 0) ret = readText(path, j->text, sizeof(j->text));
+	if (ret >= 0) ret = n = hddInstallUpdateVersionText(j->text, in, updated, sizeof(updated));
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
+	/* The stage is on the exFAT partition, which stays readable. */
+	ret = hddExistingRaw(hddInstallPsbbnUpdate, in, &j->format_started);
+	if (ret >= 0) {
+		/* In place, as DP's installer edits it. */
+		fd = ret = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
+		if (fd >= 0) {
+			ret = genWrite(fd, updated, n) == n ? 0 : -EIO;
+			{ int closed = genClose(fd); if (ret >= 0 && closed < 0) ret = closed; }
+		}
+		if (ret < 0 && !in->error[0])
+			snprintf(in->error, sizeof(in->error), "PSBBN DP was updated, but version.txt could not be written (error %d).", ret);
+	}
+out:
+	if (ret >= 0) {
+		if (in->owned) ret = hddInstallCleanup(in);
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "PSBBN DP update failed (error %d).", ret);
+	}
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
 static void riptoplSetupRun(HddJob *j)
 {
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
@@ -749,6 +808,12 @@ static void hddJobRun(void *arg)
 			break;
 		case HOP_RIPTOPL_SETUP:
 			riptoplSetupRun(j);
+			break;
+		case HOP_PSBBN_CHECK:
+			psbbnCheckRun(j);
+			break;
+		case HOP_PSBBN_UPDATE:
+			psbbnUpdateRun(j);
 			break;
 		case HOP_DATES_LIST:
 			j->ret = hddPartDatesRead(date_rows, HDD_DATES_MAX, &j->now);
@@ -2292,6 +2357,109 @@ static void actExistingHosd(void)
 #endif
 }
 
+/* PSBBN DP's own "-update", from the console: the newer archives over the
+ * installed system, keeping the user's PSBBN settings and music. */
+static void actPsbbnUpdate(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	HddInstall install;
+	HddJob *j;
+	char installed[16], version[1024], body[512], latest[3][16];
+	int ret, began, size, psbbn;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before updating PSBBN DP.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_PSBBN_CHECK))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	ret = j->ret; size = j->size;
+	psbbn = ret >= 0 && j->existing.layout != HDD_EXISTING_PLAIN_APA && (j->existing.routes & HDD_ROUTE_PSBBN);
+	memcpy(version, j->text, sizeof(version));
+	hddJobFree(j);
+	if (!psbbn) {
+		dashModalMessage(DI_WARNING, "PSBBN DP not found",
+		                 "Update PSBBN DP needs PSBBN DP installed on an APA-Jail drive. No changes were made.", NULL);
+		return;
+	}
+	memset(&install, 0, sizeof(install));
+	install.flags = HDD_INSTALL_PSBBN | HDD_INSTALL_UPDATE;
+	install.jail = 1;
+	install.no_resume = 1;
+	ret = size < 0 ? -ENOENT : hddInstallUpdatePlan(version, &install, installed);
+	if (ret == -EOPNOTSUPP) {
+		snprintf(body, sizeof(body), "PSBBN DP %s needs clean-up only PSBBN DP's PC installer does. Update it once with that, then use this for later releases. No changes were made.", installed);
+		dashModalMessage(DI_INFO, "Update with the PC installer", body, NULL);
+		return;
+	}
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "Installed release unknown",
+		                 "version.txt on the exFAT partition is missing or unreadable, so the installed PSBBN DP release is unknown. Run \"Repair for PSBBN DP PC tools\" first. No changes were made.", NULL);
+		return;
+	}
+	if (dashHddInstallPrepare(&install) <= 0) {
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = hddInstallUpdateNeeded(version, &install);
+	if (ret <= 0) {
+		dashModalMessage(ret < 0 ? DI_WARNING : DI_CHECK, ret < 0 ? "Update unavailable" : "PSBBN DP is up to date",
+		                 ret < 0 ? "PSBBN DP's release list could not be read. No changes were made." :
+		                 "The installed PSBBN DP, language pack and channels are the newest releases.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		unsigned asset = i == 2 ? HI_CHANNELS : HI_SYSTEM + i;
+		latest[i][0] = 0;
+		if (hddInstallSelectedAsset(&install, asset)) hddInstallArchiveVersion(i == 2 ? install.channels : install.archives[i], latest[i]);
+	}
+	snprintf(body, sizeof(body),
+	         "Installed: PSBBN DP %s (%s)\nUpdate: %s%s%s%s%s%s\n\nPSBBN's own settings, music and __contents are kept. "
+	         "Update HOSDMenu with \"Repair / update HOSDMenu\". EXPERIMENTAL: keep a backup of the drive.",
+	         installed, install.language.name,
+	         *latest[0] ? "PSBBN DP " : "", latest[0], *latest[1] ? (*latest[0] ? ", language " : "language ") : "", latest[1],
+	         *latest[2] ? ", channels " : "", latest[2]);
+	if (!dashModalConfirm("Update PSBBN DP", body, "Update", 0)) {
+		hddInstallRelease(&install);
+		return;
+	}
+	if (dashHddInstallPrepareStorage(&install) < 0 || hddFormatLoad() < 0) {
+		dashModalMessage(DI_WARNING, "PSBBN DP update unavailable",
+		                 install.error[0] ? install.error : "Could not prepare the HDD for the update. No changes were made.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_PSBBN_UPDATE))) {
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	dashSoundShutdown();
+	if (!runJob(j, "Updating PSBBN DP", 0)) {
+		dashSoundMaintain(); dashBgmStart();
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		snprintf(body, sizeof(body), "%s%s", install.error[0] ? install.error : "The update did not finish.",
+		         began ? " Run Update PSBBN DP again to finish it." : " No changes were made.");
+		dashModalMessage(DI_WARNING, "PSBBN DP update failed", body, NULL);
+	} else
+		dashModalMessage(DI_CHECK, "PSBBN DP updated", "PSBBN DP is updated. Your PSBBN settings and music were kept.", NULL);
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
 static void actRiptoplSetup(void)
 {
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
@@ -2441,7 +2609,8 @@ static void partitionMenu(void)
 		A_INSTALL_GAME,
 		A_EXISTING_HOSD,
 		A_RIPTOPL_SETUP,
-		A_DATES
+		A_DATES,
+		A_PSBBN_UPDATE
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
@@ -2516,6 +2685,8 @@ static void partitionMenu(void)
 	if (can_install && hosdmenu > 0)
 		ADD(DI_TOOLS, riptopl > 0 ? "Update RiptOPL game launcher..." : "Set up RiptOPL game launcher...",
 		    riptopl < 0 ? retry_detail : "Adds HOSDMenu launcher on A2/Type D", riptopl < 0, A_RIPTOPL_SETUP);
+	if (can_install && hosdmenu > 0 && findPart("__linux.1") >= 0)
+		ADD(DI_TOOLS, "Update PSBBN DP...", "Internet required", 0, A_PSBBN_UPDATE);
 #endif
 	int resume = type_e ? 0 : resumeStatus();
 	if (resume)
@@ -2587,6 +2758,9 @@ static void partitionMenu(void)
 			break;
 		case A_RIPTOPL_SETUP:
 			actRiptoplSetup();
+			break;
+		case A_PSBBN_UPDATE:
+			actPsbbnUpdate();
 			break;
 		case A_RESUME:
 			actResume();

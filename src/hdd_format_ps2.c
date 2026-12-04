@@ -553,3 +553,29 @@ done:
     free(verify); free(buffer);
     return ret;
 }
+
+/* A raw session on an existing drive for work inside its APA partitions
+ * (Update PSBBN DP). Writes stop at the drive's own write limit. */
+int hddExistingRaw(int (*work)(void *, const HddFormatIo *), void *context, int *started)
+{
+    HddFormatIo io = {NULL, readDisk, writeDisk, zeroDisk, flushDisk, NULL, progress};
+    uint32_t total = 0, expected_apa = 0, write_limit = 0, limit = 0;
+    int ret, finish;
+    if (!started || !work) return -EINVAL;
+    *started = 0;
+    ret = hddExistingMbrInfo(NULL, &total, &expected_apa, &write_limit, NULL, NULL);
+    if (ret < 0) return ret;
+    packet.sectors = total;
+    packet.write_limit = write_limit;
+    hddInstallLog("RAW UPDATE begin capacity=%u write-limit=%u", (unsigned)total, (unsigned)write_limit);
+    ret = call(HF_INSTALL_BEGIN, 0, 0, 64, 64);
+    if (ret < 0) return ret;
+    *started = 1;
+    ret = hddApaLimit(readSessionSector, NULL, total, &limit);
+    if (ret >= 0 && limit != expected_apa) ret = -EINVAL;
+    if (ret >= 0) ret = work(context, &io);
+    if (ret >= 0) ret = flushDisk(NULL);
+    hddInstallLog("RAW UPDATE work rc=%d", ret);
+    finish = hddInstallRecoveryFault() ? HDD_INSTALL_ATA_TIMEOUT : call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish;
+}

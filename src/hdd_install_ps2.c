@@ -160,6 +160,16 @@ static int findLauncher(const HddInstall *in, const char *path)
     for (unsigned i = 0; i < in->launcher_count; i++) if (!strcmp(in->launcher_files[i].path, path)) return (int)i;
     return -ENOENT;
 }
+int hddInstallKernelAsset(const HddInstall *in, const char *name, char path[], size_t capacity, uint32_t *size)
+{
+    char want[192], leaf[32];
+    snprintf(want, sizeof(want), "scripts/assets/kernel/%s", name);
+    int index = findLauncher(in, want);
+    if (index < 0) return index;
+    launcherStageName(index, leaf);
+    *size = in->launcher_files[index].size;
+    return pathJoin(path, capacity, in->stage, leaf);
+}
 static const char *launcherIcon(const HddInstall *in)
 { return in->game_launcher >= HDD_GAME_RIPTOPL ? "icons/ico/APP_RIPTOPL_LST.ico" : in->game_launcher == HDD_GAME_NEUTRINO ? "icons/ico/APP_NHDDL_LST.ico" : "icons/ico/APP_OPL_LST.ico"; }
 static const char *launcherArt(const HddInstall *in)
@@ -216,7 +226,8 @@ static int checkLaunchers(HddInstall *in)
 {
     int ready;
     if (!(in->flags & HDD_INSTALL_PSBBN)) return 0;
-    ready = launcherManifest(in); if (ready < 0) return ready;
+    /* An update stages DP's kernel and Enter-button textures here instead. */
+    ready = (in->flags & HDD_INSTALL_UPDATE) ? 0 : launcherManifest(in); if (ready < 0) return ready;
     for (unsigned i = 0; i < in->launcher_count; i++) {
         char name[32]; int ret;
         launcherStageName(i, name);
@@ -447,6 +458,34 @@ static int collectLauncher(void *context, const char *name, const char *hash, ui
     strcpy(file->path, path); strcpy(file->hash, hash); file->size = size; list->bytes += size;
     return 0;
 }
+/* Update PSBBN DP: the files DP's installer copies for the Enter button. */
+static int collectKernel(void *context, const char *name, const char *hash, uint32_t size, int directory)
+{
+    HddInstall *in = context;
+    HddInstallFile *file;
+    if (directory || (strcmp(name, in->enter == 'O' ? "vmlinux_jpn" : "vmlinux") && strcmp(name, "o.tm2") && strcmp(name, "x.tm2")))
+        return 0;
+    if (in->launcher_count >= 3 || !size) return -EINVAL;
+    file = &in->launcher_files[in->launcher_count++];
+    snprintf(file->path, sizeof(file->path), "scripts/assets/kernel/%s", name);
+    strcpy(file->hash, hash); file->size = size;
+    return 0;
+}
+static int updateMetadata(HddInstall *in)
+{
+    CloudHttpResponse response;
+    char path[256];
+    int ret;
+    free(in->launcher_files); in->launcher_files = NULL; in->launcher_count = 0;
+    if (!in->enter) return 0;
+    in->launcher_files = calloc(3, sizeof(*in->launcher_files));
+    if (!in->launcher_files) return -ENOMEM;
+    snprintf(path, sizeof(path), HDD_INSTALL_API "/contents/scripts/assets/kernel?ref=%s", in->commit);
+    ret = request(in, path, &response); if (ret < 0) return ret;
+    ret = hddInstallDirectory(response.body, collectKernel, in);
+    cloudHttpResponseFree(&response);
+    return ret < 0 ? ret : in->launcher_count == 3 ? 0 : -ENOENT;
+}
 static int launcherMetadata(HddInstall *in)
 {
     LauncherListing list = {.in = in, .count = 6};
@@ -571,8 +610,8 @@ static int resolveInstaller(HddInstall *in, const char **phase)
         }
     }
     if (in->flags & HDD_INSTALL_PSBBN) {
-        *phase = "Game launcher package metadata";
-        ret = launcherMetadata(in);
+        *phase = in->flags & HDD_INSTALL_UPDATE ? "PSBBN kernel metadata" : "Game launcher package metadata";
+        ret = in->flags & HDD_INSTALL_UPDATE ? updateMetadata(in) : launcherMetadata(in);
         if (ret < 0) goto invalid;
     }
     if (in->flags & HDD_INSTALL_PSBBN) {

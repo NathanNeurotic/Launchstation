@@ -34,7 +34,7 @@ typedef struct PreflightPath PreflightPath;
 #define FIO_O_RDONLY 1
 '''
 a = source.index("typedef struct {\n    HddInstall *in;")
-code += source[a:source.index("} Payload;", a) + len("} Payload;")]
+code += source[a:source.index("\n", source.index("enum { ROUTE_SKIP", a)) + 1]
 code += r'''
 static HddInstall settings;
 static uint64_t overall;

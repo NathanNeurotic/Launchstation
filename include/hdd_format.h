@@ -93,6 +93,10 @@ int hddFormatDisk(const HddFormatPlan *plan, int *started);
  * activation. The UI reloads the IOP when started is set. */
 int hddInstallFinish(const HddFormatPlan *plan, const char *mbr, const char *mbr_sha1, int *started,
                      int (*populate)(void *, const HddFormatIo *), void *context);
+/* A raw session on an existing drive (plain APA, A2 or Type D), for work
+ * that writes inside existing APA partitions. The UI reloads the IOP when
+ * started is set. */
+int hddExistingRaw(int (*work)(void *, const HddFormatIo *), void *context, int *started);
 /* Inspect an existing formatted drive from sector 0 (plain APA, A2, or
  * Type D; rejects Type E and damaged/unknown layouts). */
 int hddExistingMbrInfo(unsigned *layout, uint32_t *sectors,
