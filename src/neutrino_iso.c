@@ -263,10 +263,10 @@ done:
  * the SDK pair (as build 972 did), so the shipped files are recognised by size and CRC-32;
  * tests/test_ilink_fixed_pair.py keeps these in step with ship/neutrino-ilink/.
  * 1 = this install's file is the fixed build. */
-#define FIXED_ILINKMAN_SIZE 15969
-#define FIXED_ILINKMAN_CRC 0x1e32d50aUL
-#define FIXED_IEEE1394_BD_SIZE 10609
-#define FIXED_IEEE1394_BD_CRC 0x1168666dUL
+#define FIXED_ILINKMAN_SIZE 13791
+#define FIXED_ILINKMAN_CRC 0x6edcd775UL
+#define FIXED_IEEE1394_BD_SIZE 11503
+#define FIXED_IEEE1394_BD_CRC 0xc3ac9b0fUL
 
 static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size, unsigned long crc)
 {
