@@ -1,6 +1,7 @@
 /* CDVD Ripper helpers: volume size, title ID, game name, file name and the
  * progress line. Kept free of PS2 calls so the host tests can run them. */
 #include "cdvd_rip.h"
+#include "cdvd_hdl.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -174,6 +175,51 @@ static void le32(unsigned char *b, uint32_t v)
 {
 	b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8);
 	b[2] = (unsigned char)(v >> 16); b[3] = (unsigned char)(v >> 24);
+}
+
+int cdvdHdlValidId(const char *id)
+{
+	return strlen(id) == 11 && strspn(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && id[4] == '_' &&
+	       strspn(id + 5, "0123456789") == 3 && id[8] == '.' && strspn(id + 9, "0123456789") == 2;
+}
+
+int cdvdHdlHeader(unsigned char header[1024], const char *title, const char *id, int dvd,
+                 uint32_t layer, uint32_t iso_sectors, const CdvdHdlExtent *parts, unsigned count)
+{
+	unsigned i;
+	uint32_t lsn = 0;
+
+	if (!count || count > CDVD_HDL_MAX_PARTS || !iso_sectors || layer >= iso_sectors ||
+	    (layer && !dvd) || !cdvdHdlValidId(id) || !*title || strlen(title) > 64)
+		return -1;
+	memset(header, 0, 1024);
+	le32(header, 0xdeadfeed);
+	header[6] = 1;
+	memcpy(header + 8, title, strlen(title));
+	header[0xaa] = 0x40; /* UDMA 4, the default HDLoader transfer mode. */
+	header[0xab] = 4;
+	memcpy(header + 0xac, id, 11);
+	le32(header + 0xe8, layer);
+	le32(header + 0xec, dvd ? 0x14 : 0x12);
+	le32(header + 0xf0, count);
+	for (i = 0; i < count; i++) {
+		uint32_t start = parts[i].start, length = parts[i].sectors;
+		uint32_t skip = i ? CDVD_HDL_SUB_SKIP : CDVD_HDL_MAIN_SKIP;
+		uint32_t n = iso_sectors - lsn;
+		unsigned char *entry = header + 0xf4 + 12 * i;
+
+		if (!n || !start || (start & 255) || (length & 3) || length <= skip || length > UINT32_MAX - start)
+			return -1;
+		if (n > (length - skip) / 4)
+			n = (length - skip) / 4;
+		if (n > UINT32_MAX / 2048)
+			return -1;
+		le32(entry, lsn);
+		le32(entry + 4, start + skip);
+		le32(entry + 8, n * 2048);
+		lsn += n;
+	}
+	return lsn == iso_sectors ? 0 : -1;
 }
 
 void cdvdRipVcdHeader(const unsigned char toc[1024], uint32_t sectors, unsigned char out[0x410])

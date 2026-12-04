@@ -18,6 +18,12 @@ code = r'''
 #include <stdio.h>
 #include <string.h>
 #include "cdvd_rip.h"
+#include "cdvd_hdl.h"
+
+static uint32_t le32(const unsigned char *b)
+{
+	return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
 
 int main(void)
 {
@@ -102,6 +108,24 @@ int main(void)
 	assert(!strcmp(out, "52 of 4,370 MB  5.2 MB/s  13:50 left"));
 	cdvdRipProgressText(10ull << 20, 4370ull << 20, 10000, out, sizeof(out));
 	assert(!strcmp(out, "10 of 4,370 MB  1.0 MB/s  1:12:40 left"));
+	{
+		/* Exercise a DVD9 across physically noncontiguous APA extents. */
+		CdvdHdlExtent parts[] = {{0x800000, 0x400000}, {0x400000, 0x400000}, {0x1000000, 0x400000}};
+		uint32_t first = (parts[0].sectors - CDVD_HDL_MAIN_SKIP) / 4;
+		uint32_t second = (parts[1].sectors - CDVD_HDL_SUB_SKIP) / 4;
+		uint32_t total = first + second + 5;
+		assert(cdvdHdlValidId("SLUS_203.27") && !cdvdHdlValidId("SLUS_2,3.27"));
+		assert(cdvdHdlHeader(pvd, "Game title", "SLUS_203.27", 1, first + 16, total, parts, 3) == 0);
+		assert(le32(pvd) == 0xdeadfeed && !strcmp((char *)pvd + 8, "Game title"));
+		assert(!strcmp((char *)pvd + 0xac, "SLUS_203.27"));
+		assert(le32(pvd + 0xe8) == first + 16 && le32(pvd + 0xec) == 0x14 && le32(pvd + 0xf0) == 3);
+		assert(le32(pvd + 0xf4) == 0 && le32(pvd + 0xf8) == 0x802000 && le32(pvd + 0xfc) == first * 2048);
+		assert(le32(pvd + 0x100) == first && le32(pvd + 0x104) == 0x400800 && le32(pvd + 0x108) == second * 2048);
+		assert(le32(pvd + 0x10c) == first + second && le32(pvd + 0x110) == 0x1000800 && le32(pvd + 0x114) == 5 * 2048);
+		assert(cdvdHdlHeader(pvd, "Game title", "SLUS_203.27", 1, first + 16, total, parts, 2) < 0);
+		assert(cdvdHdlHeader(pvd, "Game title", "SLUS_203.27", 0, 0, 100, parts, 1) == 0);
+		assert(le32(pvd + 0xec) == 0x12 && le32(pvd + 0xfc) == 100 * 2048);
+	}
 
 	puts("PASS: CDVD Ripper reads the volume size and title ID, finds the game name, builds a safe ISO name and shows speed and time left");
 	return 0;

@@ -9,6 +9,9 @@
 #include "filer_shared.h"
 #include "init.h"
 #include "cdvd_rip.h"
+#include "cdvd_hdl.h"
+#include "hdd_format.h"
+#include <hdd-ioctl.h>
 #include <errno.h>
 #include <stdlib.h>
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
@@ -22,10 +25,11 @@ typedef struct {
 	int kind;             /* 0 probe the disc, 1 rip, 2 fetch the title list */
 	volatile int cancel;  /* set by the UI thread */
 	int type, ret, background;
-	int ps1, vcd, ntracks;
-	uint32_t sectors, done;
+	int ps1, vcd, hdl, ntracks, cleanup_failed;
+	uint32_t sectors, layer, done;
 	CdvdRipTrack tracks[99];
 	char id[16], path[MAX_PATH], cue[MAX_PATH], error[128];
+	char hdl_title[65];
 	char *list;
 	int list_size;
 } RipJob;
@@ -77,8 +81,10 @@ static void ripProbe(RipJob *j)
 		 * finds it in a DVD9 ISO. No descriptor there: single layer. */
 		if (j->type == SCECdPS2DVD && j->sectors > 16 && !ripRead(j->sectors, 1, rip_buf, SCECdSecS2048, 0)) {
 			uint32_t more = cdvdRipVolumeSectors(rip_buf);
-			if (more)
-				j->sectors = j->sectors - 16 + more;
+			if (more > 16 && more <= UINT32_MAX - j->sectors + 16) {
+				j->layer = j->sectors - 16;
+				j->sectors = j->layer + more;
+			}
 		}
 	}
 	j->id[0] = '\0';
@@ -129,6 +135,139 @@ static int ripWriteCue(RipJob *j)
 		return -1;
 	ok = genWrite(fd, text, len) == len;
 	return genClose(fd) < 0 || !ok ? -1 : 0;
+}
+
+static int ripHdlDriveReady(uint32_t *apa)
+{
+	if (console_is_PSX || isFtpServerRunning() || isSmbServerRunning())
+		return -ENOTSUP;
+	return hddExistingMbrInfo(NULL, NULL, apa, NULL, NULL, NULL);
+}
+
+static int ripHdlAllocate(RipJob *j, uint32_t apa, CdvdHdlExtent *parts, unsigned *count, int *fd)
+{
+	static const char *const sizes[] = {"128M", "256M", "512M", "1G", "2G"};
+	uint32_t remaining = j->sectors;
+	unsigned part;
+	int max = fileXioDevctl("hdd0:", HDIOC_MAXSECTOR, NULL, 0, NULL, 0);
+
+	for (part = 0; part < CDVD_HDL_MAX_PARTS && remaining; part++) {
+		uint32_t skip = part ? CDVD_HDL_SUB_SKIP : CDVD_HDL_MAIN_SKIP;
+		unsigned size = 0;
+		int ret, start, length;
+
+		if (j->cancel)
+			return -ECANCELED;
+		while (size + 1 < sizeof(sizes) / sizeof(sizes[0]) &&
+		       remaining > ((262144u << size) - skip) / 4 && (262144 << (size + 1)) <= max)
+			size++;
+		while ((ret = hddCheckAllocation(262144u << size)) == -ENOSPC && size)
+			size--;
+		if (ret < 0)
+			return ret;
+		if (!part) {
+			char create[64];
+			snprintf(create, sizeof(create), "%s,,,%s,CFS", j->path, sizes[size]);
+			*fd = fileXioOpen(create, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_EXCL, 0);
+			if (*fd < 0)
+				return *fd;
+		} else {
+			ret = fileXioIoctl2(*fd, HIOCADDSUB, (void *)sizes[size], strlen(sizes[size]) + 1, NULL, 0);
+			if (ret < 0)
+				return ret;
+			if (fileXioIoctl2(*fd, HIOCNSUB, NULL, 0, NULL, 0) != (int)part)
+				return -EIO;
+		}
+		start = fileXioIoctl2(*fd, HIOCGETPARTSTART, &part, sizeof(part), NULL, 0);
+		length = fileXioIoctl2(*fd, HIOCGETSIZE, &part, sizeof(part), NULL, 0);
+		if ((start <= 0 && start >= -4095) || length != (int)(262144u << size) ||
+		    (uint64_t)(uint32_t)start + length > apa)
+			return -EIO;
+		parts[part].start = (uint32_t)start;
+		parts[part].sectors = (uint32_t)length;
+		uint32_t usable = ((uint32_t)length - skip) / 4;
+		remaining -= remaining < usable ? remaining : usable;
+	}
+	if (remaining)
+		return -ENOSPC;
+	*count = part;
+	if (cdvdHdlHeader(rip_buf, j->hdl_title, j->id, j->type == SCECdPS2DVD, j->layer, j->sectors, parts, part) < 0)
+		return -EINVAL;
+	int offset = (CDVD_HDL_HEADER_LBA - 8) * 512;
+	return fileXioLseek(*fd, offset, FIO_SEEK_SET) == offset && fileXioWrite(*fd, rip_buf, 1024) == 1024 ? 0 : -EIO;
+}
+
+static void ripHdlCopy(RipJob *j)
+{
+	CdvdHdlExtent parts[CDVD_HDL_MAX_PARTS];
+	uint64_t total = (uint64_t)j->sectors * 2048;
+	u64 start = Timer();
+	uint32_t apa;
+	unsigned part, count = 0;
+	int fd = -1, publish = 0, ret = ripHdlDriveReady(&apa);
+	char text[96];
+
+	j->ret = -1;
+	if (ret >= 0)
+		ret = ripHdlAllocate(j, apa, parts, &count, &fd);
+	if (ret < 0) {
+		if (ret == -EEXIST)
+			snprintf(j->error, sizeof(j->error), "A partition already has this name. Choose a different title.");
+		else if (ret == -ECANCELED)
+			snprintf(j->error, sizeof(j->error), "Cancelled.");
+		else
+			snprintf(j->error, sizeof(j->error), "Could not prepare the HDL partition (%d). Check the APA layout and available space.", ret);
+		goto done;
+	}
+	for (part = 0; part < count; part++) {
+		uint32_t skip = part ? CDVD_HDL_SUB_SKIP : CDVD_HDL_MAIN_SKIP;
+		uint32_t end = j->done + (parts[part].sectors - skip) / 4;
+		if (end > j->sectors)
+			end = j->sectors;
+		ret = fileXioIoctl2(fd, HIOC_RIP_EXTENT, &part, sizeof(part), NULL, 0);
+		if (ret < 0) {
+			snprintf(j->error, sizeof(j->error), "Could not open HDL extent %u (%d).", part + 1, ret);
+			goto done;
+		}
+		while (j->done < end) {
+			uint32_t n = end - j->done;
+			if (j->cancel)
+				goto cancelled;
+			if (n > RIP_CHUNK)
+				n = RIP_CHUNK;
+			if (ripRead(j->done, n, rip_buf, SCECdSecS2048, 0)) {
+				snprintf(j->error, sizeof(j->error), "The disc could not be read at sector %u.", (unsigned)j->done);
+				goto done;
+			}
+			if (fileXioWrite(fd, rip_buf, n * 2048) != (int)(n * 2048)) {
+				snprintf(j->error, sizeof(j->error), "The HDD could not write sector %u.", (unsigned)j->done);
+				goto done;
+			}
+			j->done += n;
+			cdvdRipProgressText((uint64_t)j->done * 2048, total, (uint32_t)(Timer() - start), text, sizeof(text));
+			dashWorkerStatus(text, j->done >> 9, (int)(total >> 20));
+		}
+	}
+	if (j->cancel)
+		goto cancelled;
+	/* Once the journal write starts its result can be ambiguous after I/O failure. */
+	publish = 1;
+	ret = fileXioIoctl2(fd, HIOC_RIP_PUBLISH, NULL, 0, NULL, 0);
+	if (ret == 0)
+		j->ret = 0;
+	else
+		snprintf(j->error, sizeof(j->error), "Could not confirm the HDL partition was saved (%d). Check HDD Manager.", ret);
+	goto done;
+cancelled:
+	snprintf(j->error, sizeof(j->error), "Cancelled.");
+done:
+	if (fd >= 0) {
+		ret = fileXioClose(fd);
+		if (!publish && (ret < 0 || fileXioRemove(j->path) < 0))
+			j->cleanup_failed = 1;
+	}
+	sceCdStop();
+	sceCdSync(0);
 }
 
 static void ripCopy(RipJob *j)
@@ -236,8 +375,12 @@ static void ripJobRun(void *arg)
 
 	if (j->kind == 0)
 		ripProbe(j);
-	else if (j->kind == 1)
-		ripCopy(j);
+	else if (j->kind == 1) {
+		if (j->hdl)
+			ripHdlCopy(j);
+		else
+			ripCopy(j);
+	}
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 	else
 		ripFetchTitles(j);
@@ -256,9 +399,9 @@ static void ripJobDone(void *arg)
 	if (!j->background)
 		return; /* the Tools screen reports it */
 	if (j->ret == 0)
-		snprintf(msg, sizeof(msg), "Disc image saved: %s", j->path);
+		snprintf(msg, sizeof(msg), "%s saved: %s", j->hdl ? "HDL game" : "Disc image", j->path);
 	else
-		snprintf(msg, sizeof(msg), "Rip stopped: %s", j->error);
+		snprintf(msg, sizeof(msg), "Rip stopped: %s%s", j->error, j->cleanup_failed ? " Check HDD Manager." : "");
 	dashToast(j->ret ? DASH_TOAST_ERROR : DASH_TOAST_OK, msg);
 }
 
@@ -295,6 +438,7 @@ void dashToolsCdvdRip(void)
 {
 	static const char *const pick[] = {"Save with this name", "Look up the game name online", "Type a name"};
 	static const char *const formats[] = {"BIN + CUE", "VCD for POPStarter"};
+	static const char *const ps2_formats[] = {"ISO file", "HDL game on the internal HDD"};
 	char name[128], dir[MAX_PATH], body[256];
 	const char *ext = "iso";
 	iox_stat_t st;
@@ -317,10 +461,18 @@ void dashToolsCdvdRip(void)
 			return;
 		rip.vcd = c == 1;
 		ext = rip.vcd ? "VCD" : "bin";
+	} else if (!console_is_PSX && cdvdHdlValidId(rip.id)) {
+		c = dashModalSelect("PS2 disc: save as", ps2_formats, 2, 0);
+		if (c < 0)
+			return;
+		rip.hdl = c == 1;
 	}
 	if (!rip.id[0])
 		snprintf(rip.id, sizeof(rip.id), "DISC");
-	cdvdRipFileName(rip.id, NULL, ext, name, sizeof(name));
+	if (rip.hdl)
+		snprintf(name, sizeof(name), "%s", rip.id);
+	else
+		cdvdRipFileName(rip.id, NULL, ext, name, sizeof(name));
 	for (;;) {
 		snprintf(body, sizeof(body), "%s (%u MB)", name, (unsigned)((uint64_t)rip.sectors * (rip.ps1 ? CDVD_RIP_RAW : 2048) >> 20));
 		c = dashModalSelect(body, pick, 3, 0);
@@ -329,7 +481,9 @@ void dashToolsCdvdRip(void)
 		if (c == 0)
 			break;
 		if (c == 2) {
-			if (dashModalKeyboard("File name", name, sizeof(name) - 5) && !genCmpFileExt(name, ext)) {
+			if (rip.hdl)
+				dashModalKeyboard("Game title", name, 65);
+			else if (dashModalKeyboard("File name", name, sizeof(name) - 5) && !genCmpFileExt(name, ext)) {
 				strcat(name, ".");
 				strcat(name, ext);
 			}
@@ -343,8 +497,12 @@ void dashToolsCdvdRip(void)
 			continue;
 		}
 		if (ripRun(2, "Looking up the game name") == 0 &&
-		    cdvdRipTitleLookup(rip.list, (size_t)rip.list_size, rip.id, title, sizeof(title)))
-			cdvdRipFileName(rip.id, title, ext, name, sizeof(name));
+		    cdvdRipTitleLookup(rip.list, (size_t)rip.list_size, rip.id, title, sizeof(title))) {
+			if (rip.hdl)
+				snprintf(name, sizeof(name), "%.64s", title);
+			else
+				cdvdRipFileName(rip.id, title, ext, name, sizeof(name));
+		}
 		else
 			dashModalMessage(DI_WARNING, "Name not found", rip.error[0] ? rip.error : "This title ID is not in the list.", NULL);
 		free(rip.list);
@@ -352,6 +510,31 @@ void dashToolsCdvdRip(void)
 #else
 		dashModalMessage(DI_WARNING, "Not in this build", "This build has no network support.", NULL);
 #endif
+	}
+	if (rip.hdl) {
+		const char *part_name = name[0] ? name : rip.id;
+		char suffix[17];
+		unsigned i;
+
+		for (i = 0; part_name[i] && i < sizeof(suffix) - 1; i++) {
+			unsigned char ch = part_name[i];
+			suffix[i] = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+			            (ch >= '0' && ch <= '9') || ch == '-' ? ch : '_';
+		}
+		suffix[i] = '\0';
+		snprintf(rip.path, sizeof(rip.path), "hdd0:PP.%s..%s", rip.id, suffix);
+		snprintf(rip.hdl_title, sizeof(rip.hdl_title), "%.64s", part_name);
+		if (isFtpServerRunning() || isSmbServerRunning() || !loadHddModules() || ripHdlDriveReady(NULL) < 0) {
+			dashModalMessage(DI_WARNING, "HDL unavailable", "Use a formatted APA, APA Jail A2 or Type D drive and stop the FTP and SMB servers.", NULL);
+			return;
+		}
+		if (!dashModalConfirm("Install HDL game?", rip.path, "Rip to HDD", 0) || ripRun(1, "Ripping to the HDD") == 1)
+			return;
+		if (rip.ret == 0)
+			dashModalMessage(DI_DISC, "HDL game saved", rip.path, NULL);
+		else
+			dashModalMessage(DI_WARNING, "Rip stopped", rip.error, rip.cleanup_failed ? "Check HDD Manager for the incomplete partition." : NULL);
+		return;
 	}
 	if (!dashPickPath("Where to save the image", "", DASH_PICK_FOLDER, NULL, dir, sizeof(dir)))
 		return;

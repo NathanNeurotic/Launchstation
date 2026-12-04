@@ -121,7 +121,7 @@ targets:
       - iop/ps2hdd_osd/apa.c
       - iop/ps2hdd_osd/journal.c
       - iop/ps2hdd_osd/free.c
-    include_dirs: [iop/ps2hdd_osd]
+    include_dirs: [iop/ps2hdd_osd, include]
     imports_lst: iop/ps2hdd_osd/imports.lst
     defines:
       - APA_OSD_VER
