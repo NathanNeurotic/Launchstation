@@ -381,6 +381,27 @@ static int makeDir(InstallExt2 *f, uint32_t ino, uint32_t parent, const InstallT
     }
     return 0;
 }
+/* An opened volume: what a dropped inode held becomes free only once that
+ * inode is cleared on the disk, so a stop never leaves two owners. */
+static int applyFreed(InstallExt2 *f)
+{
+    int ret;
+    for (uint32_t g = 0; g < f->groups; g++) for (int inode = 0; inode < 2; inode++) {
+        unsigned char *later = f->freed[g][inode], *data = inode ? f->ib : f->bb, *desc = f->gdt + g * 32;
+        unsigned freed = 0, first = BS * 8;
+        if (!later) continue;
+        ret = bitmap(f, inode, g); if (ret < 0) return ret;
+        for (unsigned i = 0; i < BS; i++) if (later[i]) {
+            for (unsigned bit = 0; bit < 8; bit++) if (later[i] & (1u << bit)) { freed++; if (first > i * 8 + bit) first = i * 8 + bit; }
+            data[i] &= ~later[i];
+        }
+        if (first < f->cursor[g][inode]) f->cursor[g][inode] = first;
+        w16(desc + (inode ? 14 : 12), r16(desc + (inode ? 14 : 12)) + freed);
+        if (inode) { f->ibdirty = 1; f->freeinodes += freed; } else { f->bbdirty = 1; f->freeblocks += freed; }
+        free(later); f->freed[g][inode] = NULL;
+    }
+    return 0;
+}
 static int dropLink(InstallExt2 *f, uint32_t ino)
 {
     unsigned char node[128];
@@ -392,7 +413,10 @@ static int dropLink(InstallExt2 *f, uint32_t ino)
         memset(node, 0, sizeof(node));
         ret = release(f, 1, ino); if (ret < 0) return ret;
     }
-    return getInode(f, ino, node, 1);
+    ret = getInode(f, ino, node, 1);
+    if (ret < 0 || links || !f->existing) return ret;
+    ret = flushInodes(f);
+    return ret < 0 ? ret : applyFreed(f);
 }
 static int linkEntry(InstallExt2 *f, const char *path, uint32_t dir, uint32_t ino, uint32_t old)
 {
@@ -545,19 +569,7 @@ int installExt2Finish(InstallExt2 *f)
     if (!f || f->active) return -EINVAL;
     ret = flushData(f); if (ret < 0) return ret;
     ret = flushInodes(f); if (ret < 0) return ret;
-    for (uint32_t g = 0; g < f->groups; g++) for (int inode = 0; inode < 2; inode++) {
-        unsigned char *later = f->freed[g][inode], *data = inode ? f->ib : f->bb, *desc = f->gdt + g * 32;
-        unsigned freed = 0;
-        if (!later) continue;
-        ret = bitmap(f, inode, g); if (ret < 0) return ret;
-        for (unsigned i = 0; i < BS; i++) if (later[i]) {
-            for (unsigned bit = 0; bit < 8; bit++) if (later[i] & (1u << bit)) freed++;
-            data[i] &= ~later[i];
-        }
-        w16(desc + (inode ? 14 : 12), r16(desc + (inode ? 14 : 12)) + freed);
-        if (inode) { f->ibdirty = 1; f->freeinodes += freed; } else { f->bbdirty = 1; f->freeblocks += freed; }
-        free(later); f->freed[g][inode] = NULL;
-    }
+    ret = applyFreed(f); if (ret < 0) return ret;
     if (f->bbdirty) { ret = writeBlock(f, where(f, f->bbgroup, 0), f->bb); if (ret < 0) return ret; f->bbdirty = 0; }
     if (f->ibdirty) { ret = writeBlock(f, where(f, f->ibgroup, 1), f->ib); if (ret < 0) return ret; f->ibdirty = 0; }
     ret = flushInodes(f); if (ret < 0) return ret;

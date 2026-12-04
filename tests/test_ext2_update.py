@@ -220,6 +220,31 @@ with tempfile.TemporaryDirectory(prefix='ext2-update-') as directory:
     assert update(image, overlay) == -errno.EROFS and image.read_bytes()[:8192] == before
     print('PASS: power lost at 6+ points of an update; running it again finishes it with at most unused space still marked in use; an unclean volume is refused')
 
+    # DP 5.0.0 fills more than half of __linux.1 (262 MiB, 17,000 files in
+    # 512 MiB, 32,768 inodes). Replacing every file must fit: what a replaced
+    # file held is reused by the next one, not kept until the end.
+    src = d / 'src-full'; image = d / 'full.img'
+    shutil.rmtree(src, ignore_errors=True)
+    for i in range(60):
+        (src / ('d%02d' % i)).mkdir(parents=True)
+        for j in range(150): (src / ('d%02d' % i) / ('f%03d' % j)).write_bytes(b'old %d %d' % (i, j))
+    (src / 'big.bin').write_bytes(b'o' * 12 * 1024 * 1024)
+    with open(image, 'wb') as f: f.truncate(64 * 1024 * 1024)
+    subprocess.run(['mke2fs', '-q', '-F', *MKE2FS_OPTIONS, '-N', '16384', '-d', str(src), str(image)], check=True)
+    every = [('d%02d/f%03d' % (i, j), '0', b'new %d %d' % (i, j)) for i in range(60) for j in range(150)]
+    every.append(('big.bin', '0', b'n' * 12 * 1024 * 1024))
+    full = image.read_bytes()
+    assert update(image, every) == 0
+    fsck(image)
+    assert cat(image, 'd59/f149') == b'new 59 149' and cat(image, 'big.bin') == b'n' * 12 * 1024 * 1024
+    for writes in (3000, 9000):
+        image.write_bytes(full)
+        assert update(image, every, writes=writes) < 0
+        assert update(image, every) == 0, writes
+        fsck_leaks_only(image)
+        assert cat(image, 'd30/f075') == b'new 30 75' and cat(image, 'big.bin') == b'n' * 12 * 1024 * 1024
+    print('PASS: a volume more than half full takes a full replacement, also after a power cut')
+
     for features in ('has_journal', 'dir_index', 'ext_attr', 'extent'):
         bad = d / 'bad.img'
         with open(bad, 'wb') as f: f.truncate(128 * 1024 * 1024)
