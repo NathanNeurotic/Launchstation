@@ -55,9 +55,6 @@ static int ripRead(uint32_t lsn, uint32_t n, void *buf, int pattern, int cdda)
 
 static void ripProbe(RipJob *j)
 {
-	int dual = 0;
-	unsigned int layer1 = 0;
-
 	j->ret = -1;
 	j->type = sceCdGetDiskType();
 	j->ps1 = j->type == SCECdPSCD || j->type == SCECdPSCDDA;
@@ -75,15 +72,13 @@ static void ripProbe(RipJob *j)
 			snprintf(j->error, sizeof(j->error), "The disc's volume descriptor could not be read.");
 			return;
 		}
-		/* a dual-layer DVD: the second layer has its own volume descriptor */
-		if (j->type == SCECdPS2DVD && sceCdReadDvdDualInfo(&dual, &layer1) && dual && layer1) {
-			uint32_t more;
-			if (ripRead(layer1 + 16, 1, rip_buf, SCECdSecS2048, 0) || !(more = cdvdRipVolumeSectors(rip_buf))) {
-				snprintf(j->error, sizeof(j->error), "The second layer could not be read.");
-				return;
-			}
-			if (layer1 + more > j->sectors)
-				j->sectors = layer1 + more;
+		/* A dual-layer DVD has a second volume descriptor at the first
+		 * layer's volume size (layer 1 starts 16 sectors before it), as OPL
+		 * finds it in a DVD9 ISO. No descriptor there: single layer. */
+		if (j->type == SCECdPS2DVD && j->sectors > 16 && !ripRead(j->sectors, 1, rip_buf, SCECdSecS2048, 0)) {
+			uint32_t more = cdvdRipVolumeSectors(rip_buf);
+			if (more)
+				j->sectors = j->sectors - 16 + more;
 		}
 	}
 	j->id[0] = '\0';
