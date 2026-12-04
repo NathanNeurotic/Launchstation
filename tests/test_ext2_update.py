@@ -42,15 +42,19 @@ class Sink(c.Structure):
     _fields_ = [('context', c.c_void_p), ('begin', BEGIN), ('data', DATA), ('end', FLUSH)]
 
 class Disk:
-    def __init__(self, path):
+    def __init__(self, path, writes=None):
         self.fd = os.open(path, os.O_RDWR)
         self.size = os.fstat(self.fd).st_size
+        self.writes = writes  # power is lost after this many writes
         def read(_, lba, n, target):
             if (lba + n) * 512 > self.size: return -errno.EIO
             data = os.pread(self.fd, n * 512, lba * 512)
             c.memmove(target, data, len(data)); return 0 if len(data) == n * 512 else -errno.EIO
         def write(_, lba, n, data):
             if (lba + n) * 512 > self.size: return -errno.EIO
+            if self.writes is not None:
+                if self.writes <= 0: return -errno.EIO
+                self.writes -= 1
             return 0 if os.pwrite(self.fd, c.string_at(data, n * 512), lba * 512) == n * 512 else -errno.EIO
         def zero(_, lba, n):
             return 0 if os.pwrite(self.fd, bytes(n * 512), lba * 512) == n * 512 else -errno.EIO
@@ -72,6 +76,25 @@ def tar(entries):
 def fsck(image):
     r = subprocess.run(['e2fsck', '-fn', str(image)], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+# What a power cut may leave behind: space and inodes still marked in use
+# that nothing points to. Anything else (shared blocks, broken directories,
+# wrong link counts on reachable files) is damage and fails the test.
+LEAKS = ('Pass ', 'Unattached inode', 'Connect to /lost+found', 'Unattached zero-length inode', 'Clear? no',
+         'Block bitmap differences', 'Fix? no', 'Free blocks count wrong', 'Inode bitmap differences',
+         'Free inodes count wrong', 'Inode ', 'e2fsck ', '*** WARNING: Filesystem still has errors', '********** WARNING: Filesystem still has errors')
+def fsck_leaks_only(image):
+    r = subprocess.run(['e2fsck', '-fn', str(image)], capture_output=True, text=True)
+    for line in (r.stdout + r.stderr).splitlines():
+        text = line.strip().split(': ', 1)[-1] if line.startswith('/') else line.strip()
+        if not text or text.startswith(('-', '+')) or text.isdigit() or ' files (' in text: continue
+        if text.startswith('Inode ') and 'ref count is' in text:
+            # Only the unattached inode's own count (it has no entry) may differ.
+            assert 'should be 0' in text or ', should be' not in text, text
+            continue
+        assert text.startswith(LEAKS), line
+    subprocess.run(['e2fsck', '-fy', str(image)], capture_output=True)
+    fsck(image)
 
 def cat(image, path):
     r = subprocess.run(['debugfs', '-R', 'cat /' + path, str(image)], capture_output=True)
@@ -105,8 +128,8 @@ with tempfile.TemporaryDirectory(prefix='ext2-update-') as directory:
     for n in ('End', 'Finish', 'Free'): getattr(lib, 'installExt2' + n).argtypes = [c.c_void_p]
     lib.installTarGzip.argtypes = [c.POINTER(ArchiveIo), c.c_uint32, c.POINTER(Sink)]
 
-    def update(image, entries, finish=True):
-        disk = Disk(image)
+    def update(image, entries, finish=True, writes=None):
+        disk = Disk(image, writes)
         fs = c.c_void_p()
         ret = lib.installExt2Open(c.byref(fs), c.byref(disk.io), 0, disk.size // 512)
         if ret < 0: disk.close(); return ret
@@ -174,16 +197,28 @@ with tempfile.TemporaryDirectory(prefix='ext2-update-') as directory:
         assert cat(image, 'bn/data/big.bin') == big_new and cat(image, 'bn/data/f000.txt') == b'new 0'
     print('PASS: DP update adds and replaces files on mke2fs and installExt2Create volumes; e2fsck clean; rerun safe')
 
-    image = d / 'mke2fs.img'
-    # An update that stops before Finish leaves the volume marked not clean,
-    # and a not-clean volume is refused until Linux checks it.
-    assert update(image, overlay[:3], finish=False) == 0
-    assert superblock_state(image) == 0
-    assert update(image, overlay) == -errno.EROFS
-    subprocess.run(['e2fsck', '-fy', str(image)], capture_output=True)
-    assert superblock_state(image) == 1 and update(image, overlay) == 0
-    fsck(image)
-    print('PASS: a stopped update leaves the volume marked for checking; an unchecked volume is refused')
+    # Power lost part way through: the volume is left marked, the same update
+    # runs again over it, and the result is a clean volume with every file.
+    pristine = (d / 'mke2fs.img').read_bytes()
+    image = d / 'power.img'
+    second = overlay + [('bn/data/big.bin', '0', big_old[:300000]), ('bn/data/f010.txt', '0', b'second')]
+    stops = 0
+    for writes in (1, 2, 5, 40, 200, 900, 1500):
+        image.write_bytes(pristine)
+        if update(image, second, writes=writes) == 0: continue
+        stops += 1
+        assert superblock_state(image) == 0
+        assert update(image, second) == 0, writes
+        fsck_leaks_only(image)
+        assert cat(image, 'bn/data/big.bin') == big_old[:300000] and cat(image, 'bn/data/f010.txt') == b'second'
+        assert cat(image, 'bn/sysconf_keep.txt') == b'user state stays'
+    assert stops >= 6
+    # A volume Linux did not unmount cleanly (no update mark) is refused untouched.
+    image.write_bytes(pristine)
+    with open(image, 'r+b') as f: f.seek(1024 + 58); f.write(b'\0\0')
+    before = image.read_bytes()[:8192]
+    assert update(image, overlay) == -errno.EROFS and image.read_bytes()[:8192] == before
+    print('PASS: power lost at 6+ points of an update; running it again finishes it with at most unused space still marked in use; an unclean volume is refused')
 
     for features in ('has_journal', 'dir_index', 'ext_attr', 'extent'):
         bad = d / 'bad.img'

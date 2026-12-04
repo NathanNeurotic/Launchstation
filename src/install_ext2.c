@@ -16,6 +16,8 @@
 #define CACHE 32
 #define BLOOM 65536u
 #define DATA_BATCH 8u /* 32 KiB, within the existing 64-sector raw RPC. */
+/* s_last_mounted of a volume an update is writing. */
+static const char UPDATE_MARK[] = "Launchstation PSBBN DP update";
 static uint16_t r16(const unsigned char *p) { return p[0] | (uint16_t)p[1] << 8; }
 static uint32_t r32(const unsigned char *p) { return r16(p) | (uint32_t)r16(p + 2) << 16; }
 static void w16(unsigned char *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
@@ -36,6 +38,8 @@ struct InstallExt2 {
     uint32_t ipg;          /* inodes per group */
     int existing, filetype, sparse;
     unsigned char super[1024]; /* an opened volume's superblock, rewritten in place */
+    unsigned char mounted[64];  /* its s_last_mounted, put back by Finish */
+    unsigned char *freed[128][2]; /* opened volume: blocks/inodes freed this session */
     struct { char path[INSTALL_TAR_PATH]; uint32_t ino; } cache[CACHE];
     unsigned nextcache;
     unsigned cursor[128][2];
@@ -111,10 +115,19 @@ static int bitmap(InstallExt2 *f, int inode, uint32_t g)
     if (ret >= 0) *old = g;
     return ret;
 }
+static int syncBitmaps(InstallExt2 *f)
+{
+    int ret;
+    if (!f->existing) return 0;
+    if (f->bbdirty) { ret = writeBlock(f, where(f, f->bbgroup, 0), f->bb); if (ret < 0) return ret; f->bbdirty = 0; }
+    if (f->ibdirty) { ret = writeBlock(f, where(f, f->ibgroup, 1), f->ib); if (ret < 0) return ret; f->ibdirty = 0; }
+    return 0;
+}
 static int flushInodes(InstallExt2 *f)
 {
     if (!f->itdirty) return 0;
-    int ret = writeBlock(f, f->itblock, f->it);
+    int ret = syncBitmaps(f); if (ret < 0) return ret;
+    ret = writeBlock(f, f->itblock, f->it);
     if (ret >= 0) f->itdirty = 0;
     return ret;
 }
@@ -166,6 +179,13 @@ static int release(InstallExt2 *f, int inode, uint32_t value)
     g = value / (inode ? f->ipg : BPG); i = value % (inode ? f->ipg : BPG); desc = f->gdt + g * 32;
     ret = bitmap(f, inode, g); if (ret < 0) return ret;
     if (!(data[i / 8] & (1u << (i % 8)))) return -EIO;
+    if (f->existing) {
+        unsigned char **later = &f->freed[g][inode];
+        if (!*later && !(*later = calloc(1, BS))) return -ENOMEM;
+        if ((*later)[i / 8] & (1u << (i % 8))) return -EIO;
+        (*later)[i / 8] |= 1u << (i % 8);
+        return 0;
+    }
     data[i / 8] &= ~(1u << (i % 8));
     if (i < f->cursor[g][inode]) f->cursor[g][inode] = i;
     w16(desc + (inode ? 14 : 12), r16(desc + (inode ? 14 : 12)) + 1);
@@ -268,7 +288,7 @@ static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *i
             if (r32(data + at) && chars == n && !memcmp(data + at + 8, name, n)) {
                 if (!add) { *ino = r32(data + at); return 0; }
                 w32(data + at, *ino); if (f->filetype) data[at + 7] = type;
-                return writeBlock(f, b, data);
+                ret = syncBitmaps(f); return ret < 0 ? ret : writeBlock(f, b, data);
             }
         }
     }
@@ -284,11 +304,12 @@ static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *i
         at = last + record(nameLength(f, data + last));
         if (BS - at >= record(n)) {
             w16(data + last + 4, at - last); dirent(data + at, *ino, BS - at, name, type);
-            return writeBlock(f, b, data);
+            ret = syncBitmaps(f); return ret < 0 ? ret : writeBlock(f, b, data);
         }
     }
     ret = mapped(f, node, count, 1, &b); if (ret < 0) return ret;
     memset(data, 0, BS); dirent(data, *ino, BS, name, type);
+    ret = syncBitmaps(f); if (ret < 0) return ret;
     ret = writeBlock(f, b, data); if (ret < 0) return ret;
     w32(node + 4, (count + 1) * BS); return getInode(f, dir, node, 1);
 }
@@ -523,18 +544,36 @@ int installExt2Finish(InstallExt2 *f)
     int ret;
     if (!f || f->active) return -EINVAL;
     ret = flushData(f); if (ret < 0) return ret;
+    ret = flushInodes(f); if (ret < 0) return ret;
+    for (uint32_t g = 0; g < f->groups; g++) for (int inode = 0; inode < 2; inode++) {
+        unsigned char *later = f->freed[g][inode], *data = inode ? f->ib : f->bb, *desc = f->gdt + g * 32;
+        unsigned freed = 0;
+        if (!later) continue;
+        ret = bitmap(f, inode, g); if (ret < 0) return ret;
+        for (unsigned i = 0; i < BS; i++) if (later[i]) {
+            for (unsigned bit = 0; bit < 8; bit++) if (later[i] & (1u << bit)) freed++;
+            data[i] &= ~later[i];
+        }
+        w16(desc + (inode ? 14 : 12), r16(desc + (inode ? 14 : 12)) + freed);
+        if (inode) { f->ibdirty = 1; f->freeinodes += freed; } else { f->bbdirty = 1; f->freeblocks += freed; }
+        free(later); f->freed[g][inode] = NULL;
+    }
     if (f->bbdirty) { ret = writeBlock(f, where(f, f->bbgroup, 0), f->bb); if (ret < 0) return ret; f->bbdirty = 0; }
     if (f->ibdirty) { ret = writeBlock(f, where(f, f->ibgroup, 1), f->ib); if (ret < 0) return ret; f->ibdirty = 0; }
     ret = flushInodes(f); if (ret < 0) return ret;
     ret = f->io.flush(f->io.context); if (ret < 0) return ret;
     ret = f->existing ? writePrimary(f, 1) : groupDescriptors(f); if (ret < 0) return ret;
     ret = f->io.flush(f->io.context); if (ret < 0) return ret;
-    if (f->existing) w16(f->super + 58, 1);
+    if (f->existing) { w16(f->super + 58, 1); memcpy(f->super + 136, f->mounted, sizeof(f->mounted)); }
     ret = f->existing ? writePrimary(f, 0) : superblocks(f, 1);
     return ret < 0 ? ret : f->io.flush(f->io.context);
 }
 void installExt2Free(InstallExt2 *f)
-{ if (f) { free(f->gdt); free(f->bloom); free(f); } }
+{
+    if (!f) return;
+    for (unsigned g = 0; g < 128; g++) { free(f->freed[g][0]); free(f->freed[g][1]); }
+    free(f->gdt); free(f->bloom); free(f);
+}
 int installExt2Create(InstallExt2 **out, const HddFormatIo *io, uint32_t start, uint32_t sectors, uint32_t serial)
 {
     InstallExt2 *f;
@@ -585,7 +624,7 @@ int installExt2Open(InstallExt2 **out, const HddFormatIo *io, uint32_t start, ui
     InstallExt2 *f;
     unsigned char data[BS];
     uint32_t blocks, ipg;
-    int ret = -EINVAL;
+    int ret = -EINVAL, recount;
     if (!out) return -EINVAL;
     *out = NULL;
     if (!io || !io->read || !io->write || !io->flush || sectors < 64 * 2048 || sectors > 16384u * 2048 || start > UINT32_MAX - sectors) return -EINVAL;
@@ -603,8 +642,11 @@ int installExt2Open(InstallExt2 **out, const HddFormatIo *io, uint32_t start, ui
     /* compat: only dir_prealloc/imagic/resize_inode; incompat: filetype;
      * ro_compat: sparse_super and large_file. */
     if ((r32(f->super + 92) & ~0x13u) || (r32(f->super + 96) & ~0x2u) || (r32(f->super + 100) & ~0x3u)) { ret = -EOPNOTSUPP; goto failed; }
-    /* Not cleanly unmounted (or an update stopped): Linux must check it first. */
-    if (r16(f->super + 58) != 1) { ret = -EROFS; goto failed; }
+    /* Not cleanly unmounted: Linux must check it first. A volume this writer
+     * left mid-update is the exception: such a stop leaves only blocks and
+     * inodes still marked in use, so the update can simply run again. */
+    recount = !memcmp(f->super + 136, UPDATE_MARK, sizeof(UPDATE_MARK)) && r16(f->super + 58) == 0;
+    if (r16(f->super + 58) != 1 && !recount) { ret = -EROFS; goto failed; }
     f->blocks = blocks; f->ipg = ipg; f->groups = (blocks + BPG - 1) / BPG;
     f->filetype = (r32(f->super + 96) & 2) != 0; f->sparse = r32(f->super + 100) & 1;
     if (f->groups > 128 || r32(f->super) != f->groups * ipg) goto failed;
@@ -616,8 +658,22 @@ int installExt2Open(InstallExt2 **out, const HddFormatIo *io, uint32_t start, ui
         uint32_t lo = g * BPG, hi = lo + groupSize(f, g);
         for (unsigned w = 0; w < 3; w++) if (where(f, g, w) < lo || where(f, g, w) >= hi) goto failed;
         if (where(f, g, 2) + ipg / 32 > hi || r16(f->gdt + g * 32 + 14) > ipg || r16(f->gdt + g * 32 + 12) > groupSize(f, g)) goto failed;
+        if (recount) {
+            unsigned free_blocks = 0, free_inodes = 0;
+            for (int inode = 0; inode < 2; inode++) {
+                unsigned limit = inode ? ipg : groupSize(f, g);
+                if ((ret = bitmap(f, inode, g)) < 0) goto failed;
+                for (unsigned i = 0; i < limit; i++) if (!((inode ? f->ib : f->bb)[i / 8] & (1u << (i % 8))))
+                    (*(inode ? &free_inodes : &free_blocks))++;
+            }
+            ret = -EINVAL;
+            w16(f->gdt + g * 32 + 12, free_blocks); w16(f->gdt + g * 32 + 14, free_inodes);
+        }
         f->freeblocks += r16(f->gdt + g * 32 + 12); f->freeinodes += r16(f->gdt + g * 32 + 14);
     }
+    if (r16(f->super + 58) == 1) memcpy(f->mounted, f->super + 136, sizeof(f->mounted));
+    else memset(f->mounted, 0, sizeof(f->mounted));
+    memset(f->super + 136, 0, sizeof(f->mounted)); memcpy(f->super + 136, UPDATE_MARK, sizeof(UPDATE_MARK));
     w16(f->super + 58, 0);
     if ((ret = writePrimary(f, 0)) < 0 || (ret = io->flush(io->context)) < 0) goto failed;
     *out = f; return 0;
