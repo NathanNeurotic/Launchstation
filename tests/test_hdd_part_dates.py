@@ -96,8 +96,11 @@ int main(void)
 	for (i = 0; i < 512; i++) if (i > 3 && (i < 80 || i > 87)) assert(sector[i] == before[i]);
 	{ unsigned char after[1024]; memcpy(after, sector, 512); memcpy(after + 512, before + 512, 512);
 	  uint32_t s2 = 0; for (i = 4; i < 1024; i += 4) s2 += g32(after + i); assert(s2 == g32(after));
-	  assert(hddPartTimeSeconds(after + 80) == T + 5); }
+	  assert(hddPartTimeSeconds(after + 80) == T + 5);
+	  assert(hddPartDateSector(after, &order[0], T + 5, sector) == 0);
+	  assert(hddPartDateSector(after, &order[0], T + 6, sector) == -ESTALE); }
 	assert(hddPartDateSector(before, &order[0], order[0].seconds, sector) == 0);
+	assert(hddPartDateSector(before, &order[0], INT64_C(253402300800), sector) == -EINVAL);
 	/* refused: renamed since listing, not PP., sub-partition, damaged checksum, moved */
 	{ HddPartDate other = order[0]; strcpy(other.name, "PP.APP_X"); assert(hddPartDateSector(before, &other, T, sector) == -ESTALE); }
 	{ HddPartDate sys = {"__common", 0x080000, 0}; assert(hddPartDateSector(hdr(0x080000), &sys, T, sector) == -EPERM); }

@@ -158,9 +158,11 @@ int hddPartDateSector(const unsigned char header[1024], const HddPartDate *p, in
     int ret = datedHeader(header, p->lba);
     if (ret <= 0) return ret < 0 ? ret : -EPERM;
     if (strncmp((const char *)header + 16, p->name, 32)) return -ESTALE;
+    if (seconds < 0 || seconds > daysFromCivil(9999, 12, 31) * 86400 + 86399) return -EINVAL;
     memcpy(b, header, sizeof(b));
     hddPartTimeSet(b + 80, seconds);
     if (!memcmp(b + 80, header + 80, 8)) return 0;
+    if (hddPartTimeSeconds(header + 80) != p->seconds) return -ESTALE;
     put32(b, headerSum(b));
     memcpy(sector, b, 512);
     return 1;
