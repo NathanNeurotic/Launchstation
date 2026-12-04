@@ -72,6 +72,7 @@ jobs:
           python3 tests/test_pccf_fs.py
           python3 tests/test_copy_short_io.py
           python3 tests/test_copy_pipeline.py
+          python3 tests/test_hdd_osd_save_attr.py
           python3 tests/test_contiguous_copy.py
           python3 tests/test_move_manifest.py
           python3 tests/test_udpfs_directory_errors.py
