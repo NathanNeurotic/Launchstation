@@ -238,6 +238,11 @@ static int fileXioRename(const char *a, const char *b) { (void)a; (void)b; retur
 static int HdlRenameGame(char *a, char *b) { (void)a; (void)b; return 0; }
 int hddFormatDisk(const HddFormatPlan *plan, int *started) { (void)plan; (void)started; format_calls++; return 0; }
 int hddFormatDiskId(int apply, int *started) { (void)apply; (void)started; return 0; }
+#define HDD_DATES_MAX 4
+static HddPartDate date_rows[HDD_DATES_MAX];
+static int64_t date_want[HDD_DATES_MAX];
+int hddPartDatesRead(HddPartDate *o, int m, int64_t *n) { (void)o; (void)m; (void)n; return 0; }
+int hddFormatPartDates(const HddPartDate *o, const int64_t *w, int c, int *s) { (void)o; (void)w; (void)c; (void)s; return 0; }
 int InjectHddPartitionHeaderFromSource(const char *a, const char *b, char *dir, size_t size, int *copied, int *error) {
     (void)a; (void)b; (void)dir; (void)size; (void)copied; (void)error; return 0;
 }

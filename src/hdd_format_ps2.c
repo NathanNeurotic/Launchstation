@@ -387,6 +387,42 @@ int hddFormatDiskId(int apply, int *started)
     return ret < 0 ? ret : finish < 0 ? finish : 1;
 }
 
+int hddPartDatesRead(HddPartDate *out, int max, int64_t *now)
+{
+    unsigned char t[8] __attribute__((aligned(64)));
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0);
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    /* the APA driver's own clock, so new times match the ones it writes */
+    if (fileXioDevctl("hdd0:", HDIOC_GETTIME, NULL, 0, t, sizeof(t)) < 0 || (*now = hddPartTimeSeconds(t)) < 0)
+        *now = (int64_t)time(NULL);
+    return hddPartDatesList(readApa, "hdd0:", (uint32_t)total, out, max);
+}
+
+/* Sector 0 of each header only (the time and checksum live there). BEGIN
+ * detaches the volumes, and the caller's IOP reset loads the APA driver
+ * again so it does not keep the old headers in its cache. */
+int hddFormatPartDates(const HddPartDate *order, const int64_t *want, int count, int *started)
+{
+    unsigned char header[1024] __attribute__((aligned(64))), sector[512] __attribute__((aligned(64)));
+    int total = fileXioDevctl("hdd0:", HDIOC_TOTALSECTOR, NULL, 0, NULL, 0), ret = 0, finish, i, written = 0;
+    *started = 0;
+    if (total >= -4095 && total <= 0) return total ? total : -ENODEV;
+    packet.sectors = (uint32_t)total;
+    if ((ret = call(HF_BEGIN, 0, 0, 64, 64)) < 0) return ret;
+    *started = 1;
+    for (i = 0; i < count && ret >= 0; i++) {
+        if ((ret = readDisk(NULL, order[i].lba, 2, header)) < 0) break;
+        if ((ret = hddPartDateSector(header, &order[i], want[i], sector)) <= 0) continue;
+        if ((ret = writeDisk(NULL, order[i].lba, 1, sector)) < 0) break;
+        if ((ret = readDisk(NULL, order[i].lba, 1, header)) < 0) break;
+        if (memcmp(header, sector, sizeof(sector))) { ret = -EIO; break; }
+        written++;
+    }
+    if (ret >= 0) ret = flushDisk(NULL);
+    finish = call(HF_FINISH, 0, 0, 64, 64);
+    return ret < 0 ? ret : finish < 0 ? finish : written;
+}
+
 static int readPhysicalSector(void *ctx, uint32_t lba, void *sector)
 { return readDisk(ctx, lba, 1, sector); }
 

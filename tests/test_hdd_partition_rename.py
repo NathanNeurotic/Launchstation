@@ -133,7 +133,7 @@ ui += r'''
 #define HDD_FS_APA_JAIL_E 8
 #define HDD_HOSDMENU_PATH "/osdmenu/hosdmenu.elf"
 #define HDD_RIPTOPL_PATH "/launcher/RIPTOPL-RA-UNPAKT.ELF"
-enum {DI_PLUS, DI_ARCHIVE_EXTRACT, DI_CLOSE, DI_EDIT, DI_HIDE, DI_SHOW, DI_BOOT_FLAG, DI_BOOT_FLAG_ENABLED, DI_DISC, DI_TEXT, DI_SETTINGS, DI_INFO, DI_REFRESH, DI_TOOLS};
+enum {DI_PLUS, DI_ARCHIVE_EXTRACT, DI_CLOSE, DI_EDIT, DI_HIDE, DI_SHOW, DI_BOOT_FLAG, DI_BOOT_FLAG_ENABLED, DI_DISC, DI_TEXT, DI_SETTINGS, DI_INFO, DI_REFRESH, DI_TOOLS, DI_CLOCK};
 typedef struct {int icon;const char *label,*detail;int disabled;} DashMenuItem;
 static struct { HddPart *parts; int n,formatted,filesystem,seen,status,present,resume_checked; } hm;
 static int console_is_PSX, hosd_result, resume_result, launcher_result, select_game, game_calls, seen_extra;
@@ -161,6 +161,7 @@ static int runBootFlagJob(int op,int *result){(void)op;(void)result;assert(0);re
 static void actEnableBootFlag(void){assert(0);}
 static void actDpRepair(void){assert(0);}
 static void actDiskIdRepair(void){assert(0);}
+static void actPartitionDates(void){assert(0);}
 static void actExistingHosd(void){assert(0);}
 static void actRiptoplSetup(void){assert(0);}
 static void dashHddInstallApp(const char *path){(void)path;assert(0);}

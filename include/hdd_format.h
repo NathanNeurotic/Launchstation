@@ -57,6 +57,31 @@ int hddFormatRelabel(int apply, int *started, uint32_t *apa);
 /* Same for the disk ID: 0 when set, 1 when it was (or with apply, now is)
  * zero and is fixed by rewriting sector 0 only. */
 int hddFormatDiskId(int apply, int *started);
+/* Partition dates (src/hdd_part_dates.c). The HDD-OSD Browser 2.0 and PSBBN
+ * DP list PP.* partitions by their APA creation time, newest first. */
+typedef struct {
+    char name[33];
+    uint32_t lba;
+    int64_t seconds; /* creation time in seconds since 1970, -1 unreadable */
+} HddPartDate;
+int64_t hddPartTimeSeconds(const unsigned char t[8]);
+void hddPartTimeSet(unsigned char t[8], int64_t seconds);
+void hddPartTimeFormat(int64_t seconds, char *out, int size);
+/* Main PP.* partitions in the APA chain, newest first: count or -errno. */
+int hddPartDatesList(HddFsReadSector read, void *context, uint32_t sectors, HddPartDate *out, int max);
+/* New times for `order` (newest first) into want[]: how many top rows change. */
+int hddPartDatesPlan(const HddPartDate *order, int n, int64_t now, int64_t *want);
+/* New first header sector for p: 1 built, 0 time already set, <0 refused. */
+int hddPartDateSector(const unsigned char header[1024], const HddPartDate *p, int64_t seconds, unsigned char sector[512]);
+/* Reordering: gather the held rows into one block at the cursor (tmp holds
+ * n rows; returns the block's first index), then move that block a row. */
+int hddPartDatesGather(HddPartDate *p, const unsigned char *held, int n, int cursor, HddPartDate *tmp);
+int hddPartDatesMove(HddPartDate *p, int n, int first, int count, int dir);
+/* EE adapter: reads the PP.* list and the APA driver clock. */
+int hddPartDatesRead(HddPartDate *out, int max, int64_t *now);
+/* EE adapter: writes the first `count` rows of order with want[]. The UI
+ * reloads the IOP when started is set. Returns rows written or -errno. */
+int hddFormatPartDates(const HddPartDate *order, const int64_t *want, int count, int *started);
 /* EE adapter. Call only with the HDD stack loaded. */
 int hddCheckAllocation(uint32_t sectors);
 int hddGetApaCapacity(uint32_t *sectors);

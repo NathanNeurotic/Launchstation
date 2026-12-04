@@ -145,7 +145,9 @@ enum {
 	HOP_DISK_ID_REPAIR,
 	HOP_EXISTING_INSPECT,
 	HOP_EXISTING_HOSD,
-	HOP_RIPTOPL_SETUP
+	HOP_RIPTOPL_SETUP,
+	HOP_DATES_LIST,
+	HOP_DATES_SAVE
 };
 
 typedef struct
@@ -171,6 +173,9 @@ typedef struct
 	/* inject */
 	char source_dir[MAX_PATH];
 	int pfs_copied, pfs_error;
+	/* partition dates */
+	int64_t now;
+	int count;
 	/* header list */
 	HddHeaderSourcePartition *sources;
 	int nsources, invalid;
@@ -425,6 +430,13 @@ int dashHddSystemFile(const char *relative_path)
 }
 
 /* Raw disk writes need every VMC and PFS mount closed first. */
+/* Partition dates: the rows (newest first) and the times to write. Static so
+ * a job that outlives its screen never points at freed memory. */
+#define HDD_DATES_MAX 256
+static HddPartDate date_rows[HDD_DATES_MAX], date_tmp[HDD_DATES_MAX];
+static int64_t date_want[HDD_DATES_MAX];
+static unsigned char date_marks[HDD_DATES_MAX];
+
 static int releaseForRawWrite(void)
 {
 	int i, ret;
@@ -737,6 +749,13 @@ static void hddJobRun(void *arg)
 			break;
 		case HOP_RIPTOPL_SETUP:
 			riptoplSetupRun(j);
+			break;
+		case HOP_DATES_LIST:
+			j->ret = hddPartDatesRead(date_rows, HDD_DATES_MAX, &j->now);
+			break;
+		case HOP_DATES_SAVE:
+			if ((j->ret = releaseForRawWrite()) >= 0)
+				j->ret = hddFormatPartDates(date_rows, date_want, j->count, &j->format_started);
 			break;
 		case HOP_INJECT:
 			releaseMounts();
@@ -1971,6 +1990,174 @@ static void actDpRepair(void)
 #endif
 }
 
+/* Partition dates screen: rows newest first. Cross picks up the row (or every
+ * marked row, gathered where the cursor is) and puts it down; Up/Down move
+ * what is held; Square marks; Start saves; Circle puts down, then cancels.
+ * Returns 1 to save the order now in date_rows. */
+#define DATES_ROWS 10
+#define DATES_ROW_H 30.0f
+static int datesEdit(int n)
+{
+	const float w = 600.0f, h = 70.0f + DATES_ROWS * DATES_ROW_H + 56.0f;
+	const float x = (DASH_VW - w) * 0.5f, y = (DASH_VH - h) * 0.5f;
+	int cur = 0, top = 0, held_first = -1, held_count = 0, moved = 0, marked = 0, i;
+	float open = 0.0f;
+	DashInput in;
+
+	memset(date_marks, 0, sizeof(date_marks));
+	dashInputFlush();
+	for (;;) {
+		dashInputPoll(&in);
+		if (dashDashboardPending())
+			return 0;
+		if (in.pressed & (DASH_IN_UP | DASH_IN_DOWN)) {
+			int dir = (in.pressed & DASH_IN_UP) ? -1 : 1;
+			if (held_first >= 0) {
+				int f = hddPartDatesMove(date_rows, n, held_first, held_count, dir);
+				if (f != held_first) { held_first = f; cur += dir; moved = 1; dashSoundPlay(DASH_SND_CURSOR); }
+			} else if (n > 0) {
+				cur = (cur + dir + n) % n;
+				dashSoundPlay(DASH_SND_CURSOR);
+			}
+		}
+		if ((in.pressed & DASH_IN_FAV) && held_first < 0 && n > 0) {
+			date_marks[cur] = !date_marks[cur];
+			marked += date_marks[cur] ? 1 : -1;
+			dashSoundPlay(DASH_SND_CURSOR);
+		}
+		if ((in.pressed & DASH_IN_OK) && n > 0) {
+			if (held_first >= 0)
+				held_first = -1;
+			else if (marked) {
+				held_first = hddPartDatesGather(date_rows, date_marks, n, cur, date_tmp);
+				held_count = marked;
+				memset(date_marks, 0, sizeof(date_marks));
+				marked = 0;
+				cur = held_first;
+				moved = 1;
+			} else {
+				held_first = cur;
+				held_count = 1;
+			}
+			dashSoundPlay(DASH_SND_CONFIRM);
+		}
+		if (in.pressed & DASH_IN_START) {
+			dashSoundPlay(DASH_SND_CONFIRM);
+			dashInputFlush();
+			return moved;
+		}
+		if (in.pressed & (DASH_IN_BACK | DASH_IN_MENU)) {
+			dashSoundPlay(DASH_SND_CANCEL);
+			if (held_first >= 0)
+				held_first = -1;
+			else if (!moved || dashModalConfirm("Partition dates", "Leave without saving the new order?", "Leave", 0)) {
+				dashInputFlush();
+				return 0;
+			}
+		}
+		top = listCenteredTop(cur, n, DATES_ROWS);
+		open = dashApproach(open, 1.0f, 16.0f * dashAnimSpeed(), dashVisualUpdate());
+		dashRenderScene();
+		dashModalBackdrop(dashEaseOutCubic(open));
+		dashModalPanel(x, y, w, h, 1.0f);
+		dashIcon(DI_CLOCK, x + 24, y + 18, 22, DASH_C_ACCENT);
+		dashTextFit(x + 56, y + 14, w - 220, localizeDashboardText("Partition dates"), DASH_FS_LABEL, DASH_C_TEXT);
+		dashText(x + 56, y + 42, localizeDashboardText("Newest first"), DASH_FS_CAPTION, DASH_C_TEXT3);
+		{
+			char count[32];
+			snprintf(count, sizeof(count), "%d %s", marked, localizeDashboardText("marked"));
+			dashTextRight(x + w - 24, y + 18, count, DASH_FS_SMALL, DASH_C_TEXT2);
+		}
+		if (n == 0)
+			dashText(x + 40, y + 90, localizeDashboardText("No PP. partitions on this HDD."), DASH_FS_SMALL, DASH_C_TEXT2);
+		for (i = top; i < n && i < top + DATES_ROWS; i++) {
+			float ry = y + 66 + (i - top) * DATES_ROW_H, ty = ry + DATES_ROW_H * 0.5f - 16.0f * DASH_FS_SMALL;
+			int held = held_first >= 0 && i >= held_first && i < held_first + held_count;
+			char when[32];
+			DashColor c = held ? DASH_C_ACCENT : dashItemColor(i == cur);
+			if (i == cur)
+				dashDrawSelection(x + 16, ry + 1, w - 32, DATES_ROW_H - 2, 6, 1.0f);
+			dashIcon(date_marks[i] ? DI_CHECK : DI_HDD, x + 28, ry + DATES_ROW_H * 0.5f - 7, 14, date_marks[i] ? DASH_C_OK : c);
+			hddPartTimeFormat(date_rows[i].seconds, when, sizeof(when));
+			dashTextRight(x + w - 28, ty, when, DASH_FS_SMALL, DASH_C_TEXT3);
+			dashTextFit(x + 50, ty, w - 260, date_rows[i].name, DASH_FS_SMALL, c);
+		}
+		{
+			float hx = x + 24, hy = y + h - 36;
+			hx += dashDrawButton(hx, hy, dashOkIcon(), NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText(held_first >= 0 ? "Put down" : "Pick up"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, dashBackIcon(), NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Cancel"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, DI_BTN_SQUARE, NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Mark"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, DI_BTN_START, NULL) + 4;
+			dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Save"), DASH_FS_SMALL, DASH_C_TEXT2);
+		}
+		dashGfxPresent();
+	}
+}
+
+/* Writes only the creation time (and checksum) in the first header sector of
+ * the PP.* partitions whose place changed, then reloads the APA driver. */
+static void actPartitionDates(void)
+{
+#ifndef NO_IOP_RESET
+	HddJob *j;
+	char body[160];
+	int n, count, ret, began;
+	int64_t now;
+
+#ifdef ETH
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before changing partition dates.", NULL);
+		return;
+	}
+#endif
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_DATES_LIST))) return;
+	if (!runJob(j, "Reading partition dates", 0)) return;
+	n = j->ret; now = j->now;
+	hddJobFree(j);
+	if (n < 0) {
+		snprintf(body, sizeof(body), "The partition list could not be read (error %d). Nothing was changed.", n);
+		dashModalMessage(DI_WARNING, "Partition dates", body, NULL);
+		return;
+	}
+	if (!datesEdit(n)) return;
+	count = hddPartDatesPlan(date_rows, n, now, date_want);
+	if (count <= 0) {
+		dashModalMessage(DI_CHECK, "Partition dates", "The partitions are already in this order. Nothing was changed.", NULL);
+		return;
+	}
+	snprintf(body, sizeof(body), "Give %d partition%s new creation dates so they list in this order? Only the date in each PP. partition header changes.",
+	         count, count == 1 ? "" : "s");
+	if (!dashModalConfirm("Partition dates", body, "Save", 0)) return;
+	if (!(j = jobNew(HOP_DATES_SAVE))) return;
+	j->count = count;
+	if (hddFormatLoad() < 0) {
+		hddJobFree(j);
+		dashModalMessage(DI_WARNING, "Partition dates", "The disk service could not be started. Nothing was changed.", NULL);
+		return;
+	}
+	dashSoundShutdown();
+	if (!runJob(j, "Saving partition dates", 0)) { dashSoundMaintain(); dashBgmStart(); return; }
+	ret = j->ret; began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		snprintf(body, sizeof(body), "Saving stopped (error %d). Partitions saved before the error keep their new dates.", ret);
+		dashModalMessage(DI_WARNING, "Partition dates", body, NULL);
+	} else {
+		snprintf(body, sizeof(body), "%d partition date%s saved and read back.", ret, ret == 1 ? "" : "s");
+		dashModalMessage(DI_CHECK, "Partition dates", body, NULL);
+	}
+	afterChange();
+#endif
+}
+
 /* An APA Jail A2 drive from an older build has a zero MBR disk ID, which
  * Windows may replace and so break the APA header. Only that ID and the
  * APA checksum in sector 0 are rewritten. */
@@ -2231,8 +2418,8 @@ static void actEnableBootFlag(void)
 static void partitionMenu(void)
 {
 	HddPart *p = (hm.n > 0 && sel < hm.n) ? &hm.parts[sel] : NULL;
-	DashMenuItem items[18];
-	int ids[18], n = 0, r, has_cnf = 0;
+	DashMenuItem items[24];
+	int ids[24], n = 0, r, has_cnf = 0;
 	int system = (p == NULL || p->type == HP_SYSTEM);
 	int reserved = (p != NULL && !strncmp(p->name, "__", 2));
 	enum {
@@ -2253,7 +2440,8 @@ static void partitionMenu(void)
 		A_DISK_ID_REPAIR,
 		A_INSTALL_GAME,
 		A_EXISTING_HOSD,
-		A_RIPTOPL_SETUP
+		A_RIPTOPL_SETUP,
+		A_DATES
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
@@ -2303,6 +2491,10 @@ static void partitionMenu(void)
 		if (has_cnf)
 			ADD(DI_SETTINGS, "Edit SYSTEM.CNF...", NULL, 0, A_SYSCNF);
 	}
+#ifndef NO_IOP_RESET
+	if (hm.formatted && (hm.filesystem & HDD_FS_APA) && !type_e)
+		ADD(DI_CLOCK, "Partition dates...", "Order apps in HDD-OSD / PSBBN", 0, A_DATES);
+#endif
 	ADD(DI_INFO, "HDD status", hm.filesystem ? hddFilesystemName(hm.filesystem) : hddStatusShortText(hm.status), 0, A_STATUS);
 	ADD(DI_REFRESH, "Refresh", NULL, 0, A_REFRESH);
 	if (!console_is_PSX && hm.present)
@@ -2383,6 +2575,9 @@ static void partitionMenu(void)
 			break;
 		case A_DP_REPAIR:
 			actDpRepair();
+			break;
+		case A_DATES:
+			actPartitionDates();
 			break;
 		case A_DISK_ID_REPAIR:
 			actDiskIdRepair();
