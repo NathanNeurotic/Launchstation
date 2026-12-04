@@ -1,5 +1,8 @@
-/* Focused ext2 builder for PSBBN's freshly created, single-extent volumes.
- * Fixed 4 KiB blocks, 128-byte inodes, revision 1 with no optional features.
+/* Focused ext2 builder for PSBBN's single-extent volumes.
+ * installExt2Create makes a fresh volume: fixed 4 KiB blocks, 128-byte inodes,
+ * revision 1 with no optional features. installExt2Open adds files to an
+ * existing PSBBN volume (the DP update) and reads its layout from the volume
+ * itself, as Linux mke2fs or installExt2Create wrote it.
  * This is an installer sink, not a general filesystem driver. */
 #include "install_ext2.h"
 #include <errno.h>
@@ -30,6 +33,9 @@ struct InstallExt2 {
     uint32_t file_dir, previous_ino;
     char file_path[INSTALL_TAR_PATH];
     int bbdirty, ibdirty, itdirty, active;
+    uint32_t ipg;          /* inodes per group */
+    int existing, filetype, sparse;
+    unsigned char super[1024]; /* an opened volume's superblock, rewritten in place */
     struct { char path[INSTALL_TAR_PATH]; uint32_t ino; } cache[CACHE];
     unsigned nextcache;
     unsigned cursor[128][2];
@@ -74,14 +80,34 @@ static int queueData(InstallExt2 *f, uint32_t b)
 }
 static uint32_t groupSize(InstallExt2 *f, uint32_t g)
 { uint32_t n = f->blocks - g * BPG; return n < BPG ? n : BPG; }
+/* 0 block bitmap, 1 inode bitmap, 2 first inode table block. */
+static uint32_t where(InstallExt2 *f, uint32_t g, unsigned what) { return r32(f->gdt + g * 32 + what * 4); }
+static int hasSuper(InstallExt2 *f, uint32_t g)
+{
+    if (!f->sparse || g < 2) return 1;
+    for (uint32_t base = 3; base <= 7; base += 2) {
+        uint32_t n = base;
+        while (n < g) n *= base;
+        if (n == g) return 1;
+    }
+    return 0;
+}
+/* Superblock and descriptor copies, bitmaps and inode table of a group. */
+static int metadata(InstallExt2 *f, uint32_t b)
+{
+    uint32_t g = b / BPG;
+    if (b % BPG < 2 && hasSuper(f, g)) return 1;
+    return b == where(f, g, 0) || b == where(f, g, 1) ||
+           (b >= where(f, g, 2) && b - where(f, g, 2) < f->ipg / 32);
+}
 static int bitmap(InstallExt2 *f, int inode, uint32_t g)
 {
     unsigned char *data = inode ? f->ib : f->bb;
     uint32_t *old = inode ? &f->ibgroup : &f->bbgroup;
     int *dirty = inode ? &f->ibdirty : &f->bbdirty, ret;
     if (*old == g) return 0;
-    if (*dirty) { ret = writeBlock(f, *old * BPG + (inode ? 3 : 2), data); if (ret < 0) return ret; *dirty = 0; }
-    ret = readBlock(f, g * BPG + (inode ? 3 : 2), data);
+    if (*dirty) { ret = writeBlock(f, where(f, *old, inode), data); if (ret < 0) return ret; *dirty = 0; }
+    ret = readBlock(f, where(f, g, inode), data);
     if (ret >= 0) *old = g;
     return ret;
 }
@@ -102,8 +128,8 @@ static int getInode(InstallExt2 *f, uint32_t ino, unsigned char *data, int put)
 {
     uint32_t g, index, b;
     int ret;
-    if (!ino || ino > f->groups * IPG) return -EINVAL;
-    g = (ino - 1) / IPG; index = (ino - 1) % IPG; b = g * BPG + 4 + index / 32;
+    if (!ino || ino > f->groups * f->ipg) return -EINVAL;
+    g = (ino - 1) / f->ipg; index = (ino - 1) % f->ipg; b = where(f, g, 2) + index / 32;
     ret = inodeBlock(f, b); if (ret < 0) return ret;
     if (put) { memcpy(f->it + (index % 32) * 128, data, 128); f->itdirty = 1; }
     else memcpy(data, f->it + (index % 32) * 128, 128);
@@ -113,14 +139,14 @@ static int alloc(InstallExt2 *f, int inode, uint32_t *value)
 {
     for (uint32_t g = 0; g < f->groups; g++) {
         unsigned char *desc = f->gdt + g * 32, *data = inode ? f->ib : f->bb;
-        unsigned limit = inode ? IPG : groupSize(f, g), off = inode ? 14 : 12;
+        unsigned limit = inode ? f->ipg : groupSize(f, g), off = inode ? 14 : 12;
         int ret;
         if (!r16(desc + off)) continue;
         ret = bitmap(f, inode, g); if (ret < 0) return ret;
         for (unsigned i = f->cursor[g][inode]; i < limit; i++) if (!(data[i / 8] & (1u << (i % 8)))) {
             f->cursor[g][inode] = i + 1;
             data[i / 8] |= 1u << (i % 8); w16(desc + off, r16(desc + off) - 1);
-            if (inode) { f->ibdirty = 1; f->freeinodes--; *value = g * IPG + i + 1; return 0; }
+            if (inode) { f->ibdirty = 1; f->freeinodes--; *value = g * f->ipg + i + 1; return 0; }
             f->bbdirty = 1; f->freeblocks--; *value = g * BPG + i;
             /* Leaf blocks are supplied as complete, zero-padded buffers by
              * every caller. Only pointer blocks need separate initialization. */
@@ -135,9 +161,9 @@ static int release(InstallExt2 *f, int inode, uint32_t value)
     uint32_t g, i;
     unsigned char *data = inode ? f->ib : f->bb, *desc;
     int ret;
-    if (inode) { if (value < 11 || value > f->groups * IPG) return -EINVAL; value--; }
-    else if (value >= f->blocks || value % BPG < META) return -EINVAL;
-    g = value / (inode ? IPG : BPG); i = value % (inode ? IPG : BPG); desc = f->gdt + g * 32;
+    if (inode) { if (value < 11 || value > f->groups * f->ipg) return -EINVAL; value--; }
+    else if (!value || value >= f->blocks || metadata(f, value)) return -EINVAL;
+    g = value / (inode ? f->ipg : BPG); i = value % (inode ? f->ipg : BPG); desc = f->gdt + g * 32;
     ret = bitmap(f, inode, g); if (ret < 0) return ret;
     if (!(data[i / 8] & (1u << (i % 8)))) return -EIO;
     data[i / 8] &= ~(1u << (i % 8));
@@ -204,8 +230,21 @@ static int truncateInode(InstallExt2 *f, unsigned char *ino)
     memset(ino + 40, 0, 60); w32(ino + 4, 0); w32(ino + 28, 0); return 0;
 }
 static unsigned record(unsigned n) { return (8 + n + 3) & ~3u; }
-static void dirent(unsigned char *p, uint32_t ino, unsigned len, const char *name)
-{ unsigned n = strlen(name); w32(p, ino); w16(p + 4, len); w16(p + 6, n); memcpy(p + 8, name, n); }
+static void dirent(unsigned char *p, uint32_t ino, unsigned len, const char *name, unsigned type)
+{ unsigned n = strlen(name); w32(p, ino); w16(p + 4, len); w16(p + 6, n | type << 8); memcpy(p + 8, name, n); }
+static unsigned nameLength(InstallExt2 *f, const unsigned char *p) { return f->filetype ? p[6] : r16(p + 6); }
+/* The filetype byte for an inode, 0 on a volume without that feature. */
+static int entryType(InstallExt2 *f, uint32_t ino, unsigned *type)
+{
+    static const unsigned char types[16] = {0, 5, 3, 0, 2, 0, 4, 0, 1, 0, 7, 0, 6};
+    unsigned char node[128];
+    int ret;
+    *type = 0;
+    if (!f->filetype) return 0;
+    ret = getInode(f, ino, node, 0); if (ret < 0) return ret;
+    *type = types[r16(node) >> 12];
+    return *type ? 0 : -EIO;
+}
 /* Replace an existing entry, or append without scanning when the caller's
  * path bloom filter proves it new. Directories are never removed/replaced. */
 static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *ino, int add, int scan)
@@ -215,6 +254,8 @@ static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *i
     unsigned n = strlen(name), at = 0, last = 0;
     int ret;
     if (!n || n > 255) return -EINVAL;
+    unsigned type = 0;
+    if (add) { ret = entryType(f, *ino, &type); if (ret < 0) return ret; }
     ret = getInode(f, dir, node, 0); if (ret < 0) return ret;
     if ((r16(node) & 0170000) != 0040000) return -ENOTDIR;
     count = (r32(node + 4) + BS - 1) / BS;
@@ -222,11 +263,12 @@ static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *i
         ret = mapped(f, node, i, 0, &b); if (ret < 0 || !b) return ret < 0 ? ret : -EIO;
         ret = readBlock(f, b, data); if (ret < 0) return ret;
         for (at = 0; at < BS; at += r16(data + at + 4)) {
-            unsigned len = r16(data + at + 4), chars = r16(data + at + 6);
+            unsigned len = r16(data + at + 4), chars = nameLength(f, data + at);
             if (len < 8 || len % 4 || len > BS - at || chars > len - 8) return -EIO;
             if (r32(data + at) && chars == n && !memcmp(data + at + 8, name, n)) {
                 if (!add) { *ino = r32(data + at); return 0; }
-                w32(data + at, *ino); return writeBlock(f, b, data);
+                w32(data + at, *ino); if (f->filetype) data[at + 7] = type;
+                return writeBlock(f, b, data);
             }
         }
     }
@@ -235,23 +277,25 @@ static int directory(InstallExt2 *f, uint32_t dir, const char *name, uint32_t *i
         ret = mapped(f, node, count - 1, 0, &b); if (ret < 0 || !b) return ret < 0 ? ret : -EIO;
         ret = readBlock(f, b, data); if (ret < 0) return ret;
         for (at = 0; at < BS;) {
-            unsigned len = r16(data + at + 4), chars = r16(data + at + 6);
+            unsigned len = r16(data + at + 4), chars = nameLength(f, data + at);
             if (len < 8 || len % 4 || len > BS - at || chars > len - 8) return -EIO;
             last = at; at += len;
         }
-        at = last + record(r16(data + last + 6));
+        at = last + record(nameLength(f, data + last));
         if (BS - at >= record(n)) {
-            w16(data + last + 4, at - last); dirent(data + at, *ino, BS - at, name);
+            w16(data + last + 4, at - last); dirent(data + at, *ino, BS - at, name, type);
             return writeBlock(f, b, data);
         }
     }
     ret = mapped(f, node, count, 1, &b); if (ret < 0) return ret;
-    memset(data, 0, BS); dirent(data, *ino, BS, name);
+    memset(data, 0, BS); dirent(data, *ino, BS, name, type);
     ret = writeBlock(f, b, data); if (ret < 0) return ret;
     w32(node + 4, (count + 1) * BS); return getInode(f, dir, node, 1);
 }
 static int seen(InstallExt2 *f, const char *path, int add)
 {
+    /* An opened volume has no record of which paths exist: always look. */
+    if (f->existing) return 1;
     uint32_t a = 2166136261u, b = 5381;
     int yes;
     for (const unsigned char *p = (const unsigned char *)path; *p; p++) { a = (a ^ *p) * 16777619u; b = b * 33 ^ *p; }
@@ -305,10 +349,10 @@ static int makeDir(InstallExt2 *f, uint32_t ino, uint32_t parent, const InstallT
     int ret;
     w16(node, 0040755); attributes(node, e); w16(node + 26, 2);
     ret = mapped(f, node, 0, 1, &b); if (ret < 0) return ret;
-    dirent(data, ino, 12, "."); dirent(data + 12, parent, BS - 12, "..");
+    dirent(data, ino, 12, ".", f->filetype ? 2 : 0); dirent(data + 12, parent, BS - 12, "..", f->filetype ? 2 : 0);
     ret = writeBlock(f, b, data); if (ret < 0) return ret;
     w32(node + 4, BS); ret = getInode(f, ino, node, 1); if (ret < 0) return ret;
-    w16(f->gdt + ((ino - 1) / IPG) * 32 + 16, r16(f->gdt + ((ino - 1) / IPG) * 32 + 16) + 1);
+    w16(f->gdt + ((ino - 1) / f->ipg) * 32 + 16, r16(f->gdt + ((ino - 1) / f->ipg) * 32 + 16) + 1);
     if (ino != parent) {
         ret = getInode(f, parent, par, 0); if (ret < 0) return ret;
         if (r16(par + 26) == 65535) return -EMLINK;
@@ -461,18 +505,33 @@ static int superblocks(InstallExt2 *f, unsigned state)
     }
     return 0;
 }
+/* An opened volume: block 1 holds the primary descriptors, block 0 at 1024
+ * the primary superblock. Everything not counted here is kept as it was. */
+static int writePrimary(InstallExt2 *f, int descriptors)
+{
+    unsigned char data[BS];
+    int ret = readBlock(f, descriptors, data); if (ret < 0) return ret;
+    if (descriptors) memcpy(data, f->gdt, f->groups * 32);
+    else {
+        w32(f->super + 12, f->freeblocks); w32(f->super + 16, f->freeinodes);
+        memcpy(data + 1024, f->super, sizeof(f->super));
+    }
+    return writeBlock(f, descriptors, data);
+}
 int installExt2Finish(InstallExt2 *f)
 {
     int ret;
     if (!f || f->active) return -EINVAL;
     ret = flushData(f); if (ret < 0) return ret;
-    if (f->bbdirty) { ret = writeBlock(f, f->bbgroup * BPG + 2, f->bb); if (ret < 0) return ret; f->bbdirty = 0; }
-    if (f->ibdirty) { ret = writeBlock(f, f->ibgroup * BPG + 3, f->ib); if (ret < 0) return ret; f->ibdirty = 0; }
+    if (f->bbdirty) { ret = writeBlock(f, where(f, f->bbgroup, 0), f->bb); if (ret < 0) return ret; f->bbdirty = 0; }
+    if (f->ibdirty) { ret = writeBlock(f, where(f, f->ibgroup, 1), f->ib); if (ret < 0) return ret; f->ibdirty = 0; }
     ret = flushInodes(f); if (ret < 0) return ret;
     ret = f->io.flush(f->io.context); if (ret < 0) return ret;
-    ret = groupDescriptors(f); if (ret < 0) return ret;
+    ret = f->existing ? writePrimary(f, 1) : groupDescriptors(f); if (ret < 0) return ret;
     ret = f->io.flush(f->io.context); if (ret < 0) return ret;
-    ret = superblocks(f, 1); return ret < 0 ? ret : f->io.flush(f->io.context);
+    if (f->existing) w16(f->super + 58, 1);
+    ret = f->existing ? writePrimary(f, 0) : superblocks(f, 1);
+    return ret < 0 ? ret : f->io.flush(f->io.context);
 }
 void installExt2Free(InstallExt2 *f)
 { if (f) { free(f->gdt); free(f->bloom); free(f); } }
@@ -487,6 +546,7 @@ int installExt2Create(InstallExt2 **out, const HddFormatIo *io, uint32_t start, 
     if (!io || !io->read || !io->write || !io->zero || !io->flush || sectors < 64 * 2048 || sectors > 16384u * 2048 || start > UINT32_MAX - sectors) return -EINVAL;
     f = calloc(1, sizeof(*f)); if (!f) return -ENOMEM;
     f->io = *io; f->start = start; f->blocks = sectors / 8; f->groups = (f->blocks + BPG - 1) / BPG; f->serial = serial;
+    f->ipg = IPG;
     f->bbgroup = f->ibgroup = f->itblock = UINT32_MAX;
     f->gdt = calloc(f->groups, 32); f->bloom = calloc(1, BLOOM);
     if (!f->gdt || !f->bloom) { ret = -ENOMEM; goto failed; }
@@ -511,6 +571,55 @@ int installExt2Create(InstallExt2 **out, const HddFormatIo *io, uint32_t start, 
     ret = superblocks(f, 2); if (ret < 0) goto failed;
     memset(&root, 0, sizeof(root)); root.mode = 0755; root.mtime = serial;
     ret = makeDir(f, 2, 2, &root); if (ret < 0) goto failed;
+    *out = f; return 0;
+failed:
+    installExt2Free(f); return ret;
+}
+/* Open an existing PSBBN ext2 volume for the DP update. Only what this writer
+ * can keep consistent is accepted: 4 KiB blocks, 128-byte inodes, a clean
+ * volume, and no feature beyond filetype, sparse_super and large_file
+ * (resize_inode's reserved blocks are left alone). The volume is marked
+ * not clean here and clean again by installExt2Finish. */
+int installExt2Open(InstallExt2 **out, const HddFormatIo *io, uint32_t start, uint32_t sectors)
+{
+    InstallExt2 *f;
+    unsigned char data[BS];
+    uint32_t blocks, ipg;
+    int ret = -EINVAL;
+    if (!out) return -EINVAL;
+    *out = NULL;
+    if (!io || !io->read || !io->write || !io->flush || sectors < 64 * 2048 || sectors > 16384u * 2048 || start > UINT32_MAX - sectors) return -EINVAL;
+    f = calloc(1, sizeof(*f)); if (!f) return -ENOMEM;
+    f->io = *io; f->start = start; f->blocks = sectors / 8; f->existing = 1;
+    f->bbgroup = f->ibgroup = f->itblock = UINT32_MAX;
+    if ((ret = readBlock(f, 0, data)) < 0) goto failed;
+    memcpy(f->super, data + 1024, sizeof(f->super));
+    blocks = r32(f->super + 4); ipg = r32(f->super + 40);
+    ret = -EINVAL;
+    if (r16(f->super + 56) != 0xef53 || r32(f->super + 24) != 2 || r32(f->super + 20) != 0 ||
+        r32(f->super + 76) != 1 || r16(f->super + 88) != 128 || r32(f->super + 84) != 11 ||
+        r32(f->super + 32) != BPG || !blocks || blocks > f->blocks || !ipg || ipg % 32 || ipg > BPG)
+        goto failed;
+    /* compat: only dir_prealloc/imagic/resize_inode; incompat: filetype;
+     * ro_compat: sparse_super and large_file. */
+    if ((r32(f->super + 92) & ~0x13u) || (r32(f->super + 96) & ~0x2u) || (r32(f->super + 100) & ~0x3u)) { ret = -EOPNOTSUPP; goto failed; }
+    /* Not cleanly unmounted (or an update stopped): Linux must check it first. */
+    if (r16(f->super + 58) != 1) { ret = -EROFS; goto failed; }
+    f->blocks = blocks; f->ipg = ipg; f->groups = (blocks + BPG - 1) / BPG;
+    f->filetype = (r32(f->super + 96) & 2) != 0; f->sparse = r32(f->super + 100) & 1;
+    if (f->groups > 128 || r32(f->super) != f->groups * ipg) goto failed;
+    f->gdt = calloc(1, BS); if (!f->gdt) { ret = -ENOMEM; goto failed; }
+    if ((ret = readBlock(f, 1, data)) < 0) goto failed;
+    memcpy(f->gdt, data, f->groups * 32);
+    ret = -EINVAL;
+    for (uint32_t g = 0; g < f->groups; g++) {
+        uint32_t lo = g * BPG, hi = lo + groupSize(f, g);
+        for (unsigned w = 0; w < 3; w++) if (where(f, g, w) < lo || where(f, g, w) >= hi) goto failed;
+        if (where(f, g, 2) + ipg / 32 > hi || r16(f->gdt + g * 32 + 14) > ipg || r16(f->gdt + g * 32 + 12) > groupSize(f, g)) goto failed;
+        f->freeblocks += r16(f->gdt + g * 32 + 12); f->freeinodes += r16(f->gdt + g * 32 + 14);
+    }
+    w16(f->super + 58, 0);
+    if ((ret = writePrimary(f, 0)) < 0 || (ret = io->flush(io->context)) < 0) goto failed;
     *out = f; return 0;
 failed:
     installExt2Free(f); return ret;

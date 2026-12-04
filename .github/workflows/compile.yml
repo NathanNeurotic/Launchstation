@@ -164,6 +164,7 @@ jobs:
           python3 tests/test_picker_multiselect.py
           python3 tests/test_hdd_format_ui.py
           python3 tests/test_hdd_installer.py
+          python3 tests/test_ext2_update.py
           python3 tests/test_zip_extract_here.py
           python3 tests/test_mc_icon3d.py
           python3 tests/test_hdd_installer_finish.py
