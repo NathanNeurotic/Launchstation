@@ -108,6 +108,7 @@ jobs:
           python3 tests/test_carousel_culling.py
           python3 tests/test_dashboard_languages.py
           python3 tests/test_build_identity.py
+          python3 tests/test_modular_variants.py
           python3 tests/test_clock_save_action.py
           python3 tests/test_clock_field_editor.py
           python3 tests/test_clock_sync.py
@@ -117,6 +118,7 @@ jobs:
           python3 tests/test_mmce_bus_restore.py
           python3 tests/test_poweroff_init.py
           python3 tests/test_settings_save_prompt.py
+          python3 tests/test_config_save_location.py
           python3 tests/test_settings_navigation.py
           python3 tests/test_zack_feedback.py
           python3 tests/test_system_clock_menu.py
@@ -521,7 +523,7 @@ jobs:
           python3 scripts/copy_test_pack.py --output test-fixtures/LS-COPY-TEST.zip
 
       # LAUNCHSTATION.zip is the full install kit, laid out like RiptOPL's release ZIP:
-      # the app under APPS/ with its PSU, POPS/ and EMBER/ pinned to one RiptOPL commit
+      # the app under APPS/ with its PSU, POPS/ and EMBER/ pinned to RiptOPL commits
       # (ship/kit-externals.json, every file SHA-256 checked), the latest upstream Neutrino
       # and the PC-side shortcuts. The ordinary app packages above are unchanged.
       #

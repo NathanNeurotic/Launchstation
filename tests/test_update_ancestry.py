@@ -45,6 +45,7 @@ program = r'''
 #define MAX_PATH 256
 #define GIT_HASH "e70d903"
 #define SELF_UPDATE_ASSET "APP_LAUNCHSTATION.psu"
+#define SELF_UPDATE_TAG "latest"
 #define DI_CHECK 1
 #define DI_WARNING 2
 typedef struct {

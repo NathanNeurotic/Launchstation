@@ -19,8 +19,10 @@ void (*mainActionLaunchHook)(const char *path) = NULL;
 //------------------------------
 static void cleanUpForExecInternal(int end_pad_rpc)
 {
+#ifdef ETH
 	/* The launched ELF (or its loader's IOP reset) must not find the SMB server writing a card. */
 	stopSmbServer();
+#endif
 	fadeScreenToBlack();
 	padRumbleFlush();
 	dashSoundShutdown(); /* the launch is now committed */
@@ -102,6 +104,9 @@ static int isMiscAboutWlePath(const char *path)
 	if (!stricmp(path, current_path))
 		return TRUE;
 
+	snprintf(legacy_path, sizeof(legacy_path), "%sAbout wLE", setting->Misc);
+	if (!stricmp(path, legacy_path))
+		return TRUE;
 	snprintf(legacy_path, sizeof(legacy_path), "%sAbout uLE", setting->Misc);
 	return !stricmp(path, legacy_path);
 }

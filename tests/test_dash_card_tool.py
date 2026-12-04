@@ -546,8 +546,8 @@ lines = run(mc1mix, "c0")                                                # decli
 assert not kind(lines, "MESSAGE|") and not kind(lines, "MCFREE|") and mc_tree(1) == tree
 
 _br = (root / "src/dash_browser.c").read_text(encoding="utf-8")
-assert "dashCardImportMany(fb.dir, names, m, -1);" in _br and "dashCardImportMany(fb.dir, names, n, port);" in _br
-assert "nsav ? (port == 0 ? F_SAVES_MC0 : F_SAVES_MC1)" in _br and "filerConfirmExploitModify(dest, NULL) <= 0" in _br
+assert "dashCardImportMany(fb.dir, names, m, -1);" in _br and "dashCardImportMany(fb.dir, names, n, unit);" in _br
+assert "opImportSavesTo(unit);" in _br and "filerConfirmExploitModify(dest, NULL) <= 0" in _br
 assert "mcSaveFormatKnownExt(dot)" in _br   # marked files only, by extension
 
 # 9. safety copies are pruned to the newest ten, and only ours
@@ -1277,6 +1277,37 @@ for frame in range(1, 16):
     assert host("mass:/gba.srm").read_bytes() == bad
 host("mass:/ra.srm").unlink(); host("mass:/gba.srm").unlink()
 s1 = ps1_mcs("BASLUS-00001PS1", 2, b"PS1 game")
+(dev / "mc1").mkdir(exist_ok=True)
+host("mass:/restore.mcs").write_bytes(s1)
+ps1_target = host("mc1:/BASLUS-00001PS1")
+ps1_stage = host("mc1:/WLEPS1-00")
+restore = "ps1restore:mass:/restore.mcs"
+cards = {"PS1_CARD_BLOCKS": "15"}
+lines = run(restore, env={"PS1_CARD_UNRESOLVED": "1"})
+assert kind(lines, "MESSAGE|1|PS1 save not restored|Open the other memory card in Files"), lines
+lines = run(restore, "m0", "c1", env={"PS1_CARD_BLOCKS": "1"})
+assert kind(lines, "MESSAGE|1|PS1 save not restored|The card does not have enough free blocks."), lines
+assert not ps1_target.exists() and not ps1_stage.exists()
+lines = run(restore, "m0", "c1", env=dict(cards, FAIL_WRITE_AT="0"))
+assert kind(lines, "MESSAGE|1|PS1 save not restored|The restore failed write verification."), lines
+assert not ps1_target.exists() and not ps1_stage.exists()
+lines = run(restore, "m0", "c1", env=dict(cards, NORENAME="1"))
+uncertain = "MESSAGE|1|PS1 save not restored|The save name could not be confirmed. Check both names on the card.|"
+assert kind(lines, uncertain + "mc1:/WLEPS1-00 or mc1:/BASLUS-00001PS1"), lines
+assert not ps1_target.exists() and ps1_stage.read_bytes() == s1[128:]
+lines = run(restore, "m0", "c1", env=dict(cards, RENAME_UNCONFIRMED="1"))
+assert kind(lines, uncertain + "mc1:/WLEPS1-01 or mc1:/BASLUS-00001PS1"), lines
+assert ps1_target.read_bytes() == s1[128:]
+ps1_target.unlink()
+lines = run(restore, "m0", "c1", env=cards)
+assert kind(lines, "RENAME|mc1:/WLEPS1-01|mc1:/BASLUS-00001PS1"), lines
+assert ps1_target.read_bytes() == s1[128:] and ps1_stage.read_bytes() == s1[128:]
+ps1_target.write_bytes(b"existing save")
+lines = run(restore, "m0", "c1", env=cards)
+assert kind(lines, "MESSAGE|1|PS1 save not restored|This save already exists on the card."), lines
+assert ps1_target.read_bytes() == b"existing save" and not kind(lines, "RENAME|"), lines
+ps1_stage.unlink()
+ps1_target.unlink()
 host("mass:/in.mcs").write_bytes(s1)
 empty = host(P1).read_bytes()
 lines = run(P1, "m0", "pmass:/in.mcs", "c1", "m-1")

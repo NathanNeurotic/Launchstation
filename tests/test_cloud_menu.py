@@ -37,6 +37,7 @@ code = "#include <assert.h>\n#include <stdio.h>\n#include <string.h>\n"
 code += "enum {" + ",".join(icons) + "};\n"
 code += r'''
 #define MAX_PATH 1024
+#define MMCE 1
 #define DASH_PICK_FILE 1
 #define DASH_PICK_FOLDER 2
 #define DASH_TOAST_OK 1

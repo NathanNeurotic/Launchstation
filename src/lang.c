@@ -399,7 +399,8 @@ static void updateLocalizedMiscPaths(void)
 						sprintf(setting->LK_Path[i], "%s/%s", LNG(MISC), LNG(ShowFont));
 					else if (isMiscLaunchNameAlias(tmp + 1, setting->Misc_Debug_Info, LNG_DEF(Debug_Info)))
 						sprintf(setting->LK_Path[i], "%s/%s", LNG(MISC), LNG(Debug_Info));
-					else if (isMiscLaunchNameAlias(tmp + 1, setting->Misc_About_uLE, LNG_DEF(About_uLE)))
+					else if (isMiscLaunchNameAlias(tmp + 1, setting->Misc_About_uLE, LNG_DEF(About_uLE)) ||
+					         !stricmp(tmp + 1, "About wLE") || !stricmp(tmp + 1, "About uLE"))
 						sprintf(setting->LK_Path[i], "%s/%s", LNG(MISC), LNG(About_uLE));
 					else if (isMiscLaunchNameAlias(tmp + 1, setting->Misc_Show_Build_Info, LNG_DEF(Build_Info)))
 						sprintf(setting->LK_Path[i], "%s/%s", LNG(MISC), LNG(Build_Info));

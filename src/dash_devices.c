@@ -518,7 +518,7 @@ int dashDevicesList(DashDevice *out, int max)
 		addStorage(out, &n, max, DI_HDD, "FireWire iLink Port", "ilink:", "ilink:/", "IEEE1394 storage ready", "No iLink storage found");
 #endif
 
-	if (filerShowHddUnit(0) && !console_is_PSX) {
+	if (filerShowHddUnit(0)) {
 		addStorage(out, &n, max, DI_HDD, "Internal APA HDD", "hdd0:", "hdd0:/", "APA partitions", "No browsable APA storage found");
 	}
 	if (filerShowHddUnit(1) && !console_is_PSX) {
@@ -740,6 +740,8 @@ static int probeMount(const char *m)
 		ok = isUsbMassStackLoaded() && probeUsbMediaAnimated();
 	} else if (!strncmp(m, "hdd", 3)) {
 		ok = loadHddModules();
+		if (ok && console_is_PSX)
+			DashStorageProbeStatus("Opening the APA partition list...");
 		if (ok) ok = probeRoot(m[3] == '1' ? "hdd1:" : "hdd0:", 0);
 	}
 #ifdef EXFAT
@@ -823,6 +825,10 @@ static int safeAutoStartMask(void)
 {
 	int mask = dashCfg.dev_auto;
 
+#ifdef DVRP
+	if (console_is_PSX)
+		mask &= ~DASH_DEVA_ATA; /* DESR has no ordinary exFAT ATA path */
+#endif
 #ifdef ILINK
 	if (!consoleHasIlink())
 		mask &= ~DASH_DEVA_ILINK; /* e.g. PSX DESR: camcorder-only port */
@@ -830,6 +836,7 @@ static int safeAutoStartMask(void)
 	/* Defense in depth: these two are mutually exclusive even if some
 	 * caller bypassed settings validation or an old/corrupt config survived.
 	 * Never let the automatic startup walker switch between them mid-pass. */
+#if defined(MMCE) && defined(MX4SIO)
 	if ((mask & (DASH_DEVA_MMCE | DASH_DEVA_MX4SIO)) ==
 	    (DASH_DEVA_MMCE | DASH_DEVA_MX4SIO)) {
 		if (dashBootDeviceBit() == DASH_DEVA_MX4SIO)
@@ -837,6 +844,7 @@ static int safeAutoStartMask(void)
 		else
 			mask &= ~DASH_DEVA_MX4SIO;
 	}
+#endif
 	return mask;
 }
 
@@ -969,6 +977,10 @@ int dashDevicesStartForPath(const char *path)
 		mount = "usb:";
 	else if (!strncmp(path, "hdd", 3))
 		mount = path[3] == '1' ? "hdd1:" : "hdd0:";
+#ifdef DVRP
+	else if (console_is_PSX && !strncmp(path, "dvr_hdd", 7))
+		mount = "dvr_hdd0:";
+#endif
 #ifdef EXFAT
 	else if (!strncmp(path, "ata", 3))
 		mount = path[3] == '1' ? "ata1:" : "ata0:";
@@ -1022,6 +1034,7 @@ void dashDevicesAutoProbe(void)
 	for (pass = 0; pass < 2; pass++) {
 		unsigned int generation = getIopResetGeneration();
 		if (mask & DASH_DEVA_HDD) {
+			/* Start APA here. The DESR recorder drivers load on first use. */
 			if (!isPathDeviceStackLoaded("hdd0:") ||
 			    storageState("hdd0:") == DASH_DEV_PROBE)
 				probeMount("hdd0:");

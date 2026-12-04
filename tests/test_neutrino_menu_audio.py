@@ -27,6 +27,7 @@ code = r'''
 #include <string.h>
 #include <setjmp.h>
 #include "smb_shares.h"
+#define VMC_GAME_DEVICES "USB"
 #define SMB 1
 #define MAX_PATH 1024
 #define DASH_TITLE_MAX 64
@@ -96,7 +97,6 @@ static void dashSoundSuspend(void) { muted = 1; suspended++; }
 static void dashSoundShutdown(void) { muted = 1; shutdown_calls++; }
 static void padRumbleFlush(void) {}
 static void fadeScreenToBlack(void) {}
-static int stopSmbServer(void) { return 0; }
 static void DashThemeSetLegacyEnabled(int e) { (void)e; }
 static void clearScreenToBlack(void) {}
 static void padPortClose(int p, int s) { (void)p; (void)s; }

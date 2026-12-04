@@ -1,0 +1,193 @@
+"""Generate a modular Launchstation ps2build config: the standard build with features switched off.
+
+    python3 scripts/configure_variant.py MMMXPX     # features kept, as two-letter codes
+    ps2build build -c .ps2-variant.yaml -o build-variant
+    python3 scripts/configure_variant.py --list     # every variant code
+    python3 scripts/configure_variant.py --check NM UNSTRIPPED.ELF CODE IGR.ELF
+    python3 scripts/configure_variant.py --manifest PACKAGE_DIR COMMIT MODULAR.json
+
+Codes, always written in this order: NT network, DS DS3/DS4 pads, MM MMCE, MX MX4SIO,
+PX PSX DESR extras (XFROM flash and DVR HDD), IL i.LINK. A build with none of them is CORE.
+The full builds (NTMMMXPXIL and NTDSMMMXPXIL) are the standard and DS releases, not variants.
+
+A switched-off feature loses its defines and the IOP drivers only it loads; the source already
+guards every use with those defines. The build also gets a generated header naming the variant,
+so its updater asks the `modular` release for its own package (include/self_update.h).
+"""
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from configure_ds34 import configure as configure_ds34
+
+ORDER = ("NT", "DS", "MM", "MX", "PX", "IL")
+CORE = "CORE"
+FULL = ("NTMMMXPXIL", "NTDSMMMXPXIL")
+
+# Per feature: the wLaunchELF defines and embed_irx entries removed when it is off.
+REMOVE = {
+    "NT": (["ETH", "WLE_NATIVE_CLOUD", "UDPFS", "SMB"],
+           ["udpfs_smap", "netman", "smap:smap_netman", "ps2ip-nm:ps2ip", "smap-ps2ip:ps2smap",
+            "ps2ips_rpc:ps2ips", "ps2host", "smbman", "smb2man", "nfsman", "netfs:ps2netfs",
+            "ps2ftpd", "smbd"]),
+    "MM": (["MMCE"], ["mmceman"]),
+    "MX": (["MX4SIO"], ["mx4sio_bd_fork:mx4sio_bd"]),
+    "PX": (["XFROM", "DVRP"], ["xfromman", "xfromserv", "extflash", "pvrdrv:dvrdrv", "dvrfile"]),
+    "IL": (["ILINK"], []),
+    "DS": ([], []),  # DS is added, not removed: configure_ds34.py
+}
+
+# Assembly embeds do not appear in the ps2build target's embed_irx list.
+ASSEMBLY_EMBEDS = {
+    "NT": ("udpfs_ministack", "udpfs_ioman", "ps2dev9_v10", "ps2ip_v10"),
+    "IL": ("iLinkman", "IEEE1394_bd"),
+}
+IGR_OPTIONAL_EMBEDS = {
+    "MX": ("WLE_IGR_NO_MX4SIO", ("mx4sio_bd_fork:mx4sio_bd",)),
+    "IL": ("WLE_IGR_NO_ILINK", ("iLinkman", "IEEE1394_bd_mini:IEEE1394_bd")),
+}
+
+
+def replace_once(source, old, new):
+    if source.count(old) != 1:
+        raise ValueError(f"Expected exactly one build anchor: {old!r}")
+    return source.replace(old, new, 1)
+
+
+def parse(code):
+    """The feature set a code names, or ValueError when it is not canonical."""
+    if code == CORE:
+        return ()
+    parts = tuple(code[i:i + 2] for i in range(0, len(code), 2))
+    if not code or len(code) % 2 or any(p not in ORDER for p in parts) or \
+            list(parts) != sorted(set(parts), key=ORDER.index):
+        raise ValueError(f"not a variant code: {code!r} (two-letter codes in the order {' '.join(ORDER)})")
+    return parts
+
+
+def all_codes():
+    """Every variant, the two full builds excluded: 62 codes."""
+    codes = []
+    for mask in range(1 << len(ORDER)):
+        parts = [f for i, f in enumerate(ORDER) if mask & (1 << (len(ORDER) - 1 - i))]
+        code = "".join(parts) or CORE
+        if code not in FULL:
+            codes.append(code)
+    return codes
+
+
+def configure(source, code):
+    features = parse(code)
+    if code in FULL:
+        raise ValueError(f"{code} is a full build; it ships as the standard or DS release")
+    if "DS" in features:
+        source = configure_ds34(source)
+    helper_start = source.index("  - name: wle_igr\n")
+    app_start = source.index("  - name: wLaunchELF\n", helper_start)
+    head, helper, block = source[:helper_start], source[helper_start:app_start], source[app_start:]
+
+    if "MM" in features:
+        defines = []
+        for feature, (define, embeds) in IGR_OPTIONAL_EMBEDS.items():
+            if feature not in features:
+                defines.append(define)
+                for name in embeds:
+                    helper = replace_once(helper, f"      - {name}\n", "")
+        if defines:
+            helper = replace_once(helper, "    embed_irx:\n",
+                                  f"    defines: [{', '.join(defines)}]\n    embed_irx:\n")
+    else:
+        helper = ""
+        for line in ("src/mmce_igr.c", "wle_igr:wle_igr_elf"):
+            block = replace_once(block, f"      - {line}\n", "")
+
+    for feature, (defines, embeds) in REMOVE.items():
+        if feature in features:
+            continue
+        for name in defines + embeds:
+            block = replace_once(block, f"      - {name}\n", "")
+    anchor = "      - WLE_PS2BUILD\n"
+    block = replace_once(block, anchor, anchor + "      - LS_VARIANT\n")
+    anchor = "    include_dirs: [include, ."
+    block = replace_once(block, anchor, "    include_dirs: [.variant, include, .")
+    return f"# Generated by scripts/configure_variant.py {code}; do not edit.\n" + head + helper + block
+
+
+def irx_symbol(embed):
+    return (embed.split(":", 1)[1] if ":" in embed else embed) + "_irx"
+
+
+def elf_symbols(nm, elf):
+    output = subprocess.check_output([nm, "--defined-only", elf], text=True)
+    return {line.split()[-1] for line in output.splitlines() if line.split()}
+
+
+def check_embeds(symbols, features, embeds):
+    return [f"{irx_symbol(embed)} {'missing' if feature in features else 'still linked'}"
+            for feature, entries in embeds.items() for embed in entries
+            if (feature in features) != (irx_symbol(embed) in symbols)]
+
+
+def check(nm, elf, code, helper_elf):
+    """Check the app and, when present, its embedded MMCE backup helper."""
+    features = parse(code)
+    embeds = {feature: tuple(entries) + ASSEMBLY_EMBEDS.get(feature, ())
+              for feature, (_, entries) in REMOVE.items()}
+    embeds["MM"] += ("wle_igr_elf",)
+    embeds["DS"] = ("ds34usb", "ds34bt")
+    problems = check_embeds(elf_symbols(nm, elf), features, embeds)
+    if "MM" in features:
+        helper_embeds = {feature: entries for feature, (_, entries) in IGR_OPTIONAL_EMBEDS.items()}
+        helper_embeds["MM"] = ("mmceman",)
+        problems.extend(f"IGR helper: {problem}" for problem in
+                        check_embeds(elf_symbols(nm, helper_elf), features, helper_embeds))
+    if problems:
+        raise SystemExit(f"LAUNCHSTATION-{code}: " + ", ".join(problems))
+    print(f"PASS: LAUNCHSTATION-{code} links exactly the drivers of its features")
+
+
+def manifest(directory, revision, output):
+    """MODULAR.json: what the modular updaters read instead of GitHub's release JSON (src/dash_tools.c)."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise SystemExit("Expected a full commit id")
+    assets = []
+    for code in all_codes():
+        path = Path(directory) / f"APP_LAUNCHSTATION-{code}.psu"
+        data = path.read_bytes()
+        assets.append({"name": path.name, "size": len(data),
+                       "digest": "sha256:" + hashlib.sha256(data).hexdigest()})
+    Path(output).write_text(json.dumps({"target_commitish": revision, "assets": assets}, indent=1) + "\n",
+                            encoding="utf-8")
+    print(f"Wrote {output}: {len(assets)} packages at {revision}")
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "--list":
+        print("\n".join(all_codes()))
+        return 0
+    if len(argv) == 6 and argv[1] == "--check":
+        check(argv[2], argv[3], argv[4], argv[5])
+        return 0
+    if len(argv) == 5 and argv[1] == "--manifest":
+        manifest(argv[2], argv[3], argv[4])
+        return 0
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    code = argv[1]
+    root = Path(__file__).resolve().parents[1]
+    config = configure((root / "ps2.yaml").read_text(encoding="utf-8"), code)
+    (root / ".ps2-variant.yaml").write_text(config, encoding="utf-8")
+    (root / ".variant").mkdir(exist_ok=True)
+    (root / ".variant" / "ls_variant.h").write_text(
+        "/* Generated by scripts/configure_variant.py; do not edit. */\n"
+        f'#define LS_VARIANT_CODE "{code}"\n', encoding="utf-8")
+    print(f"Generated .ps2-variant.yaml and .variant/ls_variant.h for LAUNCHSTATION-{code}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

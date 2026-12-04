@@ -28,7 +28,7 @@ def function(source, signature):
 declarations = settings[settings.index("enum SetType"):settings.index("/* Unsaved-changes session:")]
 icons = sorted(set(re.findall(r"\bDI_\w+", settings)))
 code = "#include <assert.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <strings.h>\n#define stricmp strcasecmp\n"
-code += "#define ETH 1\n#define WLE_NATIVE_CLOUD 1\n#define UDPFS 1\n#define ILINK 1\n#define SMB 1\n#define MAX_PATH 1024\n#define DASH_FONT_SYSTEM 1\n"
+code += "#define ETH 1\n#define WLE_NATIVE_CLOUD 1\n#define UDPFS 1\n#define ILINK 1\n#define SMB 1\n#define MMCE 1\n#define MX4SIO 1\n#define MAX_PATH 1024\n#define DASH_FONT_SYSTEM 1\n"
 code += "static void dashToolsPrepareMmceStatus(void);\n"
 code += "static void dashEnsureIpConfig(void) {}\n"
 code += "enum { " + ", ".join(icons) + " };\n"

@@ -1,0 +1,34 @@
+<h1>Download Launchstation</h1>
+<p class="lead">Choose the devices and features you use. Every build includes USB, internal HDD, memory cards and FAT32/exFAT support.</p>
+
+<div id="download-selector" class="download-selector" hidden>
+  <fieldset>
+    <legend>Optional features</legend>
+    <div class="download-options">
+      <label><input type="checkbox" value="NT"><span><b>Network &amp; updates</b><small>SMB, NFS, UDPFS, FTP, Google Drive and in-app updates.</small></span></label>
+      <label><input type="checkbox" value="DS"><span><b>PS3 / PS4 DualShock</b><small>Use supported DualShock controllers over USB or Bluetooth.</small></span></label>
+      <label><input type="checkbox" value="MM"><span><b>MMCE</b><small>SD2PSX, MemCard PRO2 and compatible adapters.</small></span></label>
+      <label><input type="checkbox" value="MX"><span><b>MX4SIO</b><small>SD storage using an MX4SIO adapter.</small></span></label>
+      <label><input type="checkbox" value="PX"><span><b>PSX DESR storage</b><small>Internal XFROM flash and DVR HDD on Sony PSX consoles.</small></span></label>
+      <label><input type="checkbox" value="IL"><span><b>i.LINK / FireWire</b><small>IEEE 1394 storage on compatible PS2 consoles.</small></span></label>
+    </div>
+  </fieldset>
+  <section class="download-selection" aria-labelledby="selected-build">
+    <h2 id="selected-build">Your download</h2>
+    <div role="status">
+      <p id="download-name"></p>
+      <p id="download-updates"></p>
+      <p id="download-storage-note" hidden>MMCE and MX4SIO can both be included. Launchstation uses one adapter type at a time.</p>
+    </div>
+    <div class="btn-row">
+      <a class="btn" id="download-zip">Download ZIP</a>
+      <a class="btn ghost" id="download-psu">Download PSU</a>
+      <a class="btn ghost" id="download-elf">Download ELF</a>
+    </div>
+    <p>Use ZIP for the app folder, PSU to install from the PS2 File Browser, or ELF for the standalone executable. <a href="install.html">Installation guide</a></p>
+  </section>
+</div>
+
+<p class="download-other">Looking for the standard build, DualShock build or full kit? <a id="standard-downloads" href="https://github.com/NathanNeurotic/Launchstation/releases/tag/latest">Latest release</a> · <a id="modular-downloads" href="https://github.com/NathanNeurotic/Launchstation/releases/tag/modular">Modular prerelease</a> · <a href="releases.html">Release notes</a></p>
+<noscript><p>Enable JavaScript to match a build by features, or choose a package on the release pages above.</p></noscript>
+<script src="assets/downloads.js" defer></script>

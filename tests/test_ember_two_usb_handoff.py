@@ -99,7 +99,7 @@ static void DelayThread(int us){(void)us;}
 """
 code += src[src.index("typedef struct {\n\tu32 size, high, digest;\n} EmberUsbIdentity;"):
             src.index("\n/* Compare the selected *game image*", src.index("typedef struct {\n\tu32 size, high, digest;\n} EmberUsbIdentity;"))]
-for f in ("static int emberUsbRemountPath(", "static int emberUsbSourceIsUsb(",
+for f in ("static int emberUsbRemountPath(", "int isUsbStoragePath(",
           "static int emberUsbIdentifyFile(", "static int emberUsbFindRemounted("):
     code += extract(f)
 code += r"""
@@ -108,12 +108,12 @@ int main(void) {
     char out[1024]={0};
     const char *image="mass1:/EMBER/games/Spyro/Disc.CUE";
     const char *elf="mass1:/EMBER/ember.elf";
-    assert(emberUsbSourceIsUsb(image));
+    assert(isUsbStoragePath(image));
 #ifdef EXFAT
-    assert(!emberUsbSourceIsUsb("mass2:/EMBER/ember.elf"));
+    assert(!isUsbStoragePath("mass2:/EMBER/ember.elf"));
 #else
     /* Classic USBMASS has only USB-backed mass slots, no BDM ioctl. */
-    assert(emberUsbSourceIsUsb("mass2:/EMBER/ember.elf"));
+    assert(isUsbStoragePath("mass2:/EMBER/ember.elf"));
 #endif
     assert(emberUsbIdentifyFile(image,&before));
     after_reset=1;
@@ -127,11 +127,11 @@ int main(void) {
     assert(!emberUsbFindRemounted(image,elf,&before,out,sizeof(out)));
     bad_driver=1;
 #ifdef EXFAT
-    assert(!emberUsbSourceIsUsb(image));
+    assert(!isUsbStoragePath(image));
 #else
-    assert(emberUsbSourceIsUsb(image));
+    assert(isUsbStoragePath(image));
 #endif
-    assert(emberUsbSourceIsUsb("usb0:/EMBER/ember.elf"));
+    assert(isUsbStoragePath("usb0:/EMBER/ember.elf"));
     puts("PASS: two USB drives, reordered enumeration, duplicates, native transport namespace");
     return 0;
 }

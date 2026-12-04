@@ -32,6 +32,9 @@ ps2keys.dat
 build/
 .ps2-ds34.yaml
 build-ds34/
+.ps2-variant.yaml
+.variant/
+build-variant/
 
 # Native cloud build/cache output
 .cloud-deps/

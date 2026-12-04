@@ -63,7 +63,7 @@ def topbar(manifest):
     <img class="brand-logo" src="assets/launchstation-logo.avif" alt="{html.escape(s["brand"])}" width="116" height="58"></a>
   <div class="topbar-actions">
     <button id="orb-toggle" class="topbar-btn orb-toggle" type="button" aria-pressed="false" aria-label="Toggle cursor orbs" title="Toggle cursor orbs"><span class="orb-toggle-symbol" aria-hidden="true">✧</span><span class="orb-toggle-label">Orbs</span></button>
-    <a class="topbar-btn primary" href="releases.html"><span class="icon icon-releases"></span>Downloads</a>
+    <a class="topbar-btn primary" href="downloads.html"><span class="icon icon-releases"></span>Downloads</a>
     <a class="topbar-btn" href="{html.escape(s["repo"])}" target="_blank" rel="noopener"><span class="icon icon-github"></span>GitHub</a>
   </div>
   <div class="search">
@@ -148,6 +148,9 @@ def validate_output(out: Path, manifest, slugs):
                 continue
             if not (out / src.split("?", 1)[0]).is_file():
                 errors.append(f"{p.name}: missing image asset {src}")
+        for src in re.findall(r'<script\b[^>]*\bsrc="([^"]+)"', text):
+            if not src.startswith(("http://", "https://")) and not (out / src).is_file():
+                errors.append(f"{p.name}: missing script asset {src}")
         if p.name != "credits.html" and ("wLaunchELF R3Z" in text or "wLaunchELF_R3Z" in text):
             errors.append(f"{p.name}: stale upstream branding outside credits")
         for href in re.findall(r'href="([^"]+)"', text):

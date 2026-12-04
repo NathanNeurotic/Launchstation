@@ -2,11 +2,11 @@ name: Ember Watch
 
 # Keeps the full kit's EMBER/ (LAUNCHSTATION-<build>.zip) level with Gageformer's official Ember release.
 #
-# The kit's POPS/ and EMBER/ are pinned to one RiptOPL commit in ship/kit-externals.json, every file by
-# SHA-256, so a new Ember needs a new pin, not just a rebuild. RiptOPL's own Ember Watch (every 6 hours)
+# The kit's POPS/ and EMBER/ are pinned to RiptOPL commits in ship/kit-externals.json, every file by
+# SHA-256, so a new Ember needs a new Ember pin. RiptOPL's own Ember Watch (every 6 hours)
 # bundles each official ember.elf into RiptOPL's ship/EMBER/. Once a day this compares the SHA-256 GitHub
 # publishes for the newest Ember release's ember.elf with the pinned one. On a difference it re-derives the
-# pin for RiptOPL's current rebuild/main (scripts/package_kit.py refresh-pin) -- but only when that commit's
+# Ember pin for RiptOPL's current rebuild/main -- but only when that commit's
 # ember.elf IS the official one; if RiptOPL has not caught up yet it waits for the next run. The new pin is
 # fetched and checked (scripts/package_kit.py fetch), the kit tests run, it is committed to master and
 # Automated-Build is started (a GITHUB_TOKEN push starts no workflow on its own). Anything unexpected before
@@ -37,6 +37,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       EMBER_REPO: Gageformer/Ember
+      EMBER_ASSET_AFTER: "2026-12-03T03:58:23Z" # Exit Test 2 bundle
       RIPTOPL_REPO: NathanNeurotic/RiptOPL
     steps:
       - name: Checkout master
@@ -51,9 +52,10 @@ jobs:
           # Newest published release (pre-releases included: Ember ships as pre-releases) carrying ember.elf.
           UP="$(gh api --paginate --slurp "repos/$EMBER_REPO/releases?per_page=100" 2>/dev/null | jq -r \
             '([.[][] | select(.draft | not) | select(any(.assets[]; .name == "ember.elf"))] | sort_by(.published_at) | last // empty)
-             | [.tag_name, ([.assets[] | select(.name == "ember.elf")][0].digest // "")] | @tsv' || true)"
+             | [.tag_name, ([.assets[] | select(.name == "ember.elf")][0] | (.digest // ""), (.created_at // ""))] | @tsv' || true)"
           TAG="$(printf '%s' "$UP" | cut -f1)"
           DIGEST="$(printf '%s' "$UP" | cut -f2)"
+          UPLOADED="$(printf '%s' "$UP" | cut -f3)"
           case "$DIGEST" in
             sha256:?*) UP_SHA="${DIGEST#sha256:}" ;;
             *) echo "Could not read the latest ember.elf and its SHA-256 (transient?); nothing to do."; exit 0 ;;
@@ -83,6 +85,11 @@ jobs:
             echo "The kit already pins the latest Ember. Nothing to do."
             exit 0
           fi
+          if ! jq -en --arg uploaded "$UPLOADED" --arg cutoff "$EMBER_ASSET_AFTER" \
+            '($uploaded | fromdateiso8601? // 0) > ($cutoff | fromdateiso8601)' >/dev/null; then
+            echo "Keeping Exit Test 2. The official ember.elf must be uploaded after $EMBER_ASSET_AFTER."
+            exit 0
+          fi
           { echo "changed=yes"; echo "tag=$TAG"; echo "sha=$UP_SHA"; } >> "$GITHUB_OUTPUT"
 
       - name: Checkout RiptOPL rebuild/main
@@ -104,7 +111,8 @@ jobs:
           SRC=build/riptopl
           COMMIT="$(git -C "$SRC" rev-parse HEAD)"
           NEW="$RUNNER_TEMP/kit-externals.json"
-          python3 scripts/package_kit.py --manifest "$NEW" refresh-pin --commit "$COMMIT" --repository "$RIPTOPL_REPO" --source "$SRC"
+          cp ship/kit-externals.json "$NEW"
+          python3 scripts/package_kit.py --manifest "$NEW" refresh-pin --ember-only --commit "$COMMIT" --repository "$RIPTOPL_REPO" --source "$SRC"
           GOT="$(jq -r '.files["EMBER/ember.elf"].sha256' "$NEW")"
           if [ "$GOT" != "$SHA" ]; then
             echo "RiptOPL $COMMIT still bundles ember.elf $GOT, not the official $SHA; its Ember Watch has not caught up yet. Next run retries."
@@ -141,7 +149,7 @@ jobs:
           {
             echo "Kit: update Ember to the official $TAG build"
             echo
-            echo "Automatic update by Ember Watch. The kit's POPS/ and EMBER/ are now pinned"
+            echo "Automatic update by Ember Watch. The kit's EMBER/ is now pinned"
             echo "to RiptOPL ${COMMIT:0:12}, whose ember.elf matches the official release's"
             echo "published SHA-256. Every pinned file was fetched and checked. Changed:"
             cat "$RUNNER_TEMP/changed.txt"

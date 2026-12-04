@@ -152,7 +152,8 @@ void dashShowAbout(void)
 	/* links first, then one wall of names (no headings); docs/THIRD_PARTY_CREDITS.md says who did what */
 	sheetAdd(&s, SL_TEXT, "github.com/NathanNeurotic/Launchstation/releases");
 	sheetAdd(&s, SL_TEXT, "github.com/ps2homebrew/wLaunchELF/releases");
-	sheetAdd(&s, SL_TEXT, "github.com/saildot4k/wLaunchELF_R3Z");
+	sheetAdd(&s, SL_TEXT, "github.com/israpps");
+	sheetAdd(&s, SL_TEXT, "github.com/saildot4k");
 	sheetAdd(&s, SL_TEXT, "github.com/johnson-cooper");
 	sheetAdd(&s, SL_TEXT, "github.com/sahlberg");
 	sheetAdd(&s, SL_TEXT, "github.com/mihhru/PS2CF");

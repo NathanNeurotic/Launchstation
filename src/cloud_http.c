@@ -2,6 +2,7 @@
 // Native HTTPS transport for wLaunchELF cloud backups.
 // Original implementation against public HTTPS/TLS interfaces.
 //--------------------------------------------------------------
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "launchelf.h"
 #include "cloud_http.h"
 #include "cloud_google_roots.h"
@@ -1578,3 +1579,4 @@ int cloudHttpDownloadGoogleFd(const char *url, const char *bearer_token, int fd,
                                        max_bytes, out_size, digest, NULL,
                                        error, error_size);
 }
+#endif

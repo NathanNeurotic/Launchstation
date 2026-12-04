@@ -14,10 +14,10 @@
 #include "config_private.h"
 #include "dash_sound.h"
 #include "debug_log.h"
+#include "init.h"
 #include "main_title.h"
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 #include "cloud_google.h"
-#include "init.h"
 #endif
 #ifdef SMB
 #include "smb_shares.h"
@@ -55,6 +55,7 @@ enum SetId {
 	S_SOUND,
 	S_SVOL,
 	S_SCUSTOM,
+	S_BIOS_SOUNDS,
 	S_BGM,
 	S_BGMVOL,
 	S_START,
@@ -76,6 +77,7 @@ enum SetId {
 	/* controls */
 	S_CONFIRM,
 	S_RUMBLE,
+	S_ANALOG_SENSITIVITY,
 	S_VKEY,
 	S_USBKBD,
 	S_USBKBD_FILE,
@@ -235,6 +237,44 @@ enum SetPageId {
 	P_CLASSIC, P_COUNT
 };
 
+/* Help text that names only features this build has. */
+#ifdef MMCE
+#define HIDE_MC_HELP "Also hides unused MMCE entries in the File Browser."
+#else
+#define HIDE_MC_HELP "Hides memory card slots with no card in the File Browser."
+#endif
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+#define SYNC_ALL_HELP "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."
+#define MMCE_PAGE_HELP "Backup, cloud and IGR return controls in one place."
+#define PER_SAVE_HELP "Also keep each changed save as a .psu in WLE-Saves beside its card's history, uploaded to Google Drive with the cards. Backups per card limits each save."
+#define SYSTEM_PAGE_HELP "Language, save-file options, configuration locations, updates and About."
+#define SYSTEM_INTRO "Language, backup file rules, settings locations, updates and About."
+#else
+#define SYNC_ALL_HELP "Back up every changed MMCE card now."
+#define MMCE_PAGE_HELP "Local backups and IGR return settings."
+#define PER_SAVE_HELP "Keep a .psu for each changed save in WLE-Saves. Backups per card limits each save."
+#define SYSTEM_PAGE_HELP "Language, save-file options, configuration locations and About."
+#define SYSTEM_INTRO "Language, backup file rules, settings locations and About."
+#endif
+#define CARD_RECOVERY_HELP "Recover card images from an existing backup."
+#ifdef MMCE
+#define RECOVER_LOCAL_HELP "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."
+#else
+#define RECOVER_LOCAL_HELP "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an existing card."
+#endif
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD)
+#define IGR_SYNC_HELP "What happens after OPL returns through WLE-IGR: Off, verified local backup, or local backup plus Google Drive."
+#else
+#define IGR_SYNC_HELP "What happens after OPL returns through WLE-IGR: Off or verified local backup."
+#endif
+#ifdef ETH
+#define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."
+#define CLOCK_HELP "Set the date and time by hand, from the Internet where available, or with the software clock for a dead CMOS battery."
+#else
+#define SAVE_AS_HELP "Writes LAUNCHSTATION.CNF immediately to another location; dashboard settings are saved separately."
+#define CLOCK_HELP "Set the date and time by hand or use the software clock if the CMOS battery is dead."
+#endif
+
 static const SetItem root_items[] = {
     {ST_PAGE, P_APPEARANCE, "Appearance", "Theme, text, clock, animation and screen calibration."},
     {ST_PAGE, P_APPS, "Home & applications", "Start screen, application view, artwork and library folders."},
@@ -242,8 +282,10 @@ static const SetItem root_items[] = {
     {ST_PAGE, P_INPUT, "Input", "Confirm button, on-screen keyboard and USB keyboard."},
     {ST_PAGE, P_LAUNCH, "Launching", "Automatic start, button shortcuts, loaders and compatibility."},
     {ST_PAGE, P_DEVICES, "Storage & devices", "Device visibility and which devices start automatically."},
+#if defined(ETH) || defined(UDPFS)
     {ST_PAGE, P_NETWORK, "Network", "Console address and network write access."},
-    {ST_PAGE, P_SYSTEM, "System", "Language, save-file options, configuration locations, updates and About."},
+#endif
+    {ST_PAGE, P_SYSTEM, "System", SYSTEM_PAGE_HELP},
     {ST_ACTION, S_MISC_COMMANDS, "Built-in commands", "Open MISC, including configuration and system tools."},
 };
 
@@ -290,7 +332,8 @@ static const SetItem library_items[] = {
 static const SetItem sound_items[] = {
     {ST_CHOICE, S_SOUND, "Interface sounds", "Cursor moves, confirmations and other dashboard sound effects."},
     {ST_CHOICE, S_SVOL, "Interface sound volume", "Volume for dashboard cursor, confirm and notification effects only."},
-    {ST_CHOICE, S_SCUSTOM, "Custom sounds", "Play CURSOR.ADP, CONFIRM.ADP and the other effect files from the Launchstation folder. A missing file keeps its built-in sound."},
+    {ST_CHOICE, S_SCUSTOM, "Custom sounds", "Play CURSOR.ADP, CONFIRM.ADP and other effect files from the Launchstation folder when available."},
+    {ST_CHOICE, S_BIOS_SOUNDS, "PS2 BIOS sounds", "Use browser sounds from this console's BIOS when available. Custom files take priority."},
     {ST_CHOICE, S_BGM, "Background music", "Hardware-looped dashboard music, independent from interface sounds."},
     {ST_CHOICE, S_BGMVOL, "Music volume", "Volume for background music only."},
 };
@@ -298,6 +341,7 @@ static const SetItem sound_items[] = {
 static const SetItem control_items[] = {
     {ST_CHOICE, S_CONFIRM, "Confirm button", "Which button confirms. The other one cancels (all screens)."},
     {ST_CHOICE, S_RUMBLE, "Vibration", "Controller vibration on cursor moves and confirmations."},
+    {ST_CHOICE, S_ANALOG_SENSITIVITY, "Analog stick sensitivity", "Adjust how far the left stick must move to navigate."},
     {ST_CHOICE, S_VKEY, "On-screen keyboard layout", NULL},
     {ST_PAGE, P_KEYBOARD, "USB keyboard", "Enable a USB keyboard, choose its driver and set its key map."},
 };
@@ -351,9 +395,13 @@ static const SetItem loader_items[] = {
 };
 
 static const SetItem device_items[] = {
+#ifdef MMCE
     {ST_PAGE, P_MMCE_BACKUP, "MMCE backups", "Versioned backup history, output format and automatic IGR backup preferences."},
+#else
+    {ST_PAGE, P_MMCE_BACKUP, "Card backup recovery", CARD_RECOVERY_HELP},
+#endif
     {ST_CHOICE, S_HIDE_HDD, "Internal HDD / ATA units", "Which HDD and exFAT units appear in the File Browser."},
-    {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", "Also hides unused MMCE entries in the File Browser."},
+    {ST_CHOICE, S_HIDE_MC, "Hide empty memory card slots", HIDE_MC_HELP},
     {ST_CHOICE, S_SHOW_UNAVAILABLE, "Show unavailable devices", "On keeps disconnected/probe-only device families visible; Off shows only devices that are ready."},
     {ST_PAGE, P_AUTOSTART, "Start devices automatically", "The boot device always stays enabled. Starting other drivers takes effect immediately."},
 };
@@ -362,26 +410,38 @@ static const SetItem autostart_items[] = {
     {ST_CHOICE, S_DEVA_USB, "Auto-start USB storage", "Load the USB drivers when the dashboard starts. Off: load manually from DEVICES."},
     {ST_CHOICE, S_DEVA_HDD, "Auto-start internal HDD", "Load the HDD drivers when the dashboard starts."},
     {ST_CHOICE, S_DEVA_ATA, "Auto-start exFAT HDD", "Load the exFAT/ATA drivers when the dashboard starts."},
+#ifdef MMCE
     {ST_CHOICE, S_DEVA_MMCE, "Auto-start MMCE SD card", "Load the MMCE drivers when the dashboard starts."},
+#endif
+#ifdef MX4SIO
     {ST_CHOICE, S_DEVA_MX4SIO, "Auto-start MX4SIO", "Load the MX4SIO drivers when the dashboard starts."},
+#endif
 #ifdef ILINK
     {ST_CHOICE, S_DEVA_ILINK, "Auto-start iLink / FireWire", "Load the IEEE1394 storage drivers when the dashboard starts. Leave off unless this console has a physical i.Link port."},
 #endif
+#ifdef UDPFS
     {ST_CHOICE, S_DEVA_UDPFS, "Auto-start network (UDPFS)", "Start the UDPFS network client when the dashboard starts."},
+#endif
 };
 
 static const SetItem mmce_backup_items[] = {
+#ifdef MMCE
     {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the parent folder for WLE-MMCE-Backups. Existing history stays where it is. Reinstall the IGR helper after changing this folder."},
-    {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", "Back up every changed MMCE card now. If Google Drive is linked, upload pending local history afterward."},
-    {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", "Choose a local .mcd/.ps2 snapshot and recover it as a NEW verified .mcd on USB/HDD; never overwrites an active MMCE card."},
-    {ST_CHOICE, S_IGR_SYNC_MODE, "Automatic sync", "What happens after OPL returns through WLE-IGR: Off, verified local backup, or local backup plus Google Drive."},
+    {ST_ACTION, S_MMCE_SYNC_ALL, "Sync all cards", SYNC_ALL_HELP},
+#else
+    {ST_PATH, S_MMCE_BACKUP_PATH, "Backup folder", "Choose the folder that contains WLE-MMCE-Backups."},
+#endif
+    {ST_ACTION, S_MMCE_RECOVER_LOCAL, "Recover saved card image...", RECOVER_LOCAL_HELP},
+#ifdef MMCE
+    {ST_CHOICE, S_IGR_SYNC_MODE, "Automatic sync", IGR_SYNC_HELP},
     {ST_ACTION, S_IGR_HELPER, "IGR helper", "Install, update or remove the verified WLE-IGR helper used by OPL Exit-to."},
     {ST_CHOICE, S_IGR_AFTER, "After IGR, open", "Choose where to go after the IGR backup/sync step: Launchstation, the PS2 system menu, or a selected application."},
     {ST_PATH, S_IGR_AFTER_APP, "IGR application", "Application started after IGR when 'After IGR, open' is set to Application."},
     {ST_ACTION, S_MMCE_LANGUAGE, "Language", "Open the existing language settings used by file operations and tools."},
     {ST_NUMBER, S_MMCE_BACKUP_KEEP, "Backups per card", "0 keeps every verified version. Otherwise keep the newest 1-99 versions per card."},
     {ST_CHOICE, S_MMCE_BACKUP_FORMAT, "Backup format", "Native .mcd avoids writes when unchanged. PCSX2 .ps2 adds ECC/spare bytes and verifies the converted image."},
-    {ST_CHOICE, S_MMCE_BACKUP_SAVES, "Per-save versions", "Also keep each changed save as a .psu in WLE-Saves beside its card's history, uploaded to Google Drive with the cards. Backups per card limits each save."},
+    {ST_CHOICE, S_MMCE_BACKUP_SAVES, "Per-save versions", PER_SAVE_HELP},
+#endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
     {ST_ACTION, S_GOOGLE_ACCOUNT, "Google account", "Link, relink, sync or disconnect the native Google Drive backup account."},
 #endif
@@ -773,20 +833,26 @@ static const SetItem psu_items[] = {
     {ST_CHOICE, S_PSU_NOOVER, "PSU: never overwrite existing files", "Enabling this also enables dated names. Turning dated names off disables this option."},
 };
 
+#ifdef LS_VARIANT
+#define CHECK_UPDATES_HELP "Check for a newer build with the same features."
+#else
+#define CHECK_UPDATES_HELP "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."
+#endif
+
 static const SetItem system_items[] = {
     {ST_PAGE, P_LANGUAGE, "Language", "Built-in language and external translations for file operations and tools."},
     {ST_PAGE, P_PSU, "Memory card backup files", "PSU naming and overwrite rules used by File Browser operations."},
-    {ST_ACTION, S_CLOCK, "Set PS2 Clock", "Set the date and time by hand, from the Internet where available, or with the software clock for a dead CMOS battery."},
+    {ST_ACTION, S_CLOCK, "Set PS2 Clock", CLOCK_HELP},
     {ST_CHOICE, S_CLOCK_ZONE, "Time zone", "The zone the clock is shown in. Console follows the time zone and summer time in the console's own System Configuration. The clock itself is not changed."},
     {ST_CHOICE, S_CLOCK_SUMMER, "Summer time", "Adds one hour to the chosen time zone. Not used while Time zone is Console."},
     {ST_CHOICE, S_TEMP_UNITS, "PS2 Temperature Units (50K and later)", "Celsius or Fahrenheit beside the clock. Hidden automatically when the console has no supported temperature sensor."},
     {ST_PATH, S_CNF_PATH, "Configuration folder", "Optional save target for LAUNCHSTATION.CNF. Loading searches the start folder, then mcN:/SYS-CONF/ on the launch card, then the other card."},
-    {ST_ACTION, S_SAVE_AS, "Save launch & tool settings to...", "Writes LAUNCHSTATION.CNF immediately to another location; dashboard and network settings are saved separately."},
+    {ST_ACTION, S_SAVE_AS, "Save launch & tool settings to...", SAVE_AS_HELP},
     {ST_PAGE, P_CLASSIC, "Classic screen settings", "Appearance of classic dialogs and the legacy launch menu."},
     {ST_CHOICE, S_DEBUG_LOG, "Debug log", "Writes LAUNCHSTATION.LOG beside the program: warnings and memory card tool steps, a new file each time it is switched on. Off by default."},
     {ST_ACTION, S_INTRO, "Show welcome message again", "Show the introduction the next time the dashboard checks for it."},
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
-    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", "Compare with the rolling latest release; a newer build can be downloaded, SHA-256 verified and installed in place."},
+    {ST_ACTION, S_CHECK_UPDATES, "Check for updates", CHECK_UPDATES_HELP},
 #endif
     {ST_ACTION, S_ABOUT_PROJECT, "About Launchstation", "Version, commit, project origin, upstream credits and contributors."},
 };
@@ -901,13 +967,17 @@ static const SetPage pages[P_COUNT] = {
     [P_GAMEID] = PAGE("Game ID output", DI_APP, "Identification for compatible OSD/HDMI adapters.", gameid_items),
     [P_DEVICES] = PAGE("Storage & devices", DI_DEVICES, "Visible devices and driver startup preferences.", device_items),
     [P_AUTOSTART] = PAGE("Start devices automatically", DI_DEVICES, "Drivers start immediately when enabled. Discard restores preferences, not driver state.", autostart_items),
-    [P_MMCE_BACKUP] = PAGE("MMCE backup & sync", DI_MC, "Backup, cloud and IGR return controls in one place.", mmce_backup_items),
+#ifdef MMCE
+    [P_MMCE_BACKUP] = PAGE("MMCE backup & sync", DI_MC, MMCE_PAGE_HELP, mmce_backup_items),
+#else
+    [P_MMCE_BACKUP] = PAGE("Card backup recovery", DI_MC, CARD_RECOVERY_HELP, mmce_backup_items),
+#endif
     [P_NETWORK] = PAGE("Network", DI_NETWORK, "Console address for FTP, PS2Link and UDPFS.", net_items),
 #ifdef SMB
     [P_SMB] = PAGE("SMB shares", DI_NETWORK, "Saved in LAUNCHSTATION.CNF; an old SMB2.CNF is read until the first save. Each share is a folder in Files > Network (SMB).", smb_items),
     [P_NFS] = PAGE("NFS shares", DI_NETWORK, "Saved in LAUNCHSTATION.CNF with the SMB shares. Each share is a folder in Files > Network (NFS).", nfs_items),
 #endif
-    [P_SYSTEM] = PAGE("System", DI_TOOLS, "Language, backup file rules, settings locations, updates and About.", system_items),
+    [P_SYSTEM] = PAGE("System", DI_TOOLS, SYSTEM_INTRO, system_items),
     [P_CLASSIC] = PAGE("Classic screen settings", DI_SETTINGS, "These settings affect classic screens; dashboard themes have their own controls.", classic_items),
     [P_LANGUAGE] = PAGE("Language", DI_TEXT, "Some extended help remains in English.", language_items),
     [P_PSU] = PAGE("Memory card backup files", DI_MC, "Naming and overwrite behavior when creating PSU backups.", psu_items),
@@ -985,6 +1055,7 @@ static const char *const igr_sync_names[] = {"Off", "Local backup", "Local + Goo
 static const char *const igr_after_names[] = {"Dashboard", "PS2 system menu", "Application"};
 static const char *const hide_names[] = {"Show all", "Hide HDD1", "Hide HDD0+1", "Hide ATA1", "Hide ATA0+1", "Hide HDD1+ATA1", "Hide all"};
 static const char *const confirm_names[] = {"Circle", "Cross"};
+static const char *const analog_names[] = {"Off", "Low", "Medium", "High"};
 static const char *const hl_names[] = {"Solid bar", "Accent bar", "Outline", "Text colour"};
 static const char *const tile_names[] = {"Memory card", "Rounded", "Chamfered", "Floating object", "Crystal slab"};
 static const char *const corner_names[] = {"Square", "Soft", "Round"};
@@ -1074,9 +1145,15 @@ static int choiceInfo(int id, int *cur, const char *const **names, const char **
 		case S_SCUSTOM:
 			*cur = dashCfg.custom_sounds;
 			return 2;
+		case S_BIOS_SOUNDS:
+			*cur = dashCfg.bios_sounds;
+			return 2;
 		case S_RUMBLE:
 			*cur = dashCfg.rumble;
 			return 2;
+		case S_ANALOG_SENSITIVITY:
+			*names = analog_names, *cur = dashCfg.analog_sensitivity;
+			return 4;
 		case S_BGM:
 			*cur = dashCfg.bgm;
 			return 2;
@@ -1757,8 +1834,16 @@ static void setChoice(int id, int v)
 			padRumbleEnable(v);
 			padRumbleDecision(); /* a sample of the feel when turned on */
 			break;
+		case S_ANALOG_SENSITIVITY:
+			dashCfg.analog_sensitivity = v;
+			break;
 		case S_SCUSTOM:
 			dashCfg.custom_sounds = v;
+			dashSoundReloadEffects();
+			dashSoundPlay(DASH_SND_CONFIRM);
+			break;
+		case S_BIOS_SOUNDS:
+			dashCfg.bios_sounds = v;
 			dashSoundReloadEffects();
 			dashSoundPlay(DASH_SND_CONFIRM);
 			break;
@@ -1790,6 +1875,7 @@ static void setChoice(int id, int v)
 			                (id == S_DEVA_ILINK) ? DASH_DEVA_ILINK : DASH_DEVA_UDPFS;
 			const int boot_bit = dashBootDeviceBit();
 
+#if defined(MMCE) && defined(MX4SIO)
 			/* MMCE and MX4SIO cannot coexist in one IOP storage stack. Never
 			 * switch away from either one when it is the device we booted
 			 * from; otherwise enabling one disables the other's auto-start. */
@@ -1803,6 +1889,7 @@ static void setChoice(int id, int v)
 				dashCfg.dev_auto &= ~DASH_DEVA_MX4SIO;
 			else if (v && bit == DASH_DEVA_MX4SIO)
 				dashCfg.dev_auto &= ~DASH_DEVA_MMCE;
+#endif
 
 			/* the boot device is always started: its driver is already running */
 			if (v || boot_bit == bit)
@@ -2643,7 +2730,7 @@ static void settingsRevert(void)
 	if (dash_dirty) {
 		int recent = dashCfg.recent_count != snap_dash.recent_count;
 		int art = dashCfg.artwork != snap_dash.artwork;
-		int custom = dashCfg.custom_sounds != snap_dash.custom_sounds;
+		int custom = dashCfg.custom_sounds != snap_dash.custom_sounds || dashCfg.bios_sounds != snap_dash.bios_sounds;
 
 		dashCfg = snap_dash;
 		padRumbleEnable(dashCfg.rumble);
@@ -3380,10 +3467,12 @@ static void runAction(int id)
 		case S_LAUNCHKEYS:
 			openPage(P_LKEY);
 			break;
+#ifdef MMCE
 		case S_MMCE_SYNC_ALL:
 			dashToolsSyncAllMmceCards();
 			dashToolsRefreshMmceStatus();
 			break;
+#endif
 		case S_MMCE_RECOVER_LOCAL: {
 			char history[MAX_PATH], snapshot[MAX_PATH];
 			const char *parent = dashCfg.igr_backup_path;
@@ -3412,6 +3501,7 @@ static void runAction(int id)
 			dashBrowserRecoverCardPath(snapshot);
 			break;
 		}
+#ifdef MMCE
 		case S_IGR_HELPER:
 			dashToolsIgrBackupSetup();
 			dashToolsRefreshMmceStatus();
@@ -3419,6 +3509,7 @@ static void runAction(int id)
 		case S_MMCE_LANGUAGE:
 			openPage(P_LANGUAGE);
 			break;
+#endif
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD)
 		case S_GOOGLE_ACCOUNT:
 			dashToolsCloudBackup();
@@ -3626,6 +3717,15 @@ static void runAction(int id)
 			break;
 		}
 #endif
+		case S_CLOCK_ZONE: {
+			const char *const *names;
+			const char *single;
+			int current, count = choiceInfo(id, &current, &names, &single);
+			int choice = dashModalChoice(localizeDashboardText("Time zone"), names, count, current);
+			if (choice >= 0)
+				setChoice(id, choice);
+			break;
+		}
 		case S_CLOCK: {
 			/* One System row for every clock action; each still runs its own case. */
 			static const int clock_actions[] = {
@@ -3635,14 +3735,16 @@ static void runAction(int id)
 #endif
 			    S_CLOCK_SOFTWARE,
 			    S_CLOCK_HARDWARE,
+			    S_CLOCK_ZONE,
 			};
 			DashMenuItem clock_items[] = {
-			    {DI_CLOCK, localizeDashboardText("Set manually..."), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Set manually..."), localizeDashboardText("Enter the hardware clock time"), 0},
 #ifdef ETH
-			    {DI_CLOCK, localizeDashboardText("Sync from Internet"), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Sync from Internet"), localizeDashboardText("Set the hardware clock over the network"), 0},
 #endif
-			    {DI_CLOCK, localizeDashboardText("Set software clock..."), NULL, 0},
-			    {DI_CLOCK, localizeDashboardText("Use PS2 hardware clock"), NULL, 0},
+			    {DI_CLOCK, localizeDashboardText("Set software clock..."), localizeDashboardText("Set the Launchstation clock only"), 0},
+			    {DI_CLOCK, localizeDashboardText("Use PS2 hardware clock"), localizeDashboardText("Show the hardware clock again"), 0},
+			    {DI_CLOCK, localizeDashboardText("Time zone"), localizeDashboardText("The zone the clock is shown in. Console follows the time zone and summer time in the console's own System Configuration. The clock itself is not changed."), 0},
 			};
 			int choice = dashModalMenu(localizeDashboardText("Set PS2 Clock"), NULL, clock_items, NITEMS(clock_items), 0);
 

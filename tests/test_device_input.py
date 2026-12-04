@@ -60,12 +60,13 @@ enum { PAD_SELECT=1, PAD_L3=2, PAD_R3=4, PAD_START=8,
 #define PAD_L3_V1 0x200000
 #define PAD_L3_H0 0x400000
 #define PAD_L3_H1 0x800000
-struct padButtonStatus { u32 btns; int rjoy_h,rjoy_v,ljoy_h,ljoy_v; };
+struct padButtonStatus { u32 btns; int mode,rjoy_h,rjoy_v,ljoy_h,ljoy_v; };
+static struct { int analog_sensitivity; } dashCfg = {1};
 static int connected[2]={1,0}, good[2]={1,1}, keys[2], kb, busy, swapKeys;
 static int left_v=0x80;
 static int padGetState(int p,int s) { (void)s; return connected[p]; }
 static int padRead(int p,int s,struct padButtonStatus *b) {
-    (void)s; b->btns=0xffff ^ keys[p];
+    (void)s; b->btns=0xffff ^ keys[p]; b->mode=0x73;
     b->rjoy_h=b->rjoy_v=b->ljoy_h=0x80; b->ljoy_v=left_v; return good[p];
 }
 static void dashWorkerParkPoint(void) {}
@@ -76,6 +77,7 @@ static void padRumbleFlush(void) {}
 static int pad_wait_calls;
 static void waitAnyPadReady(void) { pad_wait_calls++; }
 """
+padcode += function(ui, "u32 dashLeftStickDirections(")
 padcode += pad[pad.index("static char padBuf_t"):pad.index("int simPadKB(void)")]
 padcode += r"""
 static int simPadKB(void) { new_pad=kb; kb=0; return new_pad!=0; }
@@ -94,6 +96,12 @@ padcode += function(ui, "int dashInputPollPhysical(")
 padcode += r"""
 int main(void) {
     DashInput in;
+    assert(!dashLeftStickDirections(27, 227));
+    assert(dashLeftStickDirections(26, 228) == (PAD_L3_H0 | PAD_L3_V1));
+    dashCfg.analog_sensitivity=0; assert(!dashLeftStickDirections(0, 255));
+    dashCfg.analog_sensitivity=2; assert(dashLeftStickDirections(46, 208) == (PAD_L3_H0 | PAD_L3_V1));
+    dashCfg.analog_sensitivity=3; assert(dashLeftStickDirections(66, 188) == (PAD_L3_H0 | PAD_L3_V1));
+    dashCfg.analog_sensitivity=1;
     connected[0]=connected[1]=3;
     dashInputPollEx(&in,0); dashInputFlush();
     assert(!in.any && pad_wait_calls==0 && now_ms==1000);
@@ -286,6 +294,7 @@ static int filerUsbDriveMask(void) { return usb_snapshot_valid?usb_mask:0; }
 static int dashLoadingActive(void) { return 0; }
 static void dashLoadingFrame(const char *s,int d,int n) { (void)s;(void)d;(void)n; }
 static void dashLoadingHoldProbeStatus(int h) { (void)h; }
+static void DashStorageProbeStatus(const char *s) { (void)s; }
 static u64 usb_media_ready, usb_second_ready;
 static int usb_scan_calls;
 static int filerUsbRefreshDriveMask(void) {

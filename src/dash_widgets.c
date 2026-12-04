@@ -1039,7 +1039,10 @@ static void pickOpen(const char *dir)
 static void pickMiscList(void)
 {
 	const char *cmds[] = {setting->Misc_PS2Disc, setting->Misc_FileBrowser, setting->Misc_PS2Browser,
-	                      setting->Misc_PS2Net, setting->Misc_PS2PowerOff, setting->Misc_HddManager,
+#ifdef ETH
+	                      setting->Misc_PS2Net,
+#endif
+	                      setting->Misc_PS2PowerOff, setting->Misc_HddManager,
 	                      setting->Misc_TextEditor, setting->Misc_Configure, setting->Misc_ShowFont,
 	                      setting->Misc_Debug_Info, setting->Misc_About_uLE, setting->Misc_Show_Build_Info,
 	                      setting->Misc_OSDSYS, setting->Misc_Exploit_Installer, setting->Misc_Reboot_IOP};

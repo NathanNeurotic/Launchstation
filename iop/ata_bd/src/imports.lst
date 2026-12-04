@@ -23,6 +23,9 @@ stdio_IMPORTS_end
 sysclib_IMPORTS_start
 I_memcpy
 I_memset
+#ifdef ATA_ENABLE_BDM
+I_strcmp
+#endif
 sysclib_IMPORTS_end
 
 #ifdef ATA_USE_DEV9

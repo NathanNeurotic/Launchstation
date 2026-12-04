@@ -29,6 +29,26 @@ static int physical_sample_valid;
 //--------------------------------------------------------------
 // Input
 //--------------------------------------------------------------
+u32 dashLeftStickDirections(int x, int y)
+{
+	/* Match RiptOPL's per-axis thresholds, including its default (Low). */
+	static const int deadzones[] = {128, 100, 80, 60};
+	const int deadzone = deadzones[dashCfg.analog_sensitivity];
+	u32 directions = 0;
+
+	if (deadzone == 128)
+		return 0;
+	if (x < 127 - deadzone)
+		directions |= PAD_L3_H0;
+	else if (x > 127 + deadzone)
+		directions |= PAD_L3_H1;
+	if (y < 127 - deadzone)
+		directions |= PAD_L3_V0;
+	else if (y > 127 + deadzone)
+		directions |= PAD_L3_V1;
+	return directions;
+}
+
 void dashInputPoll(DashInput *in)
 {
 	dashInputPollEx(in, 1);
@@ -1112,6 +1132,9 @@ int dashModalMenu(const char *title, const char *subtitle, const DashMenuItem *i
 			}
 			for (i = (int)top_anim; i < n && i < top_anim + rows; i++) {
 				float ry = ly + (i - top_anim) * row_h;
+				float label_scale = DASH_FS_BODY * 0.92f;
+				float label_y = ry + row_h * 0.5f - 16.0f * label_scale;
+				float detail_y = ry + row_h * 0.5f - 16.0f * DASH_FS_SMALL;
 				DashColor c = items[i].disabled ? DASH_C_TEXT3 : dashItemColor(i == sel);
 				float tx = x + 28;
 				dashGfxPushAlpha(items[i].disabled ? DASH_DISABLED_ALPHA : 1.0f);
@@ -1133,7 +1156,7 @@ int dashModalMenu(const char *title, const char *subtitle, const DashMenuItem *i
 						float right = x + w - 28;
 						if (edit != NULL && i == sel && !items[i].disabled)
 							detail_color = !strcmp(items[i].detail, "On") ? DASH_C_OK : DASH_C_ACCENT;
-						label_w = dashTextWidth(items[i].label, DASH_FS_BODY * 0.92f);
+						label_w = dashTextWidth(items[i].label, label_scale);
 						if (label_w > avail * 0.6f)
 							label_w = avail * 0.6f;
 						detail_w = avail - label_w - 14.0f;
@@ -1146,13 +1169,13 @@ int dashModalMenu(const char *title, const char *subtitle, const DashMenuItem *i
 								dashIcon(DI_BTN_RIGHT, x + w - 28, ry + 4.5f, 12, DASH_C_ACCENT);
 						}
 						if (dw <= detail_w)
-							dashTextRight(right, ry + 8, items[i].detail, DASH_FS_SMALL, detail_color);
+							dashTextRight(right, detail_y, items[i].detail, DASH_FS_SMALL, detail_color);
 						else if (i == sel)
-							dashTextScroll(right - detail_w, ry + 8, detail_w, items[i].detail, DASH_FS_SMALL, detail_color);
+							dashTextScroll(right - detail_w, detail_y, detail_w, items[i].detail, DASH_FS_SMALL, detail_color);
 						else
-							dashTextFit(right - detail_w, ry + 8, detail_w, items[i].detail, DASH_FS_SMALL, detail_color);
+							dashTextFit(right - detail_w, detail_y, detail_w, items[i].detail, DASH_FS_SMALL, detail_color);
 					}
-					dashTextFit(tx, ry + 7, label_w, items[i].label, DASH_FS_BODY * 0.92f, c);
+					dashTextFit(tx, label_y, label_w, items[i].label, label_scale, c);
 				}
 				dashGfxPopAlpha();
 			}

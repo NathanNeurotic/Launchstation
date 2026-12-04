@@ -3,6 +3,7 @@
 #include "ftp_session.h"
 #include "filer_shared.h"
 #include "main_startup.h"
+#include "dash.h"
 #include "dash_sound.h"
 #include "hdd_install.h"
 #include "pccf_control.h"
@@ -99,7 +100,9 @@ IMPORT_BIN2C(ds34bt_irx);
 #endif
 
 #ifdef DVRP
+#ifndef EXFAT
 IMPORT_BIN2C(ps2atad_irx);
+#endif
 IMPORT_BIN2C(dvrdrv_irx);
 IMPORT_BIN2C(dvrfile_irx);
 #endif
@@ -189,11 +192,17 @@ static u8 have_udpfs_ioman = 0;
 #endif
 
 static u8 have_ps2ftpd = 0;
+#ifdef ETH
 static u8 have_smbd = 0, smbd_active = 0;
+#endif
 /* An IOP reboot ends the SMB server with its card files open: stop it first. */
 static int smbStoppedForReset(void)
 {
+#ifdef ETH
 	return !smbd_active || stopSmbServer() == 0;
+#else
+	return 1;
+#endif
 }
 static u8 have_ps2kbd = 0;
 static u8 have_hdl_info = 0;
@@ -229,7 +238,9 @@ static u8 have_ieee1394_bd = 0;
 
 #ifdef DVRP
 static u8 have_DVRP_HDD_modules = 0;
+#ifndef EXFAT
 static u8 have_ps2atad = 0;
+#endif
 static u8 have_dvrdrv = 0;
 static u8 have_dvrfile = 0;
 #endif
@@ -360,7 +371,7 @@ static void stopUsbMassForPoweroff(void);
 #ifdef ETH
 static int load_ps2ip(void);
 #endif
-static int load_ps2hdd_stack(int with_ata_bd);
+static int load_ps2hdd_stack(void);
 static void showLoadingModulesMsg(const char *device_name);
 static void showRebootingIopMsg(void);
 static void resetUsbHostControllerBeforeIopReset(void);
@@ -398,10 +409,6 @@ static int switchNetworkStack(int target_mode);
 static int loadBdmCoreModules(void);
 static int loadAtaBlockDriver(void);
 static void pauseAfterAtaBlockDriverLoad(void);
-#endif
-#ifdef DVRP
-static int load_ps2atad_stack(void) __attribute__((unused));
-static void switchPsxHddDriverStack(int use_dvr_stack);
 #endif
 #ifdef DS34
 static void stopDs34Input(void);
@@ -562,7 +569,7 @@ static int haveDev9StorageForPoweroff(void)
 	if (have_ata_bd)
 		return 1;
 #endif
-#ifdef DVRP
+#if defined(DVRP) && !defined(EXFAT)
 	if (have_ps2atad || have_DVRP_HDD_modules)
 		return 1;
 #endif
@@ -597,6 +604,13 @@ static void idleDev9StorageBeforeReset(void)
 #ifdef DVRP
 		fileXioDevctl("dvr_pfs:", PDIOC_CLOSEALL, NULL, 0, NULL, 0);
 #endif
+		/* On a PSX the recorder processor sits behind DEV9 and is started by
+		 * the console firmware, not by us. Powering DEV9 off before an IOP
+		 * reset can leave it unable to answer DVRFILE, and dvr_hdd0: hangs.
+		 * Keep it powered, as wLaunchELF does; console poweroff still
+		 * switches it off. */
+		if (console_is_PSX)
+			return;
 		idleDev9StorageForPoweroff();
 
 		while (retry-- > 0) {
@@ -617,9 +631,9 @@ static void stopUsbMassForPoweroff(void)
 	 * With BDMFS active, "mass:" is the shared FAT device prefix. If ATA_BD
 	 * is mounted there, USBMASS_DEVCTL_STOP_ALL reaches ata_bd_stop(), which
 	 * sends an ATA standby command. After DEV9 shutdown that can sit until an
-	 * ATA timeout, so only use this legacy USB stop when ATA_BD is absent.
+	 * ATA timeout. DESR's ATA_BD runs without registering a BDM disk.
 	 */
-	if (have_ata_bd) {
+	if (have_ata_bd && !console_is_PSX) {
 		DPRINTF(" [POWEROFF]: skipping mass stop while ATA_BD is active\n");
 		return;
 	}
@@ -697,10 +711,9 @@ static int load_ps2ip(void)
 //------------------------------
 //endfunc load_ps2ip
 //---------------------------------------------------------------------------
-static int load_ps2hdd_stack(int with_ata_bd)
+static int load_ps2hdd_stack(void)
 {
 	int ret, ID __attribute__((unused));
-	int dev9_ready = 0;
 	static char hddarg[] = "-o"
 	                       "\0"
 	                       "4"
@@ -722,101 +735,51 @@ static int load_ps2hdd_stack(int with_ata_bd)
 	                       "40";
 
 #ifdef EXFAT
-	/*
-	 * Load BDM/BDMFS and DEV9 before ATA_BD, then allow a short pause
-	 * before PS2HDD/PS2FS. Resolve a possible DEV9 reset before BDM so
-	 * ATA_BD never enters with dependencies from a discarded IOP session.
-	 */
-	if (with_ata_bd && !loadAtaBlockDriver()) {
+	if (!loadAtaBlockDriver()) {
 		DPRINTF(" [HDD]: skipping HDD/FS load because ATA_BD stack did not initialize\n");
 		return 0;
 	}
-	if (with_ata_bd)
-		dev9_ready = ps2dev9_loaded;
-#endif
-#ifndef EXFAT
-	(void)with_ata_bd;
-#endif
-	if (!dev9_ready) {
-		if (!load_ps2dev9()) {
-			DPRINTF(" [HDD]: skipping HDD/FS load because DEV9 failed to initialize\n");
-			return 0;
-		}
+#else
+	if (!load_ps2dev9()) {
+		DPRINTF(" [HDD]: skipping HDD/FS load because DEV9 failed to initialize\n");
+		return 0;
 	}
+#ifdef DVRP
+	if (console_is_PSX && !have_ps2atad) {
+		DashStorageProbeStatus("Starting PS2ATAD...");
+		ID = SifExecModuleBuffer(ps2atad_irx, size_ps2atad_irx, 0, NULL, &ret);
+		have_ps2atad = (ID >= 0 && ret == 0);
+		if (!have_ps2atad)
+			return 0;
+	}
+#endif
+#endif
 
 	if (!have_ps2hdd) {
+		if (console_is_PSX)
+			DashStorageProbeStatus("Starting PS2HDD...");
 		ID = SifExecModuleBuffer(ps2hdd_irx, size_ps2hdd_irx, sizeof(hddarg), hddarg, &ret);
 		DPRINTF(" [PS2HDD]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2hdd = (ID >= 0 && ret >= 0);
+		have_ps2hdd = (ID >= 0 && ret == 0);
 	}
 	if (have_ps2hdd && !have_ps2fs) {
+		if (console_is_PSX)
+			DashStorageProbeStatus("Starting PS2FS...");
 		ID = SifExecModuleBuffer(ps2fs_irx, size_ps2fs_irx, sizeof(pfsarg), pfsarg, &ret);
 		DPRINTF(" [PS2FS]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2fs = (ID >= 0 && ret >= 0);
+		have_ps2fs = (ID >= 0 && ret == 0);
 	}
-	if (have_ps2hdd && have_ps2fs)
+	if (have_ps2hdd && have_ps2fs) {
+		if (console_is_PSX)
+			DashStorageProbeStatus("Starting DEV9 power-off support...");
 		prepareDev9Poweroff();
+	}
 
 	return (have_ps2hdd && have_ps2fs);
 }
 //------------------------------
 //endfunc load_ps2hdd_stack
 //---------------------------------------------------------------------------
-#ifdef DVRP
-static int __attribute__((unused)) load_ps2atad_stack(void)
-{
-	int ret, ID __attribute__((unused));
-	static char hddarg[] = "-o"
-	                       "\0"
-	                       "4"
-	                       "\0"
-	                       "-n"
-	                       "\0"
-	                       "20";
-	static char pfsarg[] = "-m"
-	                       "\0"
-	                       "4"
-	                       "\0"
-	                       "-o"
-	                       "\0"
-	                       "10"
-	                       "\0"
-	                       "-n"
-	                       "\0"
-	                       "40";
-
-	if (!load_ps2dev9()) {
-		DPRINTF(" [ATAD]: skipping load because DEV9 failed to initialize\n");
-		return 0;
-	}
-
-	if (!have_ps2atad) {
-		ID = SifExecModuleBuffer(ps2atad_irx, size_ps2atad_irx, 0, NULL, &ret);
-		DPRINTF(" [PS2ATAD]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2atad = (ID >= 0 && ret >= 0);
-	}
-	if (!have_ps2atad)
-		return 0;
-
-	if (!have_ps2hdd) {
-		ID = SifExecModuleBuffer(ps2hdd_irx, size_ps2hdd_irx, sizeof(hddarg), hddarg, &ret);
-		DPRINTF(" [PS2HDD]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2hdd = (ID >= 0 && ret >= 0);
-	}
-	if (have_ps2hdd && !have_ps2fs) {
-		ID = SifExecModuleBuffer(ps2fs_irx, size_ps2fs_irx, sizeof(pfsarg), pfsarg, &ret);
-		DPRINTF(" [PS2FS]: ID=%d, ret=%d\n", ID, ret);
-		have_ps2fs = (ID >= 0 && ret >= 0);
-	}
-	if (have_ps2hdd && have_ps2fs)
-		prepareDev9Poweroff();
-
-	return (have_ps2hdd && have_ps2fs);
-}
-//------------------------------
-//endfunc load_ps2atad_stack
-//---------------------------------------------------------------------------
-#endif
 IMPORT_BIN2C(secrsif_irx);
 IMPORT_BIN2C(exploit_ioprp_img);
 int loadSecrSifModule(void)
@@ -1089,33 +1052,33 @@ int reloadUdpfsModules(void)
 //---------------------------------------------------------------------------
 #endif
 #ifdef DVRP
-static void load_ps2dvr(void)
+static int load_ps2dvr(void)
 {
 	int ret, ID __attribute__((unused));
 
-	if (!have_dvrdrv || !have_dvrfile || !have_ps2hdd || !have_ps2fs)
-		showLoadingModulesMsg("dvr");
-
-	if (!load_ps2hdd_stack(1)) {
+	if (!loadHddModules()) {
 		DPRINTF(" [DVR]: skipping load because HDD stack failed to initialize\n");
 		debugLog("DVR HDD: HDD stack did not start (HDD=%d FS=%d)", have_ps2hdd, have_ps2fs);
-		return;
+		return 0;
 	}
 
 	if (!have_dvrdrv) {
+		DashStorageProbeStatus("Starting DVRDRV...");
 		debugLog("DVR HDD: starting DVRDRV");
 		ID = SifExecModuleBuffer(dvrdrv_irx, size_dvrdrv_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRDRV]: ID=%d, ret=%d\n", ID, ret);
 		debugLog("DVR HDD: DVRDRV ID=%d ret=%d", ID, ret);
-		have_dvrdrv = (ID >= 0 && ret >= 0);
+		have_dvrdrv = (ID >= 0 && ret == 0);
 	}
 	if (have_dvrdrv && !have_dvrfile) {
+		DashStorageProbeStatus("Starting DVRFILE...");
 		debugLog("DVR HDD: starting DVRFILE");
 		ID = SifExecModuleBuffer(dvrfile_irx, size_dvrfile_irx, 0, NULL, &ret);
 		DPRINTF(" [DVRFILE]: ID=%d, ret=%d\n", ID, ret);
 		debugLog("DVR HDD: DVRFILE ID=%d ret=%d", ID, ret);
-		have_dvrfile = (ID >= 0 && ret >= 0);
+		have_dvrfile = (ID >= 0 && ret == 0);
 	}
+	return have_dvrdrv && have_dvrfile;
 }
 //------------------------------
 //endfunc load_ps2dvr
@@ -1947,7 +1910,7 @@ static int emberStartSio2man(void)
 /* A massN: mount is not necessarily a USB device. It is a shared BDM
  * slot (ATA, MX4SIO and i.Link can be present). Follow launcHER's slot
  * provenance check instead of treating every numbered mass path as USB. */
-static int emberUsbSourceIsUsb(const char *path)
+int isUsbStoragePath(const char *path)
 {
 #ifdef EXFAT
 	char root[16], driver[32];
@@ -2082,8 +2045,8 @@ int prepareEmberUsbHandoffIop(const char *ember_path, const char *game_image,
 
 	if (!resolved || !resolved_size || !game_image ||
 	    !emberUsbProbePath(ember_path, probe, sizeof(probe)) ||
-	    !emberUsbSourceIsUsb(ember_path) ||
-	    !emberUsbSourceIsUsb(game_image) ||
+	    !isUsbStoragePath(ember_path) ||
+	    !isUsbStoragePath(game_image) ||
 	    !emberUsbIdentifyFile(game_image, &image_identity)) {
 		DPRINTF("[EMBER USB] selected source cannot be verified as USB: %s\n",
 		        ember_path != NULL ? ember_path : "(null)");
@@ -2492,26 +2455,6 @@ static int switchNetworkStack(int target_mode)
 }
 #endif
 
-#ifdef DVRP
-static void switchPsxHddDriverStack(int use_dvr_stack)
-{
-	if (!console_is_PSX)
-		return;
-
-	if (use_dvr_stack) {
-		if (have_DVRP_HDD_modules)
-			return;
-		DPRINTF("Loading PSX DVR HDD stack without resetting IOP\n");
-	} else {
-		if (have_HDD_modules)
-			return;
-		if (!have_DVRP_HDD_modules && !have_dvrdrv && !have_dvrfile)
-			return;
-		DPRINTF("Loading PSX APA HDD stack without resetting IOP\n");
-	}
-}
-#endif
-
 #ifdef MMCE
 int ensureMmceGameIdControl(void)
 {
@@ -2672,9 +2615,12 @@ static void pauseAfterAtaBlockDriverLoad(void)
 static int loadAtaBlockDriver(void)
 {
 	int ret, id __attribute__((unused));
+	static const char desr_args[] = "-apa-only";
 
 	/* A DEV9 family switch may reboot the IOP and clear BDM. Resolve it
 	 * before loading the block-device modules that depend on that IOP. */
+	if (console_is_PSX && !ps2dev9_loaded)
+		DashStorageProbeStatus("Starting DEV9...");
 	if (!load_ps2dev9()) {
 		DPRINTF(" [ATA_BD]: skipping load because DEV9 failed to initialize\n");
 		return 0;
@@ -2684,9 +2630,15 @@ static int loadAtaBlockDriver(void)
 		return 0;
 	}
 	if (!have_ata_bd) {
-		id = SifExecModuleBuffer(ata_bd_irx, size_ata_bd_irx, 0, NULL, &ret);
+		/* Match R3Z 4.80's ATA initialization on DESR. Only APA and
+		 * DVR should access the recorder disk, so skip its BDM export. */
+		if (console_is_PSX)
+			DashStorageProbeStatus("Starting ATA_BD...");
+		id = SifExecModuleBuffer(ata_bd_irx, size_ata_bd_irx,
+		                         console_is_PSX ? sizeof(desr_args) : 0,
+		                         console_is_PSX ? desr_args : NULL, &ret);
 		DPRINTF(" [ATA_BD]: id=%d ret=%d\n", id, ret);
-		have_ata_bd = (id >= 0 && ret >= 0);
+		have_ata_bd = (id >= 0 && ret == 0);
 		if (have_ata_bd)
 			pauseAfterAtaBlockDriverLoad();
 	}
@@ -2698,6 +2650,7 @@ int loadAtaModules(void)
 {
 	int needs_feedback;
 	if (pcCardCfOwnsBus()) return 0;
+	if (console_is_PSX) return 0;
 
 	if ((block_storage_stack_mode & BLOCK_STACK_ATA) &&
 	    have_ata_bd && ps2dev9_loaded && have_bdm && have_bdmfs)
@@ -2745,7 +2698,9 @@ void closeAllAndPoweroff(void)
 {
 	/* CF-only stop first; do not load modules from the callback thread. */
 	shutdownPcCardCf();
+#ifdef ETH
 	stopSmbServer(); /* close its card files (up to 3 s); power goes off either way */
+#endif
 	if (ps2dev9_loaded) {
 		int dev9_ret = -1;
 		int retry = 100;
@@ -2829,20 +2784,19 @@ int isPowerOffReady(void)
 int loadHddModules(void)
 {
 	if (pcCardCfOwnsBus()) return 0;
-#ifdef DVRP
-	switchPsxHddDriverStack(0);
-#endif
 	if ((block_storage_stack_mode & BLOCK_STACK_HDD) && have_HDD_modules)
 		return 1;
 
 	if (!switchBlockStorageStack(BLOCK_STACK_HDD))
 		return 0;
-	ensureCoreIoStackReady();
+	if (!ensureCoreIoStackReady())
+		return 0;
 	if (!have_HDD_modules) {
 		showLoadingModulesMsg("hdd");
+		if (console_is_PSX)
+			DashStorageProbeStatus("Starting HDD power-off support...");
 		setupPowerOff();
-		load_ps2hdd_stack(1);  //also loads ps2hdd & ps2fs
-		have_HDD_modules = (have_ps2hdd && have_ps2fs);
+		have_HDD_modules = load_ps2hdd_stack();
 		if (!have_HDD_modules) {
 			DPRINTF(" [HDD]: stack incomplete (HDD=%d FS=%d)\n",
 			        have_ps2hdd, have_ps2fs);
@@ -2881,25 +2835,23 @@ int loadDVRPHddModules(void)
 {
 	if (!console_is_PSX)
 		return 0;
+	if (have_DVRP_HDD_modules)
+		return 1;
+	/* Only the main thread may prepare the IOP. */
+	if (dashWorkerOnThread())
+		return 0;
 
-	switchPsxHddDriverStack(1);
-	ensureCoreIoStackReady();
-	if (!have_DVRP_HDD_modules) {
-		showLoadingModulesMsg("dvr_hdd");
-		debugLog("DVR HDD: starting drivers (HDD=%d FS=%d already running)", have_ps2hdd, have_ps2fs);
-		setupPowerOff();
-		load_ps2dvr();
-		have_DVRP_HDD_modules = (have_dvrdrv && have_dvrfile);
-		if (have_DVRP_HDD_modules) {
-			debugLog("DVR HDD: telling the disc drive");
-			sceCdNoticeGameStart(0, NULL);
-			debugLog("DVR HDD: drivers ready");
-		} else {
-			DPRINTF(" [DVR_HDD]: stack incomplete (HDD=%d FS=%d DVRDRV=%d DVRFILE=%d)\n",
-			        have_ps2hdd, have_ps2fs, have_dvrdrv, have_dvrfile);
-		}
-	}
-	return have_DVRP_HDD_modules;
+	DashStorageProbeStatus("Starting the PSX HDD stack...");
+	debugLog("DVR HDD: starting drivers");
+	if (!load_ps2dvr())
+		return 0;
+
+	DashStorageProbeStatus("Notifying the disc drive...");
+	debugLog("DVR HDD: telling the disc drive");
+	sceCdNoticeGameStart(0, NULL);
+	debugLog("DVR HDD: drivers ready");
+	have_DVRP_HDD_modules = 1;
+	return 1;
 }
 //------------------------------
 //endfunc loadDVRPHddModules
@@ -3168,7 +3120,9 @@ static void clearIopModuleState(void)
 #endif
 	have_vmcman = 0;
 	have_ps2ftpd = 0;
+#ifdef ETH
 	have_smbd = smbd_active = 0;
+#endif
 	have_ps2kbd = 0;
 	have_hdl_info = 0;
 	have_NetModules = 0;
@@ -3206,7 +3160,9 @@ static void clearIopModuleState(void)
 	have_exploit_signer_iop = 0;
 #ifdef DVRP
 	have_DVRP_HDD_modules = 0;
+#ifndef EXFAT
 	have_ps2atad = 0;
+#endif
 	have_dvrdrv = 0;
 	have_dvrfile = 0;
 #endif
