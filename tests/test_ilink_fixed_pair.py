@@ -37,4 +37,36 @@ assert 'openPathForRead(list->entry[i].path, card_path, sizeof(card_path))' in p
 assert prefer.index("card_path, sizeof(card_path)") < prefer.index("neutrinoIlinkPairIsOurs(list->entry[i].path)")
 assert iso.index("neutrinoIlinkPairIsOurs(selected)") < iso.index('CleanUpForKeepIopExec("Preparing Neutrino")')
 
-print("PASS: Launchstation runs the SDK i.LINK pair and prefers a Neutrino install that carries the fixed pair")
+# The kit is built only while its pair is RiptOPL's current one (RiptOPL ship/neutrino-ilink/ on rebuild/main).
+import importlib.util
+import io
+import sys
+import urllib.error
+spec = importlib.util.spec_from_file_location("package_kit", root / "scripts/package_kit.py")
+package_kit = importlib.util.module_from_spec(spec)
+sys.modules["package_kit"] = package_kit
+spec.loader.exec_module(package_kit)
+files = {f"https://raw.githubusercontent.com/NathanNeurotic/RiptOPL/rebuild/main/ship/neutrino-ilink/{n}":
+         (root / "ship/neutrino-ilink" / n).read_bytes() for n in ("iLinkman.irx", "IEEE1394_bd_mini.irx")}
+quiet = lambda *a: None
+assert package_kit.check_ilink(fetch=lambda url: files[url], log=quiet) is True
+changed = dict(files)
+url = next(u for u in changed if u.endswith("IEEE1394_bd_mini.irx"))
+changed[url] = changed[url][:-1] + bytes([changed[url][-1] ^ 1])
+try:
+    package_kit.check_ilink(fetch=lambda u: changed[u], log=quiet)
+    raise AssertionError("a pair that differs from RiptOPL's was accepted")
+except ValueError as error:
+    assert "not RiptOPL's current file" in str(error)
+def missing(u):
+    raise urllib.error.HTTPError(u, 404, "Not Found", {}, io.BytesIO())
+assert package_kit.check_ilink(fetch=missing, log=quiet) is False      # RiptOPL has no pinned copy yet
+def outage(u):
+    raise urllib.error.HTTPError(u, 503, "Unavailable", {}, io.BytesIO())
+try:
+    package_kit.check_ilink(fetch=outage, log=quiet)
+    raise AssertionError("an outage was treated as a match")
+except urllib.error.HTTPError:
+    pass
+
+print("PASS: Launchstation runs the SDK i.LINK pair, prefers a Neutrino install that carries the fixed pair, and builds its kit only with RiptOPL's current pair")

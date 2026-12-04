@@ -557,9 +557,19 @@ jobs:
           python3 scripts/package_kit.py fetch --cache build/kit-externals \
             || { echo "::warning::Could not stage the pinned POPS/EMBER externals; the full kit is skipped" >&2; exit 1; }
 
+      # The kit's i.LINK pair must be RiptOPL's current one (its ship/neutrino-ilink/), or a
+      # neutrino folder from one kit is reported as older by the other. A drifted pair skips the kit.
+      - name: Check the kit's i.LINK pair is RiptOPL's
+        id: kit_ilink
+        if: steps.kit_externals.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 scripts/package_kit.py check-ilink \
+            || { echo "::error::ship/neutrino-ilink differs from RiptOPL's current pair; the full kit is skipped" >&2; exit 1; }
+
       - name: Package and verify the full install kit
         id: kit
-        if: steps.kit_externals.outcome == 'success'
+        if: steps.kit_ilink.outcome == 'success'
         continue-on-error: true
         run: |
           python3 scripts/package_kit.py package \
@@ -574,7 +584,7 @@ jobs:
           if [ -s artifacts/LAUNCHSTATION.zip ]; then
             echo "Full kit: built and verified ($(stat -c '%s' artifacts/LAUNCHSTATION.zip) bytes)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Full kit: NOT built this run (Neutrino download: ${{ steps.neutrino.outcome }}, externals: ${{ steps.kit_externals.outcome }}, package: ${{ steps.kit.outcome }}). App ZIPs, PSUs and ELFs are unaffected." >> "$GITHUB_STEP_SUMMARY"
+            echo "Full kit: NOT built this run (Neutrino download: ${{ steps.neutrino.outcome }}, externals: ${{ steps.kit_externals.outcome }}, i.LINK pair: ${{ steps.kit_ilink.outcome }}, package: ${{ steps.kit.outcome }}). App ZIPs, PSUs and ELFs are unaffected." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload copy-test fixtures

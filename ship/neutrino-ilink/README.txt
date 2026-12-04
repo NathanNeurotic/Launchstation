@@ -7,7 +7,7 @@ these two files, exactly as RiptOPL's release kit does (tools/package_edition.py
 Neutrino loads them after its own IOP reset (config/bsd-ilink.toml).
 
 The dashboard itself does not load these: it runs the PS2SDK pair, as build 972
-did (FifthFox's drive opens with that pair and not with this one). src/neutrino_iso.c
+did (FifthFox's drive opens with that pair; this pair is not yet tested on PS2 hardware). src/neutrino_iso.c
 recognises these files in a Neutrino install by size and CRC-32; update its
 FIXED_* values together with NEUTRINO_ILINK below.
 
@@ -28,9 +28,12 @@ Built by: RiptOPL CI at commit bda1fd2 (release rolling, v1.2.0-Beta-4442,
           (unchanged in Beta-4443):
   iLinkman.irx          13,791 B  sha256 506336dcc30bfe44db3a53366d77473f4de27663c4d93878fd6a93d74aad73d7
   IEEE1394_bd_mini.irx  11,503 B  sha256 b9eae3e73ed7613d9da85062f5329e38e08d77e56300882e93df46b09e466fb0
-These are the files RiptOPL's own Neutrino check expects from its default
-(non-RetroAchievements) edition, so one neutrino folder satisfies both.
+These are the files RiptOPL's own kits ship (RiptOPL ship/neutrino-ilink/), so one
+neutrino folder satisfies both. RiptOPL's RetroAchievements kits up to 1.0.4 and
+Beta-4444 carried a GCC build of the same source instead.
 Licence:  Academic Free License 2.0 (LICENSE, from the ps2sdk sources).
 
-To refresh: copy the two files from a newer RiptOPL release kit and update
-NEUTRINO_ILINK in scripts/package_kit.py with their SHA-256.
+To refresh: copy the two files from RiptOPL's ship/neutrino-ilink/ and update
+NEUTRINO_ILINK in scripts/package_kit.py with their SHA-256, and the FIXED_*
+values in src/neutrino_iso.c. CI builds the kit only while these files equal
+RiptOPL's (scripts/package_kit.py check-ilink).

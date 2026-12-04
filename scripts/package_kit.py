@@ -179,6 +179,35 @@ def git_blob(repository_dir, commit, path):
     return result.stdout
 
 
+RIPTOPL_REPOSITORY = "NathanNeurotic/RiptOPL"
+RIPTOPL_BRANCH = "rebuild/main"
+
+
+def check_ilink(fetch=download, log=print):
+    """Refuse a kit whose i.LINK pair is not RiptOPL's current one (RiptOPL ship/neutrino-ilink/).
+
+    RiptOPL's kits and this one must carry the same two files, or a neutrino folder from one is
+    reported as older by the other. Before RiptOPL carries that folder (HTTP 404) nothing is compared.
+    """
+    for name, digest in NEUTRINO_ILINK.items():
+        ours = (NEUTRINO_ILINK_DIR / PurePosixPath(name).name).read_bytes()
+        if sha256(ours) != digest:
+            raise ValueError(f"ship/neutrino-ilink/{PurePosixPath(name).name} differs from its pin")
+        path = f"ship/neutrino-ilink/{PurePosixPath(name).name}"
+        try:
+            theirs = fetch(raw_url(RIPTOPL_REPOSITORY, RIPTOPL_BRANCH, path))
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            log(f"RiptOPL {RIPTOPL_BRANCH} has no {path} yet; nothing to compare")
+            return False
+        if theirs != ours:
+            raise ValueError(f"{path} is not RiptOPL's current file (RiptOPL {sha256(theirs)}, ours {digest}): "
+                             "copy RiptOPL's pair and update NEUTRINO_ILINK and src/neutrino_iso.c")
+    log("The kit's i.LINK pair is RiptOPL's current pair")
+    return True
+
+
 def fetch_externals(manifest, cache, source_dir=None, log=print):
     """Make every pinned external available under `cache`, byte-checked against the pin.
 
@@ -561,6 +590,7 @@ def main(argv=None):
     check = commands.add_parser("verify", help="re-verify an existing kit against a PSU")
     check.add_argument("--kit", type=Path, required=True)
     check.add_argument("--psu", type=Path, required=True)
+    commands.add_parser("check-ilink", help="refuse an i.LINK pair that differs from RiptOPL's current one")
     pin = commands.add_parser("refresh-pin", help="re-derive the externals pin for a RiptOPL commit")
     pin.add_argument("--commit", required=True, help="full RiptOPL commit hash to pin")
     pin.add_argument("--repository", default="NathanNeurotic/RiptOPL")
@@ -575,6 +605,8 @@ def main(argv=None):
         elif args.command == "verify":
             verify(args.kit, args.psu.read_bytes(), load_manifest(args.manifest))
             print(f"Verified {args.kit}")
+        elif args.command == "check-ilink":
+            check_ilink()
         elif args.command == "refresh-pin":
             refresh_pin(args.repository, args.commit, args.source, args.manifest, ember_only=args.ember_only)
     except (ValueError, FileNotFoundError, RuntimeError, subprocess.CalledProcessError, urllib.error.URLError, KeyError) as error:
