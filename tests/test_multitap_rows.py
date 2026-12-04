@@ -30,6 +30,9 @@ def function(source, signature):
 
 
 listing = function(devices, "int dashDevicesList(DashDevice *out, int max)")
+assert "mcMultitapRefresh(" not in listing and "filerRootMcPollIdle(" not in listing, (
+    "Games, Files and pickers must use cached card state while a card RPC is pending"
+)
 assert "MC_UNIT_SLOT(port) != 0 && filerRootMcPresent(port, NULL, NULL) != 1" in listing
 assert "dashDevicesMultitapChanged(fb.devs, fb.ndevs)" in function(browser, "static void browserRefreshRootCards(void)")
 assert "dashDevicesMultitapChanged(pk.devs, pk.ndevs)" in widgets
