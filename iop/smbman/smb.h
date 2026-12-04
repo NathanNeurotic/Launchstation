@@ -267,6 +267,8 @@
 #define STATUS_NO_MEDIA_IN_DEVICE    0xc0000013
 #define STATUS_ACCESS_DENIED         0xc0000022
 #define STATUS_OBJECT_NAME_NOT_FOUND 0xc0000034
+#define STATUS_OBJECT_NAME_COLLISION 0xc0000035
+#define STATUS_OBJECT_PATH_NOT_FOUND 0xc000003a
 #define STATUS_SHARING_VIOLATION     0xc0000043
 // RA fix: the same refusal in the DOS error class (ERRDOS/ERRbadshare),
 // for a server that answers with DOS codes instead of an NT status.

@@ -5,6 +5,7 @@
 #include "main_gameid.h"
 #include "init.h"
 #include "neutrino_smb.h"
+#include <zlib.h>
 
 /* Devices in this build whose games can use a VMC (Neutrino has no SMB VMC). */
 #ifdef MX4SIO
@@ -255,22 +256,25 @@ done:
 #endif
 
 #ifdef ILINK
-/* Launchstation embeds RiptOPL's fixed i.LINK pair (ship/neutrino-ilink, src/embed_blobs.S), the same
- * bytes the kit puts in neutrino/modules/. Neutrino's in-game environment loads its OWN copies after the
- * game's IOP reset (config/bsd-ilink.toml). The stock pair never logs out and gives up its LOGIN after
- * about 0.8 s, inside the drive's hold on the dashboard's login, so a launch boots or black-screens
- * depending on timing. 1 = this install's file is the fixed build. */
-extern unsigned char iLinkman_irx[];
-extern int size_iLinkman_irx;
-extern unsigned char IEEE1394_bd_irx[];
-extern int size_IEEE1394_bd_irx;
+/* The kit puts RiptOPL's fixed i.LINK pair (ship/neutrino-ilink) in neutrino/modules/. Neutrino's
+ * in-game environment loads its OWN copies after the game's IOP reset (config/bsd-ilink.toml). The
+ * stock pair never logs out and gives up its LOGIN after about 0.8 s, inside the drive's hold on the
+ * dashboard's login, so a launch boots or black-screens depending on timing. The dashboard itself runs
+ * the SDK pair (as build 972 did), so the shipped files are recognised by size and CRC-32;
+ * tests/test_ilink_fixed_pair.py keeps these in step with ship/neutrino-ilink/.
+ * 1 = this install's file is the fixed build. */
+#define FIXED_ILINKMAN_SIZE 15969
+#define FIXED_ILINKMAN_CRC 0x1e32d50aUL
+#define FIXED_IEEE1394_BD_SIZE 10609
+#define FIXED_IEEE1394_BD_CRC 0x1168666dUL
 
-static int neutrinoModuleIsOurs(const char *elf_path, const char *name, const unsigned char *ours, int size)
+static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size, unsigned long crc)
 {
 	char path[MAX_PATH];
 	unsigned char buf[512] __attribute__((aligned(64)));
 	const char *slash = strrchr(elf_path, '/');
-	int fd, rd = 0, pos = 0, same = 1;
+	unsigned long c = crc32(0, NULL, 0);
+	int fd, rd = 0, pos = 0;
 
 	if (slash == NULL)
 		slash = strrchr(elf_path, ':');
@@ -279,19 +283,18 @@ static int neutrinoModuleIsOurs(const char *elf_path, const char *name, const un
 	fd = openPathForRead(path, NULL, 0);
 	if (fd < 0)
 		return 0;
-	while (same && (rd = genRead(fd, buf, sizeof(buf))) > 0) {
-		if (pos + rd > size || memcmp(buf, ours + pos, rd))
-			same = 0;
+	while (pos <= size && (rd = genRead(fd, buf, sizeof(buf))) > 0) {
+		c = crc32(c, buf, rd);
 		pos += rd;
 	}
 	genClose(fd);
-	return same && rd == 0 && pos == size;
+	return rd == 0 && pos == size && c == crc;
 }
 
 static int neutrinoIlinkPairIsOurs(const char *elf_path)
 {
-	return neutrinoModuleIsOurs(elf_path, "iLinkman.irx", iLinkman_irx, size_iLinkman_irx) &&
-	       neutrinoModuleIsOurs(elf_path, "IEEE1394_bd_mini.irx", IEEE1394_bd_irx, size_IEEE1394_bd_irx);
+	return neutrinoModuleIsOurs(elf_path, "iLinkman.irx", FIXED_ILINKMAN_SIZE, FIXED_ILINKMAN_CRC) &&
+	       neutrinoModuleIsOurs(elf_path, "IEEE1394_bd_mini.irx", FIXED_IEEE1394_BD_SIZE, FIXED_IEEE1394_BD_CRC);
 }
 
 /* Stable: installs with the fixed pair keep their order and go first; the rest follow unchanged. */

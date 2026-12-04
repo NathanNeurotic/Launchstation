@@ -1,4 +1,6 @@
 #include "popstarter_internal.h"
+#include "filer_shared.h"
+#include "filer_size_cache.h"
 #include "init.h"
 #include "main_gameid.h"
 #include "smb_shares.h"
@@ -173,18 +175,22 @@ static int readableFile(const char *path)
 	return 1;
 }
 
-static int readableElf(const char *path)
+static int readElfHeader(int fd)
 {
 	unsigned char ident[4];
-	int fd, rd;
+	int rd, closed;
 
-	fd = openPathForRead(path, NULL, 0);
 	if (fd < 0)
 		return 0;
 	rd = genRead(fd, ident, sizeof(ident));
-	genClose(fd);
-	return rd == (int)sizeof(ident) && ident[0] == 0x7f &&
+	closed = genClose(fd);
+	return closed >= 0 && rd == (int)sizeof(ident) && ident[0] == 0x7f &&
 	       ident[1] == 'E' && ident[2] == 'L' && ident[3] == 'F';
+}
+
+static int readableElf(const char *path)
+{
+	return readElfHeader(openPathForRead(path, NULL, 0));
 }
 
 static int validBios(const char *path)
@@ -209,41 +215,55 @@ static int samePath(const char *a, const char *b)
 
 static int copyElf(const char *source, const char *dest)
 {
-	unsigned char *buf;
-	int in_fd, out_fd, rd, wr, ok = 0;
+	char fixed[MAX_PATH];
+	unsigned char *buf = NULL;
+	iox_stat_t st;
+	unsigned int generation;
+	int in_fd, out_fd = -1, rd, copied = 0;
 
+	if (prepareTransferDeviceStacks(source, dest) != TRANSFER_STACK_READY)
+		return 0;
 	in_fd = openPathForRead(source, NULL, 0);
 	if (in_fd < 0)
 		return 0;
-	out_fd = genOpen(dest, FIO_O_CREAT | FIO_O_WRONLY | FIO_O_TRUNC);
-	if (out_fd < 0) {
-		genClose(in_fd);
-		return 0;
-	}
+	generation = getIopResetGeneration();
+	/* Resolve through the mount cache while the donor's mount is in use.
+	 * A stack switch here would invalidate its open descriptor. */
+	if (genFixPath(dest, fixed) < 0 || getIopResetGeneration() != generation)
+		goto finish;
+	if (strlen(fixed) >= sizeof(((struct fxio_open_packet *)0)->pathname))
+		goto finish;
+	if (genGetStat(fixed, &st) != -ENOENT || getIopResetGeneration() != generation)
+		goto finish;
 	buf = (unsigned char *)malloc(EMBER_COPY_CHUNK);
 	if (buf == NULL)
 		goto finish;
+	/* Use the exact resolved path for the exclusive create. genOpen's
+	 * slash fallback can name a different file on cwd-based devices. */
+	out_fd = fileXioOpen(fixed, FIO_O_CREAT | FIO_O_EXCL | FIO_O_WRONLY, fileMode);
+	if (out_fd < 0)
+		goto finish;
 
-	for (;;) {
-		rd = genRead(in_fd, buf, EMBER_COPY_CHUNK);
-		if (rd < 0)
-			goto finish;
-		if (rd == 0) {
-			ok = 1;
-			break;
-		}
-		wr = genWrite(out_fd, buf, rd);
-		if (wr != rd)
+	while ((rd = genRead(in_fd, buf, EMBER_COPY_CHUNK)) > 0) {
+		if (genWrite(out_fd, buf, rd) != rd)
 			goto finish;
 	}
+	copied = (rd == 0);
 finish:
-	if (buf != NULL)
-		free(buf);
-	genClose(out_fd);
-	genClose(in_fd);
-	if (!ok)
-		genRemove(dest);
-	return ok;
+	free(buf);
+	if (getIopResetGeneration() != generation)
+		return 0;
+	if (genClose(in_fd) < 0)
+		copied = 0;
+	if (out_fd < 0)
+		return 0;
+	if (genClose(out_fd) < 0)
+		copied = 0;
+	filerSizeCacheInvalidate(fixed);
+	if (copied && readElfHeader(fileXioOpen(fixed, FIO_O_RDONLY, 0)))
+		return 1;
+	genRemove(fixed);
+	return 0;
 }
 
 static int configuredEmberElf(char *out, size_t out_size)
@@ -287,7 +307,7 @@ static int ensureLocalEmber(const char *umbrella, char *ember_elf, size_t ember_
 		setEmberMessage(message, message_size, "Configured ember.elf could not be read", configured);
 		return 0;
 	}
-	if (!copyElf(configured, ember_elf) || !readableElf(ember_elf)) {
+	if (!copyElf(configured, ember_elf)) {
 		setEmberMessage(message, message_size,
 		                "Could not stage configured ember.elf into the game's umbrella", ember_elf);
 		return 0;
@@ -338,6 +358,9 @@ static int prepareEmberNetworkIop(const char *ember_elf)
 int LaunchEmberGame(const char *path, char *message, size_t message_size)
 {
 	POPSTARTER_CANDIDATE_LIST candidates;
+#ifdef EXFAT
+	char usb_path[MAX_PATH];
+#endif
 	char umbrella[MAX_PATH], ember_elf[MAX_PATH], bios_path[MAX_PATH];
 	char game_name[EMBER_NAME_MAX + 1];
 	char selected[MAX_PATH], fullpath[MAX_PATH], party[MAX_PATH];
@@ -351,6 +374,18 @@ int LaunchEmberGame(const char *path, char *message, size_t message_size)
 		setEmberMessage(message, message_size, "Ember support disabled in Launching settings", NULL);
 		return 0;
 	}
+
+#ifdef EXFAT
+	/* The unnumbered legacy alias is USB, while massN: names a shared BDM
+	 * slot. Keep the USB transport explicit through staging and remount. */
+	if (path != NULL && !strncmp(path, "mass:", 5)) {
+		if (snprintf(usb_path, sizeof(usb_path), "usb0:%s", path + 5) >= (int)sizeof(usb_path)) {
+			setEmberMessage(message, message_size, "Ember game path is too long", NULL);
+			return 0;
+		}
+		path = usb_path;
+	}
+#endif
 
 	if (!parseEmberGamePath(path, umbrella, sizeof(umbrella),
 	                        game_name, sizeof(game_name))) {

@@ -523,6 +523,16 @@ int main(void){
  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc1:/");
  assert(quiet()&&same("mc1:/SAVEDIR.psu",good,size)&&exists("mc0:/SAVEDIR/A.BIN"));
  settled();
+ /* Create the same archive on every multitap unit, including port 2 slot D. */
+ for (int unit=2;unit<MC_UNITS;unit++) {
+  char root[8], archive[32];
+  snprintf(root,sizeof(root),"mc%d:",unit);assert(mkdir(root,0700)==0);
+  strcat(root,"/");
+  snprintf(archive,sizeof(archive),"%sSAVEDIR.psu",root);
+  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste(root);
+  assert(quiet()&&same(archive,good,size)&&exists("mc0:/SAVEDIR/A.BIN"));
+  settled();
+ }
  clip("mc0:/","SAVEDIR",0x8427,PM_PSU_BACKUP);paste("mc0:/");
  assert(quiet()&&same("mc0:/SAVEDIR.psu",good,size)&&entries("mc0:/SAVEDIR")==2);
  settled();

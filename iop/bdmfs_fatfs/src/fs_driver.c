@@ -368,12 +368,16 @@ static int fs_open(iop_file_t *fd, const char *name, int flags, int mode)
         f_mode |= FA_READ;
     if (flags & O_WRONLY)
         f_mode |= FA_WRITE;
-    if (flags & O_CREAT)
-        f_mode |= FA_OPEN_ALWAYS;
-    if (flags & O_TRUNC)
-        f_mode |= FA_CREATE_ALWAYS;
-    if (flags & O_APPEND)
-        f_mode |= FA_OPEN_APPEND;
+    if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+        f_mode |= FA_CREATE_NEW;
+    } else {
+        if (flags & O_CREAT)
+            f_mode |= FA_OPEN_ALWAYS;
+        if (flags & O_TRUNC)
+            f_mode |= FA_CREATE_ALWAYS;
+        if (flags & O_APPEND)
+            f_mode |= FA_OPEN_APPEND;
+    }
 
     ret = f_open(fd->privdata, modified_name, f_mode);
 
