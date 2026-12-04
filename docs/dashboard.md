@@ -34,7 +34,9 @@ file operations in the partition list).
 To make a PSU on a PS2 memory card, copy the save **folder**, open the
 destination card or a folder on it, and choose **Create PSU**. This uses
 the same menu on `mc0:/` through `mc7:/`. The multitap slots appear once
-their cards respond. `mc7:/` is port 2, slot D. Choose **Paste here** to
+their cards respond. While the FTP or SMB server is running, card polling
+pauses, so a multitap plugged in meanwhile shows up after the server stops.
+`mc7:/` is port 2, slot D. Choose **Paste here** to
 copy the playable save folder. **Extract to…** restores a PSU directly to
 a detected, formatted PS2 memory card.
 
