@@ -32,7 +32,8 @@ enum ToolAction {
 	TA_CLOUD,
 	TA_SKIP_CARD_UPDATE,
 	TA_RESTART,
-	TA_SMB
+	TA_SMB,
+	TA_CDVD_RIP
 };
 
 typedef struct
@@ -60,6 +61,7 @@ static const Tool tools[] = {
     {TA_HEADER, -1, "STORAGE", NULL, NULL, 0, 0, NULL},
     {TA_MISC_MENU, DI_TOOLS, "MISC commands", "Choose a classic wLaunchELF built-in command from a popup menu.", NULL, 0, 0, NULL},
     {TA_USB_DIAG, DI_USB, "USB unit diagnostics", "Inspect the cached USB drive mask without IO, or manually probe logical USB unit 0 or 1 one at a time.", "Each manual probe is a synchronous IOP request and could freeze a failing console. Logical units may not match physical USB ports.", 0, 0, NULL},
+    {TA_CDVD_RIP, DI_DISC, "CDVD Ripper", "Copy the PS2 game disc in the drive to an ISO on USB, HDD, MX4SIO or a network share. The name can come from the title ID or be looked up online.", "Images over 4 GB need exFAT or the HDD. Thumbnails and other background work wait while a rip runs.", 0, 0, NULL},
     {TA_MISC, DI_HDD_MANAGER, "HDD Manager", "Create, remove, rename and expand APA partitions, view HDL game information and format the internal HDD.", "Partition changes and formatting are permanent.", 0, MISC(Misc_HddManager), NULL},
     {TA_MISC, DI_MC, "Memory card exploit installer", "Install a memory card system-update exploit for this console, another model or region, or PSX/DESR.", "Writes system folders to the memory card. Follow the on-screen checks carefully.", 1, MISC(Misc_Exploit_Installer), NULL},
 #ifdef MMCE
@@ -1748,6 +1750,9 @@ static void runTool(const Tool *t)
 			break;
 		case TA_USB_DIAG:
 			dashToolsUsbUnitDiagnostics();
+			break;
+		case TA_CDVD_RIP:
+			dashToolsCdvdRip();
 			break;
 #ifdef MMCE
 		case TA_IGR_SETUP:
