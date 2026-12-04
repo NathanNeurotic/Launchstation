@@ -678,8 +678,22 @@ int installExt2Open(InstallExt2 **out, const HddFormatIo *io, uint32_t start, ui
                 for (unsigned i = 0; i < limit; i++) if (!((inode ? f->ib : f->bb)[i / 8] & (1u << (i % 8))))
                     (*(inode ? &free_inodes : &free_blocks))++;
             }
+            /* Directories made before the stop: read only the inode table
+             * blocks that hold an inode in use. */
+            unsigned dirs = 0;
+            unsigned char *table = malloc(BS);
+            if (!table) { ret = -ENOMEM; goto failed; }
+            for (unsigned k = 0; k < ipg / 32 && ret >= 0; k++) {
+                unsigned char *used = f->ib + k * 4;
+                if (!(used[0] | used[1] | used[2] | used[3])) continue;
+                if ((ret = readBlock(f, where(f, g, 2) + k, table)) < 0) break;
+                for (unsigned i = 0; i < 32; i++)
+                    if ((used[i / 8] & (1u << (i % 8))) && (r16(table + i * 128) & 0170000) == 0040000) dirs++;
+            }
+            free(table);
+            if (ret < 0) goto failed;
             ret = -EINVAL;
-            w16(f->gdt + g * 32 + 12, free_blocks); w16(f->gdt + g * 32 + 14, free_inodes);
+            w16(f->gdt + g * 32 + 12, free_blocks); w16(f->gdt + g * 32 + 14, free_inodes); w16(f->gdt + g * 32 + 16, dirs);
         }
         f->freeblocks += r16(f->gdt + g * 32 + 12); f->freeinodes += r16(f->gdt + g * 32 + 14);
     }
