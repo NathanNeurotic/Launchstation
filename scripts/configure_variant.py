@@ -149,11 +149,13 @@ def check(nm, elf, code, helper_elf):
 
 
 def manifest(directory, revision, output):
-    """MODULAR.json: what the modular updaters read instead of GitHub's release JSON (src/dash_tools.c)."""
+    """List the network-enabled packages read by the modular updater (src/dash_tools.c)."""
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise SystemExit("Expected a full commit id")
     assets = []
     for code in all_codes():
+        if not code.startswith("NT"):
+            continue
         path = Path(directory) / f"APP_LAUNCHSTATION-{code}.psu"
         data = path.read_bytes()
         assets.append({"name": path.name, "size": len(data),
