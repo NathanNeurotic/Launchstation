@@ -769,6 +769,9 @@ targets:
       - bdm
       - bdmfs_fatfs_fork:bdmfs_fatfs
       - usbmass_bd_fork:usbmass_bd
+      # i.LINK: the SDK pair, as in build 972. ship/neutrino-ilink/ is for the kit's Neutrino only.
+      - iLinkman
+      - IEEE1394_bd_mini:IEEE1394_bd
       - ata_bd
       - libsd
       # SDK audio driver; "audio:audsrv" names its symbols audsrv_irx/size_audsrv_irx for

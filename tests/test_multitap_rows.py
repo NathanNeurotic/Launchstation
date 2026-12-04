@@ -34,6 +34,10 @@ assert "mcMultitapRefresh(" not in listing and "filerRootMcPollIdle(" not in lis
     "Games, Files and pickers must use cached card state while a card RPC is pending"
 )
 assert "MC_UNIT_SLOT(port) != 0 && filerRootMcPresent(port, NULL, NULL) != 1" in listing
+main_loop = (root / "src/dash_main.c").read_text(encoding="utf-8")
+assert "if (section != section_before)\n\t\t\tnext_device_poll = now + 250;" in main_loop, (
+    "a tab change must not run the root card poll (synchronous multitap RPCs) on the same frame"
+)
 assert "dashDevicesMultitapChanged(fb.devs, fb.ndevs)" in function(browser, "static void browserRefreshRootCards(void)")
 assert "dashDevicesMultitapChanged(pk.devs, pk.ndevs)" in widgets
 # VMC rows come from dashDevicesList(); the browser must not add them again.

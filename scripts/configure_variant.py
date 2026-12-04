@@ -36,14 +36,13 @@ REMOVE = {
     "MM": (["MMCE"], ["mmceman"]),
     "MX": (["MX4SIO"], ["mx4sio_bd_fork:mx4sio_bd"]),
     "PX": (["XFROM", "DVRP"], ["xfromman", "xfromserv", "extflash", "pvrdrv:dvrdrv", "dvrfile"]),
-    "IL": (["ILINK"], []),
+    "IL": (["ILINK"], ["iLinkman", "IEEE1394_bd_mini:IEEE1394_bd"]),
     "DS": ([], []),  # DS is added, not removed: configure_ds34.py
 }
 
 # Assembly embeds do not appear in the ps2build target's embed_irx list.
 ASSEMBLY_EMBEDS = {
     "NT": ("udpfs_ministack", "udpfs_ioman", "ps2dev9_v10", "ps2ip_v10"),
-    "IL": ("iLinkman", "IEEE1394_bd"),
 }
 IGR_OPTIONAL_EMBEDS = {
     "MX": ("WLE_IGR_NO_MX4SIO", ("mx4sio_bd_fork:mx4sio_bd",)),

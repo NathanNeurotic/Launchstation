@@ -1411,6 +1411,7 @@ void DashRun(const MainExecuteContext *ctx, int from_boot)
 {
 	DashInput in;
 	u64 next_device_poll;
+	int section_before;
 	u64 next_disc_poll;
 	u64 next_remote_poll;
 
@@ -1517,12 +1518,17 @@ void DashRun(const MainExecuteContext *ctx, int from_boot)
 			dashSoundPlay(DASH_SND_CURSOR);
 		if (in.pressed & DASH_IN_OK)
 			dashSoundPlay(DASH_SND_CONFIRM);
+		section_before = section;
 		if (in.pressed & DASH_IN_L1)
 			dashSwitchSection(dashAdjacentSection(section, -1));
 		else if (in.pressed & DASH_IN_R1)
 			dashSwitchSection(dashAdjacentSection(section, 1));
 		else if (in.any && screens[section]->input)
 			screens[section]->input(&in);
+		/* A tab change never waits on the root card poll: its multitap RPCs
+		 * are synchronous. Run the poll on a later frame instead. */
+		if (section != section_before)
+			next_device_poll = now + 250;
 		if (dashDashboardPending())
 			globalMenu();
 		if (screens[section]->update)
