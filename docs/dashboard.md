@@ -21,8 +21,8 @@ File Browser: Confirm opens a folder, previews PNG/JPG/JPEG images, starts an EL
 text file in the Text Editor. The image viewer supports sibling-image browsing,
 90-degree rotation, 1x-4x zoom, left-stick panning, fullscreen mode and a
 configurable 1-60 second slideshow (R3 starts/stops it); Square selects; Triangle has copy, cut,
-paste (also with new names), PSU create/extract, Extract to mc0:/ or mc1:/
-straight from a .psu file, delete, rename, new
+paste (also with new names), PSU create/extract, **Extract to…** straight
+from a `.psu` file, delete, rename, new
 folder, folder icon (icon.sys), size, start with arguments, title.cfg,
 mount as vmc0:/vmc1: (for .bin/.vmc/.mc2/.ps2 images; mounted images
 appear in the device list), the memory card *Tuna date and *Folder
@@ -30,6 +30,13 @@ dates* (memory card roots and `hdd0:/__common`: edit dates by hand or
 order the saves A-Z, Z-A or the SAS way). The offered operations follow
 the classic rules (nothing that writes on a disc or read-only host, no
 file operations in the partition list).
+
+To make a PSU on a PS2 memory card, copy the save **folder**, open the
+destination card or a folder on it, and choose **Create PSU**. This uses
+the same menu on `mc0:/` through `mc7:/`. The multitap slots appear once
+their cards respond. `mc7:/` is port 2, slot D. Choose **Paste here** to
+copy the playable save folder. **Extract to…** restores a PSU directly to
+a detected, formatted PS2 memory card.
 
 Also in the File Browser menu, as in the classic browser:
 
