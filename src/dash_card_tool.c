@@ -1934,12 +1934,11 @@ static void ctViewIcon(const char *image, const char *name)
 
 /* The actions for one save; -1 when none was chosen or no card can have
  * changed (All saves then keeps its list and marks). */
-static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, int writable)
+static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title, const char *read_only)
 {
-	static const char *const ro = "cards with ECC (.ps2, .vm2) are read-only here";
 	DashMenuItem items[7];
 	char name[33];
-	int r;
+	int r, writable = read_only == NULL;
 
 	dashStrCopy(name, sv->name, sizeof(name));
 	items[0].icon = DI_FILE;
@@ -1948,7 +1947,7 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	items[0].disabled = 0;
 	items[1].icon = DI_CLOSE;
 	items[1].label = "Move to another card...";
-	items[1].detail = writable ? "removed here only after it verifies there" : ro;
+	items[1].detail = writable ? "removed here only after it verifies there" : read_only;
 	items[1].disabled = !writable;
 	items[2].icon = DI_MC;
 	items[2].label = "Export as .psu, .psv, .cbs or .zip...";
@@ -1956,15 +1955,15 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	items[2].disabled = 0;
 	items[3].icon = DI_WARNING;
 	items[3].label = "Delete from this card...";
-	items[3].detail = writable ? "safety copy of the card first" : ro;
+	items[3].detail = writable ? "safety copy of the card first" : read_only;
 	items[3].disabled = !writable;
 	items[4].icon = DI_KEY;
 	items[4].label = sv->locked ? "Remove copy protection" : "Make copy-protected";
-	items[4].detail = writable ? (sv->locked ? "the game can copy this save again" : "the console will not copy it") : ro;
+	items[4].detail = writable ? (sv->locked ? "the game can copy this save again" : "the console will not copy it") : read_only;
 	items[4].disabled = !writable;
 	items[5].icon = DI_EDIT;
 	items[5].label = "Hex edit a file...";
-	items[5].detail = writable ? "change bytes inside one file; safety copy first" : ro;
+	items[5].detail = writable ? "change bytes inside one file; safety copy first" : read_only;
 	items[5].disabled = !writable;
 	items[6].icon = DI_IMAGE;
 	items[6].label = "View 3D icon";
@@ -1989,13 +1988,18 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	return r;
 }
 
+static const char cardEccReadOnly[] = "cards with ECC (.ps2, .vm2) are read-only here";
+
 void dashCardTool(const char *image)
 {
+	static const char arcadeReadOnly[] = "arcade dongle images are read-only here";
+	static const char arcadeCopy[] = "use the File Browser to copy the whole dongle image";
 	CardIo io;
 	McViewArcade arcade;
 	char path[MAX_PATH], subtitle[160]; /* stats, then the arcade ID and the longest game name */
+	const char *read_only;
 	uint32_t freec = 0, total = 0;
-	int r, n, found, is_arcade, i, sel = 0, writable;
+	int r, n, found, arcade_result, i, sel = 0, is_arcade;
 
 	if (dashPs1CardIsImage(image)) {
 		dashPs1CardTool(image);
@@ -2007,10 +2011,12 @@ void dashCardTool(const char *image)
 		r = ctOpen(&io, path, 0);
 		n = 0;
 		found = 0;
-		is_arcade = 0;
 		if (r == MCV_OK) {
-			writable = ct_view.page_stride == 512u;
-			is_arcade = mcViewGetArcade(&ct_view, &arcade) == 1;
+			arcade_result = mcViewGetArcade(&ct_view, &arcade);
+			is_arcade = arcade_result == 1;
+			read_only = ct_view.page_stride == 512u ? NULL : cardEccReadOnly;
+			if (is_arcade)
+				read_only = arcadeReadOnly;
 			r = mcViewFreeClusters(&ct_view, &freec, &total);
 			if (r == MCV_OK)
 				n = mcViewListSaves(&ct_view, ct_saves, CT_MAX_SAVES, &found);
@@ -2026,16 +2032,16 @@ void dashCardTool(const char *image)
 
 		ct_items[0].icon = DI_PLUS;
 		ct_items[0].label = "Import save...";
-		ct_items[0].detail = writable ? "the card gets a safety copy first" : "cards with ECC (.ps2, .vm2) are read-only here";
-		ct_items[0].disabled = !writable;
+		ct_items[0].detail = read_only ? read_only : "the card gets a safety copy first";
+		ct_items[0].disabled = read_only != NULL;
 		ct_items[1].icon = DI_MC;
 		ct_items[1].label = "Copy to a new card of another size...";
-		ct_items[1].detail = "8 to 64 MB; this card is only read";
-		ct_items[1].disabled = 0;
+		ct_items[1].detail = is_arcade ? arcadeCopy : "8 to 64 MB; this card is only read";
+		ct_items[1].disabled = is_arcade;
 		ct_items[2].icon = DI_MC;
 		ct_items[2].label = "Split into Game ID cards...";
-		ct_items[2].detail = "one card per game, for MMCE; this card is only read";
-		ct_items[2].disabled = 0;
+		ct_items[2].detail = is_arcade ? arcadeCopy : "one card per game, for MMCE; this card is only read";
+		ct_items[2].disabled = is_arcade;
 		for (i = 0; i < n; i++) {
 			const McViewSave *sv = &ct_saves[i];
 
@@ -2056,6 +2062,8 @@ void dashCardTool(const char *image)
 		if (is_arcade && r > 0 && (size_t)r < sizeof(subtitle))
 			snprintf(subtitle + r, sizeof(subtitle) - r, " - arcade %s: %s", arcade.title_id,
 			         arcade.game ? arcade.game : "unknown game");
+		else if (arcade_result < 0 && r > 0 && (size_t)r < sizeof(subtitle))
+			snprintf(subtitle + r, sizeof(subtitle) - r, " - could not read arcade metadata");
 		if (sel > n + 2)
 			sel = n + 2;
 		r = dashModalMenu(ctBaseName(path), subtitle, ct_items, n + 3, sel);
@@ -2073,7 +2081,7 @@ void dashCardTool(const char *image)
 			McViewSave sv = ct_saves[r - 3];
 
 			dashStrCopy(title, ct_titles[r - 3], sizeof(title));
-			ctSaveMenu(path, &sv, title, writable);
+			ctSaveMenu(path, &sv, title, read_only);
 		}
 	}
 }
@@ -2714,7 +2722,7 @@ void dashCardAllSaves(const char *folder)
 			{
 				CtAnySave s = list[r - 1];
 
-				if (ctSaveMenu(cards[s.card].path, &s.sv, s.title, cards[s.card].writable) >= 0)
+				if (ctSaveMenu(cards[s.card].path, &s.sv, s.title, cards[s.card].writable ? NULL : cardEccReadOnly) >= 0)
 					break;
 			}
 		}

@@ -137,8 +137,30 @@ for filename, ecc, title_id, game, header, tail in (
     menu = kind(lines, f"MENU|{filename}|1 save, ")
     assert menu and f" - arcade {title_id.decode()}: {game}|" in menu[0], lines
     assert "|SAVEDATA~" in menu[0], lines
+    actions = menu[0].split("|")[3:6]
+    assert actions == [
+        "!Import save...~arcade dongle images are read-only here",
+        "!Copy to a new card of another size...~use the File Browser to copy the whole dongle image",
+        "!Split into Game ID cards...~use the File Browser to copy the whole dongle image",
+    ], lines
+    if not ecc:
+        save_menu = kind(run(p, "m3", "m3"), "MENU|SAVEDATA|")[0].split("|")
+        assert save_menu[3].startswith("Copy to another card..."), save_menu
+        assert save_menu[6] == "!Delete from this card...~arcade dongle images are read-only here", save_menu
     assert sha(p) == before and lines[-1].endswith("|writes=0"), lines
     host(p).unlink()
+
+# A failed metadata read still leaves the card stats and the save list available.
+p = "mass:/damaged-title.mcd"
+c = fx.Card(8, False)
+c.add_save("SAVEDATA", {"save.dat": b"data"})
+c.root.append((fx.MODE_FILE, len(arcade_header), 0x7FFFFFFF, "title.txt"))
+put(p, c.finish())
+lines = run(p)
+menu = kind(lines, "MENU|damaged-title.mcd|1 save, ")
+assert menu and " - could not read arcade metadata|" in menu[0] and "|SAVEDATA~" in menu[0], lines
+assert lines[-1].endswith("|writes=0"), lines
+host(p).unlink()
 
 # A generic or malformed title.txt, and arcade metadata inside a save, are ordinary cards.
 p = "mass:/regular.mcd"
