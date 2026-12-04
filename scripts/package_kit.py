@@ -90,8 +90,8 @@ NEUTRINO_REQUIRED = (
 # still holds after Neutrino's IOP reset. Pinned by SHA-256.
 NEUTRINO_ILINK_DIR = ROOT / "ship" / "neutrino-ilink"
 NEUTRINO_ILINK = {
-    "modules/iLinkman.irx": "4b8a89ed700370d23bb59932a98d6553dbe3189616a0478cb46372bbe67216a0",
-    "modules/IEEE1394_bd_mini.irx": "acaebcb288d6a812763db4a561e6a9dde56a53e1093cb0898a352b96c3cce9bf",
+    "modules/iLinkman.irx": "506336dcc30bfe44db3a53366d77473f4de27663c4d93878fd6a93d74aad73d7",
+    "modules/IEEE1394_bd_mini.irx": "b9eae3e73ed7613d9da85062f5329e38e08d77e56300882e93df46b09e466fb0",
 }
 # Their provenance and AFL-2.0 licence travel with them in the kit.
 NEUTRINO_ILINK_NOTICES = {"ILINK-README.txt": "README.txt", "ILINK-LICENSE.txt": "LICENSE"}
