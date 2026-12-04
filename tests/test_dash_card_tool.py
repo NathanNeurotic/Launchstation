@@ -115,6 +115,67 @@ assert menu[6].startswith("T:Game Slot 1~BESLES-12345GAME, 3 files, ")
 assert menu[8].startswith("BISLPS-00001~PS1 BISLPS-00001, 2 files, 1 KB")
 assert menu[9].startswith("NOICON~NOICON, 2 files, 3 KB")
 
+# Arcade identity comes from the root file, including for ECC dumps and renamed images.
+arcade_header = b"#PS2 Arcade Title.txt\r\nMAKER:NAMCO\r\n"
+for filename, ecc, title_id, game, header, tail in (
+    ("renamed.ps2", True, b"NM00007", "Soul Calibur II", arcade_header, b""),
+    ("shared.bin", False, b"NM00003", "Vampire Night / Technic Beat", arcade_header, b""),
+    ("alias.mcd", False, b"NM10003", "Technic Beat", arcade_header, b""),
+    ("unknown.ps2", True, b"NM99999", "unknown game", arcade_header, b""),
+    # trailing blanks after the marker, and a file longer than the read buffer
+    ("spaced.bin", False, b"NM00012", "Time Crisis 3", b"#PS2 Arcade Title.txt \t\r\n", b"\r\n" + b"x" * 600),
+    ("longname.ps2", True, b"NM00035", "The Battle of YuYu Hakusho - Deathmatch! Dark Martial Arts Association", arcade_header, b""),
+):
+    p = "mass:/" + filename
+    c = fx.Card(8, ecc)
+    c.add_save("SAVEDATA", {"save.dat": b"data"})
+    metadata = header + b"TITLE:" + title_id + tail
+    c.root.append((fx.MODE_FILE, len(metadata), c.add_file(metadata), "TITLE.TXT"))
+    put(p, c.finish())
+    before = sha(p)
+    lines = run(p)
+    menu = kind(lines, f"MENU|{filename}|1 save, ")
+    assert menu and f" - arcade {title_id.decode()}: {game}|" in menu[0], lines
+    assert "|SAVEDATA~" in menu[0], lines
+    actions = menu[0].split("|")[3:6]
+    assert actions == [
+        "!Import save...~arcade dongle images are read-only here",
+        "!Copy to a new card of another size...~use the File Browser to copy the whole dongle image",
+        "!Split into Game ID cards...~use the File Browser to copy the whole dongle image",
+    ], lines
+    if not ecc:
+        save_menu = kind(run(p, "m3", "m3"), "MENU|SAVEDATA|")[0].split("|")
+        assert save_menu[3].startswith("Copy to another card..."), save_menu
+        assert save_menu[6] == "!Delete from this card...~arcade dongle images are read-only here", save_menu
+    assert sha(p) == before and lines[-1].endswith("|writes=0"), lines
+    host(p).unlink()
+
+# A failed metadata read still leaves the card stats and the save list available.
+p = "mass:/damaged-title.mcd"
+c = fx.Card(8, False)
+c.add_save("SAVEDATA", {"save.dat": b"data"})
+c.root.append((fx.MODE_FILE, len(arcade_header), 0x7FFFFFFF, "title.txt"))
+put(p, c.finish())
+lines = run(p)
+menu = kind(lines, "MENU|damaged-title.mcd|1 save, ")
+assert menu and " - could not read arcade metadata|" in menu[0] and "|SAVEDATA~" in menu[0], lines
+assert lines[-1].endswith("|writes=0"), lines
+host(p).unlink()
+
+# A generic or malformed title.txt, and arcade metadata inside a save, are ordinary cards.
+p = "mass:/regular.mcd"
+for root_title in (None, b"TITLE:NM00007\n", arcade_header + b"TITLE:\n",
+                   arcade_header + b"TITLE:NM00007 Extra\n"):
+    c = fx.Card(8, False)
+    c.add_save("SAVEDATA", {"title.txt": arcade_header + b"TITLE:NM00007\n"})
+    if root_title is not None:
+        c.root.append((fx.MODE_FILE, len(root_title), c.add_file(root_title), "title.txt"))
+    put(p, c.finish())
+    lines = run(p)
+    menu = kind(lines, "MENU|regular.mcd|1 save, ")
+    assert menu and " - arcade " not in menu[0].split("|")[2], lines
+host(p).unlink()
+
 # 2. copy A -> B: the save lands, B's old bytes are in WLE-Safety, A is untouched
 B = "mass:/B.mcd"
 blank(B)
@@ -1583,7 +1644,7 @@ for p in ("mass:/in.mcs", S0, PSV, "mass:/BASLUS-00001PS1.psx", "mass:/BASLUS-00
     host(p).unlink()
 shutil.rmtree(host("mass:/WLE-Safety"), ignore_errors=True)
 
-print("Card contents tool: listing, copy, move, delete, .psu round trip, safety copies pruned to ten, "
+print("Card contents tool: arcade dongle detection, listing, copy, move, delete, .psu round trip, safety copies pruned to ten, "
       "served MMCE card never written, served-card detection by number and content, guarded switch (also to a clone), "
       "mounted VMC blocks writes, 250+ save cards, copy to a new card size, Game ID split, blank cards, all saves across cards (also 250+ saves on one card, 64+ folders), marked-save batches, .psu library and sets, refusals cost no safety copy, write failures reported, "
       "PS1 cards (blank, import, export, delete, failed writes), PS3 .psv/.psx/raw exports, marked saves converted together, .gme/.vgs/.vmp/.mcx cards, POPStarter card names, one open file at a time: OK")
