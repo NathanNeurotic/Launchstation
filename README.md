@@ -16,7 +16,7 @@
 > Thanks to everyone experimenting with the code, and thank you to those who contribute to the project directly! If there is a feature or fork gap you would like addressed, please open an issue or pull request.
 > For official builds, download from [Releases](https://github.com/NathanNeurotic/Launchstation/releases). The update feature is likely modified in forks, and does not provide official updates if downloaded elsewhere.
 
-**Launchstation** is a PlayStation 2 dashboard, file manager and homebrew launcher based on [wLaunchELF_R3Z](https://github.com/saildot4k/wLaunchELF_R3Z). Browse devices, launch applications and game images, manage saves and card images, and back up MMCE cards locally or to [Google Drive](https://nathanneurotic.github.io/Launchstation/cloud.html) through a controller-driven interface.
+**Launchstation** is a PlayStation 2 dashboard, file manager and homebrew launcher based on [wLaunchELF_R3Z](https://github.com/saildot4k/wLaunchELF_R3Z). Its five tabs separate the Applications library (**Home**), game discovery (**Games**), file management (**Files**), utilities (**Tools**) and configuration (**Settings**). Browse devices, launch supported PS1/PS2 images and applications, manage saves and card images, and back up MMCE cards locally or to [Google Drive](https://nathanneurotic.github.io/Launchstation/cloud.html).
 
 ## Downloads and project status
 
@@ -90,7 +90,7 @@ Launchstation needs a console that can already run homebrew, through an existing
 1. Open the [`latest` release](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) and choose a package below. The standard app supports PS2 controllers; the **DS34** variant adds PS3/PS4 DualShock USB/Bluetooth support.
 2. Extract the app ZIP and copy its folder to a supported device. For a memory-card install, select the matching `.psu` in Launchstation's File Browser and choose **Extract to mc0:/** or **Extract to mc1:/**. Copying the PSU and using **Extract PSU** inside the destination card also works.
 3. Launch `LAUNCHSTATION.ELF` or `LAUNCHSTATION-DS.ELF` from your existing launcher. Keep the accompanying files beside it. The included `title.cfg` lets OPL-compatible application lists identify the app.
-4. Use **L1/R1** to switch between **Home**, **Files**, **Tools** and **Settings**. In Files, choose a device to start browsing.
+4. Use **L1/R1** to switch between **Home**, **Games**, **Files**, **Tools** and **Settings**. Home contains the Applications library; Games discovers supported PS1/PS2 images on running devices; Files opens the native browser, where you can start a device before refreshing the Games list.
 
 ### Choose a download
 
@@ -124,11 +124,12 @@ See [Releases, updates and recovery](docs/wiki/Releases-and-Recovery.md) for sup
 | Tab | Main tasks |
 | --- | --- |
 | **Home** | Continue, pinned/favorite/recent applications, the Applications library, and Last folder. |
+| **Games** | Discover supported PS2 ISOs and PS1 POPStarter/Ember images on running devices; view artwork and details, refresh the list, and use per-game Neutrino options. |
 | **Files** | Browse devices and folders; manage files, saves and card images; launch executables and game images. |
 | **Tools** | Text Editor and Hex Editor, disc boot, HDD Manager, exploit installer, OPL IGR backup setup, networking, cloud backups and system information. |
 | **Settings** | Appearance, applications, sound, input, launching, storage, backups, networking and system options. |
 
-**START** opens the Dashboard menu. **SELECT** changes Grid/List/Carousel in the Applications library. In the File Browser, **Triangle** opens actions and **Square** marks items. Confirm/Back follows the configured X/O preference; a fresh configuration defaults to Circle on Japanese and Chinese consoles and to Cross elsewhere. Follow the on-screen hints for each tool.
+**Games** scans supported devices whose drivers are already running. It finds PS2 ISOs in OPL-style `DVD/` and `CD/` folders, POPStarter VCDs and Ember game-folder images. If a device was not running when the list was built, open it in Files first, then choose **Refresh games** from the Games tab. **START** opens the Dashboard menu. **SELECT** changes Grid/List/Carousel in the Applications library. In the File Browser, **Triangle** opens actions and **Square** marks items. Confirm/Back follows the configured X/O preference; a fresh configuration defaults to Circle on Japanese and Chinese consoles and to Cross elsewhere. Follow the on-screen hints for each tool.
 
 The File Browser has four display modes: names, names with details, game titles, and game titles with details. **Type** is the default sort (folders, executables, text, then other files); Name, Game title, Size, Date-Time, Kind and As stored are also available. See [Controls](https://nathanneurotic.github.io/Launchstation/controls.html) and [File Browser](https://nathanneurotic.github.io/Launchstation/file-browser.html).
 
