@@ -78,6 +78,7 @@ static void dashModalMessage(int i, const char *t, const char *b, const char *d)
 static int dashTextEditorEx(const char *p, int n) { (void)p; (void)n; return 0; }
 static int settleBackgroundWork(const char *t) { (void)t; return 1; }
 static int argSidecarExists(const char *p) { (void)p; return 0; }
+static int ensurePathDeviceStackReady(const char *p) { (void)p; return 1; }
 static int riptoplGameUsesRiptopl(const char *p) { (void)p; return 0; }
 static char recent_as[256];
 static int recent_as_set;

@@ -94,6 +94,7 @@ static int settleBackgroundWork(const char *title) {
     return settle_calls!=fail_settle;
 }
 static int argSidecarExists(const char *path) { (void)path;return 0; }
+static int ensurePathDeviceStackReady(const char *p) { (void)p;return 1; }
 static int riptoplGameUsesRiptopl(const char *p) { (void)p;return 0; }
 static char recent_as[256];
 static int recent_as_set;

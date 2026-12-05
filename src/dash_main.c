@@ -678,6 +678,7 @@ void dashLaunchApp(DashApp *app, int with_args_prompt)
 		if (!settleBackgroundWork("Finishing up"))
 			return; /* the user backed out while background work finished */
 		settled = 1;
+		ensurePathDeviceStackReady(path); /* a Recent/Home entry's device may not be loaded yet */
 		if (riptoplGameUsesRiptopl(path)) {
 			dashLaunchIsoWithRiptopl(path, copy.title);
 			return;

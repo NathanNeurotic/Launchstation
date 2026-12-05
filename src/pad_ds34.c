@@ -517,10 +517,15 @@ static int setupPadUntil(u64 deadline)
 	if (deadline && (!usb_ready || !bt_ready)) return 0;
 	/* Xbox One / Series pads; not part of the ready check, so a missing one never fails startup.
 	 * A zero deadline means "wait forever" to the other pad backends, but the GIP bind retries
-	 * SifBindRpc until the server answers, and a missing GIPUSB.IRX never answers. Give the
-	 * optional bind a finite fallback so setupPad() returns even then; a caller's own non-zero
-	 * deadline is honoured unchanged. */
-	gipusb_init(deadline ? deadline : Timer() + 5000);
+	 * SifBindRpc until the server answers, and a missing GIPUSB.IRX never answers. The optional
+	 * bind gets its own short budget, capped by the caller's deadline, so it can never use up a
+	 * recovery deadline that the PS2 pad ports still need below. */
+	{
+		u64 gip_deadline = Timer() + 1000; /* GIPUSB answers at once when loaded; absent, give up fast */
+		if (deadline && deadline < gip_deadline)
+			gip_deadline = deadline;
+		gipusb_init(gip_deadline);
+	}
 
 	for (port = 0; port < 2; port++) {
 		padtype_t[port] = 0;  // Assume that we don't have a proper PS2 controller

@@ -32,12 +32,14 @@ static volatile int io_armed = 0;
 
 static gipusb_device gip;
 static u16 gip_vid, gip_pid;
-// Rumble cache: the last level the pad actually accepted. 0xFF means unknown, so the next request is sent.
-static u8 gip_rumble_last[2] = {0xFF, 0xFF};
+// Rumble cache: the last level the pad actually accepted.
+static u8 gip_rumble_last[2];
+// 0 until a level is known delivered to this pad; 255,255 is a real level, so it cannot be the marker.
+static int gip_rumble_valid = 0;
 // GIP sequence number, bumped on every output packet. Some Xbox One/Series firmware ignores packets
 // that repeat a sequence number, so a fixed GIP_SEQ0 would be dropped after the first send.
 static u8 gip_seq = GIP_SEQ0;
-// Set while an async rumble transfer is in flight, cleared in out_cb, so gip_set_rumble does not
+// Set while an async rumble transfer is in flight, cleared in rumble_cb, so gip_set_rumble does not
 // overwrite gip_rumble_buf while USBD is still reading it (DMA in flight).
 static volatile int rumble_in_flight = 0;
 
@@ -116,8 +118,7 @@ static void usb_release(void)
     gip.status = GIPUSB_STATE_DISCONNECTED;
     // The next pad starts from neutral, with no rumble level carried over from this one.
     gip_neutral();
-    gip_rumble_last[0] = 0xFF;
-    gip_rumble_last[1] = 0xFF;
+    gip_rumble_valid = 0;
 }
 
 static int usb_connect(int devId)
@@ -203,14 +204,17 @@ static int usb_disconnect(int devId)
 
 static void out_cb(int resultCode, int bytes, void *arg)
 {
+    // Power-on / init packets: nothing to track. They must not touch the rumble state below.
+}
+
+static void rumble_cb(int resultCode, int bytes, void *arg)
+{
     // The rumble buffer is free to reuse once this transfer completes, whatever its result.
     rumble_in_flight = 0;
 
-    // A failed output transfer (rumble or power-on) makes the cache unknown, so the next request is sent again.
-    if (resultCode != USB_RC_OK) {
-        gip_rumble_last[0] = 0xFF;
-        gip_rumble_last[1] = 0xFF;
-    }
+    // A failed rumble transfer makes the cache unknown, so the next request is sent again.
+    if (resultCode != USB_RC_OK)
+        gip_rumble_valid = 0;
 }
 
 // Rumble: GIP_CMD_RUMBLE 0x09 with 9 payload bytes, as xpad.c sends it:
@@ -232,7 +236,7 @@ static void gip_set_rumble(u8 strong, u8 weak)
     }
 
     // Send only on change: the EE polls every frame and the motors do not need repeats.
-    if (gip_rumble_last[0] == strong && gip_rumble_last[1] == weak) {
+    if (gip_rumble_valid && gip_rumble_last[0] == strong && gip_rumble_last[1] == weak) {
         SignalSema(gip.lock);
         return;
     }
@@ -257,9 +261,10 @@ static void gip_set_rumble(u8 strong, u8 weak)
 
     // The level counts as delivered only when the transfer was accepted; otherwise the next request retries it.
     rumble_in_flight = 1;
-    if (UsbInterruptTransfer(gip.outEndp, gip_rumble_buf, 13, out_cb, NULL) == USB_RC_OK) {
+    if (UsbInterruptTransfer(gip.outEndp, gip_rumble_buf, 13, rumble_cb, NULL) == USB_RC_OK) {
         gip_rumble_last[0] = strong;
         gip_rumble_last[1] = weak;
+        gip_rumble_valid = 1;
     } else {
         rumble_in_flight = 0;
     }
