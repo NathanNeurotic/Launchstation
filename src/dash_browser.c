@@ -2917,10 +2917,14 @@ static void opFileLayout(const char *path, const char *name)
 	}
 	n = snprintf(body, sizeof(body), "%s\n%llu bytes\n%s, clusters of %u KB\n", name, (unsigned long long)layout.size,
 	             layout.fs_type < 5 ? types[layout.fs_type] : types[0], layout.cluster_bytes / 1024);
-	if (layout.fragments < 0)
+	if (layout.fragments == -EIO)
 		snprintf(body + n, sizeof(body) - n,
-		         "Its clusters could not be followed (error %d): a read error or a damaged allocation table, "
-		         "not fragmentation. Check the drive on a PC before you use this file.", layout.fragments);
+		         "The drive did not answer a read of its allocation table (error %d). This is not fragmentation: "
+		         "check the drive's cable and power, then try again.", layout.fragments);
+	else if (layout.fragments < 0)
+		snprintf(body + n, sizeof(body) - n,
+		         "The drive's allocation table does not match this file (error %d). This is not fragmentation: "
+		         "run a disk check on a PC before you use this file.", layout.fragments);
 	else if (layout.fragments == 0)
 		snprintf(body + n, sizeof(body) - n, "Empty: it takes no space on the drive.");
 	else if (genIsGameImage(path))

@@ -723,11 +723,19 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     u64 clusters, clusterBytes, visited;
     DWORD eof, iClusterStart;
 
+    // Answers: the number of fragments, 0 for an empty file, or
+    //   -EIO      the drive did not answer a read of the allocation table (transport or media),
+    //   -EBADMSG  the table does not describe this file: a free, bad or out-of-range cluster in
+    //             its chain, the chain ends before the file does, or the file is bigger than the volume,
+    //   -ERANGE   the chain goes on past the file's size (lost clusters, or a loop),
+    //   -EOVERFLOW, -EINVAL, -ENODEV as before.
+    // Only -EIO means a read failed; the others are about what the table says, so a screen that
+    // shows the number tells a flaky drive from a damaged file system.
     if (file == NULL || file->obj.fs == NULL || (rdata == NULL && rdatalen != 0))
         return -EINVAL;
     fs = file->obj.fs;
     if (fs->csize == 0 || fs->n_fatent <= 2)
-        return -EIO;
+        return -EBADMSG;
     if (file->obj.objsize == 0)
         return 0;
 
@@ -737,10 +745,10 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     clusterBytes = (u64)fs->csize * FF_MAX_SS;
 #endif
     if (clusterBytes == 0)
-        return -EIO;
+        return -EBADMSG;
     clusters = (file->obj.objsize - 1) / clusterBytes + 1;
     if (clusters > fs->n_fatent - 2)
-        return -EIO;
+        return -EBADMSG;
 
     switch (fs->fs_type) {
         case FS_FAT12:
@@ -772,7 +780,7 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     // An exFAT file flagged contiguous (no FAT chain) is one run by definition.
     if (fs->fs_type == FS_EXFAT && file->obj.stat == 2) {
         if (iClusterStart < 2 || iClusterStart >= fs->n_fatent || clusters > fs->n_fatent - iClusterStart)
-            return -EIO;
+            return -EBADMSG;
         u64 count = clusters * fs->csize;
         if (count > 0xFFFFFFFF)
             return -EOVERFLOW;
@@ -787,16 +795,18 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     // The file length bounds traversal even for a cyclic/corrupt FAT chain.
     for (visited = 0; visited < clusters; visited++) {
         if (iClusterCurrent < 2 || iClusterCurrent >= fs->n_fatent)
-            return -EIO;
+            return -EBADMSG;
         DWORD iClusterNext = get_fat(&file->obj, iClusterCurrent);
-        // FatFs uses these values for disk/internal errors, not end-of-chain.
-        if (iClusterNext == 0xFFFFFFFF || iClusterNext < 2)
+        // FatFs answers 0xFFFFFFFF when the sector read failed, 1 for an internal error; 0 is a free cluster.
+        if (iClusterNext == 0xFFFFFFFF)
             return -EIO;
+        if (iClusterNext < 2)
+            return -EBADMSG;
         if (visited + 1 == clusters) {
-            if (iClusterNext < eof)
-                return -EIO; // too long or cyclic; no complete mapping was proven
+            if (iClusterNext < eof) // too long or cyclic; no complete mapping was proven
+                return iClusterNext < fs->n_fatent ? -ERANGE : -EBADMSG;
         } else if (iClusterNext >= fs->n_fatent) {
-            return -EIO; // premature end, bad cluster, or invalid cluster number
+            return -EBADMSG; // premature end, bad cluster, or invalid cluster number
         }
 
         if (iClusterNext != (iClusterCurrent + 1)) {
