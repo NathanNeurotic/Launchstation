@@ -957,10 +957,11 @@ static void opPaste(int mode)
 		dashModalMessage(DI_INFO, psu && !browser_cut ? "Skipped" : localizeDashboardText("Not moved"), fb.msg, NULL);
 	else if (fb.msg[0]) /* otherwise the classic paste only leaves a message when it failed */
 		showPasteFailure(psu);
-	else {
+	else
+		dashToast(DASH_TOAST_OK, browser_cut ? "Moved" : "Pasted");
+	{ /* the items that were written are checked whatever happened to the others */
 		char note[MAX_PATH + 256];
 
-		dashToast(DASH_TOAST_OK, browser_cut ? "Moved" : "Pasted");
 		if (!psu && filerCopyLayoutNote(note, sizeof(note)))
 			dashModalMessage(DI_WARNING, "Game image in pieces", note, NULL);
 	}
@@ -2930,7 +2931,7 @@ static void opFileLayout(const char *path, const char *name)
 	else if (genIsGameImage(path))
 		snprintf(body + n, sizeof(body) - n, "%d piece%s on the drive. Neutrino and the OPL core start a game image in at most %d: %s",
 		         layout.fragments, layout.fragments == 1 ? "" : "s", GEN_LOADER_MAX_FRAGMENTS,
-		         layout.fragments <= GEN_LOADER_MAX_FRAGMENTS ? "it can be started." : "defragment the drive on a PC.");
+		         layout.fragments <= GEN_LOADER_MAX_FRAGMENTS ? "that is within the limit." : "defragment the drive on a PC.");
 	else
 		snprintf(body + n, sizeof(body) - n, "%d piece%s on the drive.", layout.fragments, layout.fragments == 1 ? "" : "s");
 	dashModalMessage(layout.fragments < 0 || (genIsGameImage(path) && layout.fragments > GEN_LOADER_MAX_FRAGMENTS) ? DI_WARNING : DI_INFO,

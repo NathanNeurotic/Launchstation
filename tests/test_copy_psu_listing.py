@@ -200,6 +200,7 @@ static int genWrite(int fd,void *p,int n){assert(fd_open[fd]);if(++writes==write
 #define GEN_LOADER_MAX_FRAGMENTS 64
 typedef struct { unsigned int fs_type, cluster_bytes; int fragments; unsigned int reserved; unsigned long long size; } BdmfsLayout;
 static int genIsGameImage(const char *p){(void)p;return 0;}
+static int genIsLayoutSensitive(const char *p){(void)p;return 0;}
 static int genFileLayout(int fd,const char *p,void *l){(void)fd;(void)p;(void)l;return 0;}
 static int genIsBdmFatPath(const char *p){(void)p;return 0;}
 static int genReserveContiguous(int fd,const char *path,u64 size){(void)path;(void)size;assert(fd_open[fd]);return 0;}

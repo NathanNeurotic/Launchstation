@@ -40,7 +40,7 @@ assert build.count('- bdmfs_fatfs_fork:bdmfs_fatfs\n') == 1
 # The file manager asks before the first write, never for a .psu being assembled, and both
 # large-file writers fall back to the ordinary write when the answer is no.
 copy = (root / 'src/filer_copy.c').read_text()
-ask = copy.index('if (PM_flag[recurses] != PM_PSU_BACKUP && size >= GEN_RESERVE_MIN_BYTES)')
+ask = copy.index('if (PM_flag[recurses] != PM_PSU_BACKUP && (size >= GEN_RESERVE_MIN_BYTES || genIsLayoutSensitive(replacing ? replace_target : out)))')
 assert copy.index('out_fd = genOpen(out, FIO_O_WRONLY | FIO_O_TRUNC | FIO_O_CREAT);') < ask
 assert ask < copy.index('while (size > 0) {  // ----- The main copying loop starts here')
 fileops = (root / 'src/filer_fileops.c').read_text()

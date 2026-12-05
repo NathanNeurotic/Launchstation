@@ -27,7 +27,7 @@ int fs_reserve_contiguous(FIL *file, unsigned long long bytes)
     /* f_expand keeps the cluster count in 32 bits and would allocate a wrapped, smaller count for a
      * size beyond that. No volume holds more clusters than it has, and FAT files stop below 4 GB. */
     if ((FSIZE_t)bytes != bytes || (fs->fs_type != FS_EXFAT && bytes > 0xFFFFFFFFULL) ||
-        bytes / ((unsigned long long)fs->csize * FF_MAX_SS) > fs->n_fatent - 2)
+        (bytes - 1) / ((unsigned long long)fs->csize * FF_MAX_SS) + 1 > fs->n_fatent - 2)
         return -EFBIG;
     result = f_expand(file, (FSIZE_t)bytes, 1);
     if (result == FR_OK)

@@ -141,8 +141,12 @@ static void copyCheckLayout(const char *out, const char *name)
 	BdmfsLayout layout;
 	int fd = genOpen(out, FIO_O_RDONLY);
 
-	if (fd < 0)
+	if (fd < 0) {  //the file just written cannot be opened again: its layout is unknown
+		layout_note.count++;
+		layout_note.fragments = fd;
+		snprintf(layout_note.name, sizeof(layout_note.name), "%s", name);
 		return;
+	}
 	if (genFileLayout(fd, out, &layout) && (layout.fragments < 0 || layout.fragments > GEN_LOADER_MAX_FRAGMENTS)) {
 		layout_note.count++;
 		layout_note.fragments = layout.fragments;
@@ -1488,6 +1492,10 @@ non_PSU_RESTORE_init:
 			strcpy(replace_target, out);
 			strcat(out, COPY_REPLACE_SUFFIX);
 			replacing = 1;
+			if (genGetStat(out, &iox_stat) >= 0) {  //a file of that name is not ours to remove: replace as upstream
+				strcpy(out, replace_target);
+				replacing = 0;
+			}
 		}
 		dummy = genRemove(out);  // Upstream: remove the old file before creating its replacement (here a leftover sibling copy).
 		out_fd = genOpen(out, FIO_O_WRONLY | FIO_O_TRUNC | FIO_O_CREAT);
@@ -1504,8 +1512,9 @@ non_PSU_RESTORE_init:
 	original_size = size;
 	copy_diag.total = size;
 	//Here the output file has been opened, indicated by 'out_fd'
-	if (PM_flag[recurses] != PM_PSU_BACKUP && size >= GEN_RESERVE_MIN_BYTES) {  //a .psu holds many entries
-		CopyReserve reserve = {out_fd, out, size, 0};
+	//Game and card images need one run at any size; a replacement is classified by its final name
+	if (PM_flag[recurses] != PM_PSU_BACKUP && (size >= GEN_RESERVE_MIN_BYTES || genIsLayoutSensitive(replacing ? replace_target : out))) {  //a .psu holds many entries
+		CopyReserve reserve = {out_fd, replacing ? replace_target : out, size, 0};
 
 		//Finding the run reads the allocation table, which can take seconds on a slow, full card
 		filerCopyDiagStage("Reserving space");
@@ -1778,7 +1787,7 @@ copy_file_data_done:
 		}
 		if (ret < 0)
 			goto copy_file_exit;
-		if (genIsBdmFatPath(out) && reserved != 1 && genIsGameImage(out) && original_size >= GEN_RESERVE_MIN_BYTES)
+		if (genIsBdmFatPath(out) && reserved != 1 && genIsGameImage(out) && original_size > 0)
 			copyCheckLayout(out, file.name);
 	}
 

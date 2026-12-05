@@ -304,6 +304,8 @@ static void wrap_scenario(const char *label, BYTE format, unsigned megabytes, un
     /* More clusters than the volume has, and a size whose cluster count does not fit 32 bits. */
     CHECK(fs_reserve_contiguous(&f, (unsigned long long)megabytes * MB) == -EFBIG);
     CHECK(fs_reserve_contiguous(&f, 0x100000000ULL * cluster + 1 * MB) == -EFBIG);
+    /* One byte past the volume's clusters needs one cluster more than it has: -EFBIG, not -ENOSPC. */
+    CHECK(fs_reserve_contiguous(&f, (unsigned long long)(fs.n_fatent - 2) * cluster + 1) == -EFBIG);
     CHECK(f_size(&f) == 0 && f.obj.sclust == 0);
     CHECK(f_close(&f) == FR_OK && f_unlink("0:/GAME.ISO") == FR_OK);
     CHECK(free_clusters() == before);

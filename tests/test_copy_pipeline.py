@@ -179,6 +179,7 @@ static int reserve_calls,fail_reserve;
 #define GEN_LOADER_MAX_FRAGMENTS 64
 typedef struct { unsigned int fs_type, cluster_bytes; int fragments; unsigned int reserved; unsigned long long size; } BdmfsLayout;
 static int genIsGameImage(const char *p){(void)p;return 0;}
+static int genIsLayoutSensitive(const char *p){(void)p;return 0;}
 static int genFileLayout(int fd,const char *p,void *l){(void)fd;(void)p;(void)l;return 0;}
 /* usb0: stands for a FAT/exFAT volume: a file it replaces is written beside the old one first. */
 static int bdm_renames,fail_bdm_rename,fail_bdm_remove;
@@ -311,6 +312,15 @@ int main(void){
    }
    assert(!bdm_renames);
   }
+ }
+ /* A file that already has the sibling's name is the user's (or a copy kept after a failed rename):
+  * it is left alone and the target is replaced the upstream way. */
+ {
+  const unsigned char mine[]="a file the user named BOOT.ELF.lsnew";
+  reset();put("usb0:/BOOT.ELF",older,sizeof(older));put("usb0:/BOOT.ELF.lsnew",mine,sizeof(mine));
+  message[0]=0;subfunc_Paste(message,"usb0:/");assert(!handles);
+  assert(!message[0]&&!bdm_renames&&matches("usb0:/BOOT.ELF",input,sizeof(input))&&matches("usb0:/BOOT.ELF.lsnew",mine,sizeof(mine)));
+  unlink("usb0:/BOOT.ELF.lsnew");
  }
  /* A Move onto a FAT/exFAT file whose replacement fails keeps both the source and the old file. */
  reset();put("mc0:/MOVE.BIN",input,sizeof(input));put("usb0:/MOVE.BIN",older,sizeof(older));
