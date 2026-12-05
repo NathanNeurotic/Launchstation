@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-05T15:19:48+00:00",
+  "updated_at": "2026-12-05T18:20:54+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 6462,
+  "total_downloads": 6468,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -22536,7 +22536,7 @@
       "release": "latest"
     },
     "834392601": {
-      "downloads": 11,
+      "downloads": 15,
       "name": "LAUNCHSTATION-1319.zip",
       "release": "latest"
     },
@@ -22726,7 +22726,7 @@
       "release": "modular"
     },
     "834421855": {
-      "downloads": 5,
+      "downloads": 6,
       "name": "APP_LAUNCHSTATION-CORE.zip",
       "release": "modular"
     },
@@ -23021,7 +23021,7 @@
       "release": "modular"
     },
     "834422422": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "APP_LAUNCHSTATION-NTDS.zip",
       "release": "modular"
     },
