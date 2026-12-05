@@ -348,6 +348,9 @@ static void scanStart(int with_disc)
 
 	if (scan_job != NULL)
 		return;
+	/* discReadId below runs on the UI thread; no worker job may be doing I/O meanwhile. */
+	if (with_disc && !(setting != NULL && setting->disable_riptopl) && !dashWorkerAwaitAll("Finishing up"))
+		return;
 	s = (GameScan *)calloc(1, sizeof(*s));
 	if (s == NULL)
 		return;

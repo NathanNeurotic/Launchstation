@@ -397,7 +397,7 @@ static const SetItem loader_items[] = {
     {ST_CHOICE, S_DISABLE_EMBER, "Disable Ember support", "Off (default): CUE/BIN/EXE game routes use Ember. On: refuse Ember image launches without loading devices."},
     {ST_CHOICE, S_DISABLE_POPSTARTER, "Disable POPStarter support", "Off (default): VCD launches use POPStarter. On: refuse automatic VCD launches."},
     {ST_CHOICE, S_DISABLE_NEUTRINO, "Disable Neutrino support", "Off (default): ISO launches use Neutrino. On: refuse automatic PS2 ISO launches."},
-    {ST_CHOICE, S_DISABLE_RIPTOPL, "Disable RiptOPL support", "Off (default): a game can be set to start with RiptOPL, and a disc in the drive is listed in Games. On: no RiptOPL entries, and the drive is never read for Games."},
+    {ST_CHOICE, S_DISABLE_RIPTOPL, "Disable RiptOPL support", "Off (default): a game can be set to start with RiptOPL, and a disc in the drive is listed in Games after Refresh games. On: no RiptOPL entries, and the drive is never read for Games."},
 };
 
 static const SetItem device_items[] = {

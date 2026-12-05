@@ -58,8 +58,12 @@ int gipusb_get_data(int port, u8 *data)
     ret = (SifCallRpc(&gipusb, GIPUSB_GET_DATA, 0, rpcbuf, 1, rpcbuf, 18, NULL, NULL) == 0);
 
     // Only a successful RPC filled rpcbuf; copying on failure would overwrite data with stale bytes.
-    if (ret && data != NULL)
+    if (ret && data != NULL) {
+        int interrupts = DIntr();
         memcpy(data, rpcbuf, 18);
+        if (interrupts)
+            EIntr();
+    }
 
     return ret;
 }

@@ -358,7 +358,12 @@ static void describe(const RiptoplGameSettings *s, int item, int is_disc, char *
 	switch (item) {
 	case I_LOADER:      snprintf(detail, dcap, "%s", is_disc ? "RiptOPL (discs)" : (s->loader_riptopl ? "RiptOPL" : "Neutrino")); break;
 	case I_PAD_ENABLE:  snprintf(detail, dcap, "%s", onoff(s->pad_enable)); break;
-	case I_MODE:        snprintf(detail, dcap, "%s", (s->pad & 0xFFu) ? "Bluetooth" : "USB"); break;
+	case I_MODE:
+		if ((s->pad & 0xFFu) <= 1)
+			snprintf(detail, dcap, "%s", (s->pad & 0xFFu) ? "Bluetooth" : "USB");
+		else
+			snprintf(detail, dcap, "other (%u)", s->pad & 0xFFu);
+		break;
 	case I_P1_EMU:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_EMU(0))); break;
 	case I_P2_EMU:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_EMU(1))); break;
 	case I_P1_VIB:      snprintf(detail, dcap, "%s", onoff(s->pad & PAD_PORT_VIB(0))); break;
