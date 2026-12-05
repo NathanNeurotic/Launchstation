@@ -37,11 +37,12 @@ partway through the chain write can leave the clusters written so far marked in 
   `modules/bdm/bdmfs_fatfs/src/fs_driver.c`, from NathanNeurotic/Open-PS2-Loader #991) replaces the
   SDK's. The SDK walker ended at the first value it did not take for a link, so a failed FAT read
   (FatFs answers `0xFFFFFFFF`) looked like the end of the file and gave a short count. Now a failed
-  read, an invalid link, an early end of chain and a chain longer than the file are errors, and the
+  read, an invalid link and an early end of chain are errors, and the
   walk is bounded by the file's length, so a cyclic chain ends too. The error says which: `-EIO` only
   when a read of the table failed, `-EBADMSG` when the table does not describe the file (free, bad or
-  out-of-range cluster, early end, file bigger than the volume), `-ERANGE` when the chain runs past
-  the file's size. `USBMASS_IOCTL_CHECK_CHAIN` passes
+  out-of-range cluster, early end, file bigger than the volume). The map ends with the file's last
+  cluster without reading its entry, as FatFs reads a file, so a chain a PC tool left longer than the
+  file is accepted. `USBMASS_IOCTL_CHECK_CHAIN` passes
   the error on. `USBMASS_IOCTL_GETDRIVERNAME` no longer copies from a device that has gone away.
 - `src/fs_driver.c` `BDMFS_IOCTL2_LAYOUT` (new): the file's size, the volume's type and cluster size
   and the walker's count, for the File Browser's **File layout** and the paste's check of game images.

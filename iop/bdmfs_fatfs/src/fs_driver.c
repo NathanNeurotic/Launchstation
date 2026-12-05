@@ -727,7 +727,6 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     //   -EIO      the drive did not answer a read of the allocation table (transport or media),
     //   -EBADMSG  the table does not describe this file: a free, bad or out-of-range cluster in
     //             its chain, the chain ends before the file does, or the file is bigger than the volume,
-    //   -ERANGE   the chain goes on past the file's size (lost clusters, or a loop),
     //   -EOVERFLOW, -EINVAL, -ENODEV as before.
     // Only -EIO means a read failed; the others are about what the table says, so a screen that
     // shows the number tells a flaky drive from a damaged file system.
@@ -796,17 +795,17 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     for (visited = 0; visited < clusters; visited++) {
         if (iClusterCurrent < 2 || iClusterCurrent >= fs->n_fatent)
             return -EBADMSG;
-        DWORD iClusterNext = get_fat(&file->obj, iClusterCurrent);
-        // FatFs answers 0xFFFFFFFF when the sector read failed, 1 for an internal error; 0 is a free cluster.
-        if (iClusterNext == 0xFFFFFFFF)
-            return -EIO;
-        if (iClusterNext < 2)
-            return -EBADMSG;
-        if (visited + 1 == clusters) {
-            if (iClusterNext < eof) // too long or cyclic; no complete mapping was proven
-                return iClusterNext < fs->n_fatent ? -ERANGE : -EBADMSG;
-        } else if (iClusterNext >= fs->n_fatent) {
-            return -EBADMSG; // premature end, bad cluster, or invalid cluster number
+        // The file's last cluster ends the map. What its table entry says is not read: FatFs (and so a PC,
+        // Ember or a game reading through this driver) never looks at it either, and a chain that goes on
+        // past the file's size (clusters a PC tool left allocated) holds none of the file's data.
+        DWORD iClusterNext = eof;
+        if (visited + 1 < clusters) {
+            iClusterNext = get_fat(&file->obj, iClusterCurrent);
+            // FatFs answers 0xFFFFFFFF when the sector read failed, 1 for an internal error; 0 is a free cluster.
+            if (iClusterNext == 0xFFFFFFFF)
+                return -EIO;
+            if (iClusterNext < 2 || iClusterNext >= fs->n_fatent)
+                return -EBADMSG; // free, premature end, bad cluster, or invalid cluster number
         }
 
         if (iClusterNext != (iClusterCurrent + 1)) {
