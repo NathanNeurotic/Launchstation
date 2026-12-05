@@ -25,8 +25,24 @@ file one unbroken run of clusters of its final size.
 - `src/reserve.c` also refuses, with answer 0, a size larger than the volume, because FatFs
   keeps the cluster count in 32 bits and a huge exFAT size would wrap it to a small one.
 
-A disk error during the request answers `-EIO`; the file manager then stops the copy and removes
-the unfinished file instead of writing on.
+The request answers why it allocated nothing (`include/bdmfs_reserve.h`): `-ENOSPC` when no free
+run is long enough (the file manager then writes the file in pieces), `-EFBIG` when the file cannot
+be stored at all (it stops before writing), `-EEXIST` for a file that is not empty, `-EINVAL` for a
+handle not open for writing, `0` for size 0. A disk error during the request answers `-EIO`; the file
+manager then stops the copy and removes the unfinished file instead of writing on. On FAT a disk error
+partway through the chain write can leave the clusters written so far marked in use with no file
+(FatFs's `f_expand`); a PC check disk frees them.
+
+- `src/fs_driver.c` `get_frag_list`: RiptOPL's guarded walker (RiptOPL
+  `modules/bdm/bdmfs_fatfs/src/fs_driver.c`, from NathanNeurotic/Open-PS2-Loader #991) replaces the
+  SDK's. The SDK walker ended at the first value it did not take for a link, so a failed FAT read
+  (FatFs answers `0xFFFFFFFF`) looked like the end of the file and gave a short count. Now a failed
+  read, an invalid link, an early end of chain and a chain longer than the file are errors, and the
+  walk is bounded by the file's length, so a cyclic chain ends too. `USBMASS_IOCTL_CHECK_CHAIN` passes
+  the error on. `USBMASS_IOCTL_GETDRIVERNAME` no longer copies from a device that has gone away.
+- `src/fs_driver.c` `BDMFS_IOCTL2_LAYOUT` (new): the file's size, the volume's type and cluster size
+  and the walker's count, for the File Browser's **File layout** and the paste's check of game images.
+  Test: `tests/test_bdmfs_frag_walk.py` (fault injection on the walker itself, host only).
 
 Why: FatFs's ordinary allocator takes the next free cluster after the last one it handed out,
 one cluster at a time, and never looks for a run long enough for the file. On a volume with
