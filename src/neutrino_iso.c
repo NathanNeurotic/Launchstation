@@ -256,17 +256,16 @@ done:
 #endif
 
 #ifdef ILINK
-/* The kit puts RiptOPL's fixed i.LINK pair (ship/neutrino-ilink) in neutrino/modules/. Neutrino's
- * in-game environment loads its OWN copies after the game's IOP reset (config/bsd-ilink.toml). The
- * stock pair never logs out and gives up its LOGIN after about 0.8 s, inside the drive's hold on the
- * dashboard's login, so a launch boots or black-screens depending on timing. The dashboard itself runs
- * the SDK pair (as build 972 did), so the shipped files are recognised by size and CRC-32;
- * tests/test_ilink_fixed_pair.py keeps these in step with ship/neutrino-ilink/.
- * 1 = this install's file is the fixed build. */
-#define FIXED_ILINKMAN_SIZE 13791
-#define FIXED_ILINKMAN_CRC 0x6edcd775UL
-#define FIXED_IEEE1394_BD_SIZE 11503
-#define FIXED_IEEE1394_BD_CRC 0xc3ac9b0fUL
+/* Neutrino's in-game environment loads its OWN i.LINK pair from neutrino/modules/ after the game's IOP
+ * reset (config/bsd-ilink.toml). Kits used to replace it with RiptOPL's modified pair (ship/neutrino-ilink);
+ * with that pair a drive the stock pair finds was not found after the reset (FifthFox). Kits now keep
+ * Neutrino's own pair, so an install that still holds the modified files is tried last and gets a note.
+ * The modified files are recognised by size and CRC-32; tests/test_ilink_fixed_pair.py keeps these in
+ * step with ship/neutrino-ilink/. */
+#define OLDKIT_ILINKMAN_SIZE 13791
+#define OLDKIT_ILINKMAN_CRC 0x6edcd775UL
+#define OLDKIT_IEEE1394_BD_SIZE 11503
+#define OLDKIT_IEEE1394_BD_CRC 0xc3ac9b0fUL
 
 static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size, unsigned long crc)
 {
@@ -291,17 +290,18 @@ static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size
 	return rd == 0 && pos == size && c == crc;
 }
 
-static int neutrinoIlinkPairIsOurs(const char *elf_path)
+/* 1 = this install still holds a file of the old kits' modified pair. */
+static int neutrinoHasOldIlinkPair(const char *elf_path)
 {
-	return neutrinoModuleIsOurs(elf_path, "iLinkman.irx", FIXED_ILINKMAN_SIZE, FIXED_ILINKMAN_CRC) &&
-	       neutrinoModuleIsOurs(elf_path, "IEEE1394_bd_mini.irx", FIXED_IEEE1394_BD_SIZE, FIXED_IEEE1394_BD_CRC);
+	return neutrinoModuleIsOurs(elf_path, "iLinkman.irx", OLDKIT_ILINKMAN_SIZE, OLDKIT_ILINKMAN_CRC) ||
+	       neutrinoModuleIsOurs(elf_path, "IEEE1394_bd_mini.irx", OLDKIT_IEEE1394_BD_SIZE, OLDKIT_IEEE1394_BD_CRC);
 }
 
-/* Stable: installs with the fixed pair keep their order and go first; the rest follow unchanged. */
-static void preferFixedIlinkPair(POPSTARTER_CANDIDATE_LIST *list)
+/* Stable: installs with Neutrino's own pair keep their order and go first; the rest follow unchanged. */
+static void preferStockIlinkPair(POPSTARTER_CANDIDATE_LIST *list)
 {
 	static POPSTARTER_CANDIDATE older[POPSTARTER_MAX_CANDIDATES];
-	int i, fixed = 0, n_older = 0;
+	int i, stock = 0, n_older = 0;
 
 	for (i = 0; i < list->count; i++) {
 		/* mc:/ resolves each file on its own (mc0 first, then mc1): pin the card the ELF opens on, so the
@@ -314,12 +314,12 @@ static void preferFixedIlinkPair(POPSTARTER_CANDIDATE_LIST *list)
 				snprintf(list->entry[i].path, sizeof(list->entry[i].path), "%s", card_path);
 			}
 		}
-		if (neutrinoIlinkPairIsOurs(list->entry[i].path))
-			list->entry[fixed++] = list->entry[i];
+		if (!neutrinoHasOldIlinkPair(list->entry[i].path))
+			list->entry[stock++] = list->entry[i];
 		else
 			older[n_older++] = list->entry[i];
 	}
-	memcpy(&list->entry[fixed], older, sizeof(older[0]) * n_older);
+	memcpy(&list->entry[stock], older, sizeof(older[0]) * n_older);
 }
 #endif
 
@@ -515,7 +515,7 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 	}
 #ifdef ILINK
 	if (!strcmp(bsd, "ilink"))
-		preferFixedIlinkPair(&candidates);
+		preferStockIlinkPair(&candidates);
 #endif
 	ret = preparePopstarterCandidateLaunch(&candidates, selected, sizeof(selected),
 	                                       fullpath, sizeof(fullpath), party, sizeof(party), &exec_kind);
@@ -547,9 +547,9 @@ int LaunchNeutrinoIso(const char *path, char *message, size_t message_size)
 	/* Exec cleanup frees setting: read the RetroGEM choice before it. */
 	show_gameid = have_gameid && !setting->cdrom_disable_gameid;
 #ifdef ILINK
-	/* Not a gate: an older pair can still boot when the drive's hold has already ended. */
-	if (!strcmp(bsd, "ilink") && !neutrinoIlinkPairIsOurs(selected)) {
-		drawMsg("This Neutrino has an older i.LINK driver: copy neutrino/modules/iLinkman.irx and IEEE1394_bd_mini.irx from the Launchstation kit");
+	/* Not a gate: only a note that this install still holds the old kits' modified pair. */
+	if (!strcmp(bsd, "ilink") && neutrinoHasOldIlinkPair(selected)) {
+		drawMsg("This Neutrino has the old modified i.LINK driver: copy neutrino/modules/iLinkman.irx and IEEE1394_bd_mini.irx from a current Launchstation kit");
 		DelayThread(3000000);
 	}
 #endif
