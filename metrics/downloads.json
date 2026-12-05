@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-05T03:22:02+00:00",
+  "updated_at": "2026-12-05T06:27:20+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 6427,
+  "total_downloads": 6431,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -22511,7 +22511,7 @@
       "release": "build-1319"
     },
     "834392569": {
-      "downloads": 16,
+      "downloads": 18,
       "name": "APP_LAUNCHSTATION-1319.zip",
       "release": "latest"
     },
@@ -22526,7 +22526,7 @@
       "release": "latest"
     },
     "834392577": {
-      "downloads": 5,
+      "downloads": 6,
       "name": "APP_LAUNCHSTATION.psu",
       "release": "latest"
     },
@@ -23421,7 +23421,7 @@
       "release": "modular"
     },
     "834423170": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "LAUNCHSTATION-MM.ELF",
       "release": "modular"
     },
