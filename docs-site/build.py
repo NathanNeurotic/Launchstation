@@ -93,6 +93,12 @@ def render(manifest, slug, meta, fragment):
 <link rel="stylesheet" href="assets/style.css">
 </head><body data-base="">
 {topbar(manifest)}
+<nav class="release-quick-links" aria-label="Download channels">
+  <a class="btn" href="https://github.com/NathanNeurotic/Launchstation/releases/tag/latest">Latest Rolling</a>
+  <a class="btn" href="downloads.html">Modular picker</a>
+  <a class="btn" href="https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF">DS34 ELF</a>
+  <a class="btn" href="releases.html#assets">Full kit &amp; packages</a>
+</nav>
 <div class="layout">
   <nav class="sidebar">
     {nav_html(manifest, slug)}
