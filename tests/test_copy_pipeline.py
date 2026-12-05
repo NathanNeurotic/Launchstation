@@ -176,9 +176,17 @@ static int genRmdir(char *p){return rmdir(p)?-errno:0;}
 #define GEN_RESERVE_MIN_BYTES 0x100000
 /* the request goes out once per large file, to a destination that is open and still empty */
 static int reserve_calls,fail_reserve;
+#define GEN_LOADER_MAX_FRAGMENTS 64
+typedef struct { unsigned int fs_type, cluster_bytes; int fragments; unsigned int reserved; unsigned long long size; } BdmfsLayout;
+static int genIsGameImage(const char *p){(void)p;return 0;}
+static int genFileLayout(int fd,const char *p,void *l){(void)fd;(void)p;(void)l;return 0;}
+/* usb0: stands for a FAT/exFAT volume: a file it replaces is written beside the old one first. */
+static int bdm_renames,fail_bdm_rename,fail_bdm_remove;
+static int genIsBdmFatPath(const char *p){return !strncmp(p,"usb0:",5);}
+static int genRenameNoReplace(const char *a,const char *b){assert(!strncmp(a,"usb0:",5)&&strstr(a,".lsnew"));bdm_renames++;if(fail_bdm_rename)return -EIO;if(!access(b,F_OK))return -EEXIST;return rename(a,b)?-errno:0;}
 static int genReserveContiguous(int fd,const char *path,u64 size){struct stat st;assert(fd_kind[fd]==2&&fd_generation[fd]==generation&&path&&size>=GEN_RESERVE_MIN_BYTES);assert(!fstat(fd,&st)&&st.st_size==0);reserve_calls++;return fail_reserve?-EIO:0;}
 static int move_deletes;
-static int genRemove(char *p){if(browser_cut&&!strncmp(p,clipPath,strlen(clipPath)))move_deletes++;if(udpfs_stale==UDPFS_TAIL&&!strncmp(p,"udpfs:",6))return -EBUSY;return unlink(p)?-errno:0;}
+static int genRemove(char *p){if(fail_bdm_remove&&!strncmp(p,"usb0:",5)&&!strstr(p,".lsnew")&&!access(p,F_OK))return -EACCES;if(browser_cut&&!strncmp(p,clipPath,strlen(clipPath)))move_deletes++;if(udpfs_stale==UDPFS_TAIL&&!strncmp(p,"udpfs:",6))return -EBUSY;return unlink(p)?-errno:0;}
 static int fileXioRename(const char *a,const char *b){assert(!"paste must not require rename");(void)a;(void)b;return -EIO;}
 static int mc_result;
 static int mcDelete(int port,int slot,const char *p){char full[MAX_PATH];(void)slot;snprintf(full,sizeof(full),"mc%d:%s",port,p);struct stat st;int r=stat(full,&st)?-errno:S_ISDIR(st.st_mode)?rmdir(full):unlink(full);mc_result=r<0?-errno:0;if(r==0&&browser_cut)move_deletes++;return 0;}
@@ -235,7 +243,7 @@ static void put(const char *p,const unsigned char *data,int n){int fd=open(p,O_C
 static int matches(const char *p,const unsigned char *data,int n){unsigned char out[70000];int fd=open(p,O_RDONLY);if(fd<0)return 0;int count=read(fd,out,sizeof(out));close(fd);return count==n&&!memcmp(data,out,n);}
 static unsigned char input[65537];
 static int matchesLarge(const char *p,const unsigned char *data,int n){struct stat st;unsigned char *out=malloc(n+1);int fd=open(p,O_RDONLY),count=0,r;if(fd<0||fstat(fd,&st)||st.st_size!=n){free(out);if(fd>=0)close(fd);return 0;}while(count<n&&(r=read(fd,out+count,n-count))>0)count+=r;close(fd);r=count==n&&!memcmp(data,out,n);free(out);return r;}
-static void reset(void){assert(!handles&&!listings_live);source_ready=load_ok=1;reset_preflight=0;fail_open=fail_rewind=fail_read=fail_write=fail_close=fail_listing=cancel_copy=fail_out_open=early_eof=fail_measure=0;fail_alloc_bytes=0;fail_widen=fail_narrow=narrow_calls=0;listing_allocs=0;read_calls=write_calls=0;udpfs_stale=UDPFS_OK;udpfs_decompress=decoded_size=0;opens=udpfs_read_opens=0;browser_cut=0;browser_cd=0;generation=1;clipIopResetGeneration=1;PasteMode=PM_NORMAL;strcpy(clipPath,"udpfs:/");nclipFiles=1;memset(clipFiles,0,sizeof(clipFiles));strcpy(clipFiles[0].name,"BOOT.ELF");clipFiles[0].stats.FileSizeByte=sizeof(input);}
+static void reset(void){assert(!handles&&!listings_live);source_ready=load_ok=1;reset_preflight=0;fail_open=fail_rewind=fail_read=fail_write=fail_close=fail_listing=cancel_copy=fail_out_open=early_eof=fail_measure=0;fail_alloc_bytes=0;fail_widen=fail_narrow=narrow_calls=0;listing_allocs=0;read_calls=write_calls=0;bdm_renames=fail_bdm_rename=fail_bdm_remove=0;udpfs_stale=UDPFS_OK;udpfs_decompress=decoded_size=0;opens=udpfs_read_opens=0;browser_cut=0;browser_cd=0;generation=1;clipIopResetGeneration=1;PasteMode=PM_NORMAL;strcpy(clipPath,"udpfs:/");nclipFiles=1;memset(clipFiles,0,sizeof(clipFiles));strcpy(clipFiles[0].name,"BOOT.ELF");clipFiles[0].stats.FileSizeByte=sizeof(input);}
 int main(void){
  assert(sizeof(copy_diag)<=128); /* fixed runtime budget, no log allocation */
  mkdir("udpfs:",0700);mkdir("mc0:",0700);mkdir("mc1:",0700);mkdir("usb0:",0700);mkdir("host:",0700);mkdir("mmce0:",0700);mkdir("mmce1:",0700);
@@ -282,6 +290,35 @@ int main(void){
   if(failure==3){assert(strstr(message,"0/65537 B")&&strstr(message,"(-28)"));}
   if(failure==7)assert(strstr(message,"IOP 1>2"));
  }
+ /* On a FAT/exFAT volume (usb0: here) a file being replaced stays whole until its replacement was
+  * written, closed and its size read back; only then it goes and the copy takes its name. */
+ const unsigned char older[]="the old file on the USB drive";
+ for(int failure=0;failure<7;failure++){
+  reset();put("usb0:/BOOT.ELF",older,sizeof(older));unlink("usb0:/BOOT.ELF.lsnew");
+  if(failure==1)fail_write=1;if(failure==2)fail_close=1;if(failure==3)cancel_copy=1;if(failure==4)early_eof=1;
+  if(failure==5)fail_bdm_remove=1;if(failure==6)fail_bdm_rename=1;
+  message[0]=0;subfunc_Paste(message,"usb0:/");assert(!handles);
+  if(failure==0){
+   assert(!message[0]&&bdm_renames==1&&matches("usb0:/BOOT.ELF",input,sizeof(input))&&access("usb0:/BOOT.ELF.lsnew",F_OK));
+  }else if(failure==6){ /* the old file is gone: the complete copy is kept under its sibling name */
+   assert(message[0]&&strstr(message,"Replacing destination")&&access("usb0:/BOOT.ELF",F_OK));
+   assert(matches("usb0:/BOOT.ELF.lsnew",input,sizeof(input)));unlink("usb0:/BOOT.ELF.lsnew");
+  }else{
+   if(!message[0]||!matches("usb0:/BOOT.ELF",older,sizeof(older))||!access("usb0:/BOOT.ELF.lsnew",F_OK)){
+    fprintf(stderr,"FAIL usb0: replacement failure %d: \"%s\", old %s, sibling %s\n",failure,message,
+            matches("usb0:/BOOT.ELF",older,sizeof(older))?"kept":"LOST",access("usb0:/BOOT.ELF.lsnew",F_OK)?"removed":"LEFT");
+    return 1;
+   }
+   assert(!bdm_renames);
+  }
+ }
+ /* A Move onto a FAT/exFAT file whose replacement fails keeps both the source and the old file. */
+ reset();put("mc0:/MOVE.BIN",input,sizeof(input));put("usb0:/MOVE.BIN",older,sizeof(older));
+ strcpy(clipPath,"mc0:/");strcpy(clipFiles[0].name,"MOVE.BIN");browser_cut=1;fail_write=1;{int d0=move_deletes;
+ message[0]=0;subfunc_Paste(message,"usb0:/");
+ assert(message[0]&&move_deletes==d0&&nclipFiles==1&&!handles);}
+ assert(matches("mc0:/MOVE.BIN",input,sizeof(input))&&matches("usb0:/MOVE.BIN",older,sizeof(older))&&access("usb0:/MOVE.BIN.lsnew",F_OK));
+ unlink("usb0:/MOVE.BIN");
  /* Direct copying does not depend on a driver's missing-entry stat status. */
  reset();unlink("mc1:/BOOT.ELF");
  for(int attempt=0;attempt<3;attempt++){

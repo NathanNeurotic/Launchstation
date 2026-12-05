@@ -628,7 +628,17 @@ s64 genLseek(int fd, s64 where, int how);
 int genRead(int fd, void *buf, int size);
 int genWrite(int fd, void *buf, int size);
 #define GEN_RESERVE_MIN_BYTES 0x100000 /* smaller files gain nothing from one unbroken run */
+#define GEN_RESERVE_NO_RUN 2              /* no free run that long: write the file in pieces */
+/* 1 reserved, GEN_RESERVE_NO_RUN, 0 not asked or not supported, negative: stop, do not write. */
 int genReserveContiguous(int fd, const char *path, u64 size);
+/* Neutrino's and the OPL core's limit for one game image, in runs of clusters. */
+#define GEN_LOADER_MAX_FRAGMENTS 64
+int genIsBdmFatPath(const char *path);
+int genIsLayoutSensitive(const char *path);
+int genIsGameImage(const char *path);
+/* The layout of an open file on a FAT/exFAT volume (include/bdmfs_reserve.h): 1 filled, 0 not a
+ * FAT/exFAT file or the driver cannot tell. layout->fragments < 0: the chain could not be read. */
+int genFileLayout(int fd, const char *path, void *layout);
 int genClose(int fd);
 int genDopen(char *path);
 int genDclose(int fd);

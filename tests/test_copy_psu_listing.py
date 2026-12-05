@@ -197,6 +197,11 @@ static s64 genLseek(int fd,s64 n,int whence){assert(fd_open[fd]);if(lseek_fail_u
 static int genRead(int fd,void *p,int n){assert(fd_open[fd]);if(named(fd,read_fail_name))return -EIO;int r=read(fd,p,n);return r<0?-errno:r;}
 static int genWrite(int fd,void *p,int n){assert(fd_open[fd]);if(++writes==write_fail_at)return -ENOSPC;int r=write(fd,p,n);return r<0?-errno:r;}
 #define GEN_RESERVE_MIN_BYTES 0x100000
+#define GEN_LOADER_MAX_FRAGMENTS 64
+typedef struct { unsigned int fs_type, cluster_bytes; int fragments; unsigned int reserved; unsigned long long size; } BdmfsLayout;
+static int genIsGameImage(const char *p){(void)p;return 0;}
+static int genFileLayout(int fd,const char *p,void *l){(void)fd;(void)p;(void)l;return 0;}
+static int genIsBdmFatPath(const char *p){(void)p;return 0;}
 static int genReserveContiguous(int fd,const char *path,u64 size){(void)path;(void)size;assert(fd_open[fd]);return 0;}
 static int genRmdir(char *p){return rmdir(p)?-errno:0;}
 static int genRemove(char *p){if(udpfs_stale_for(p)==UDPFS_TAIL)return -EBUSY;return unlink(p)?-errno:0;}

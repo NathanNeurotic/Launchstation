@@ -20,6 +20,7 @@
 #include "filer_shared.h"
 #include "filer_actions.h"
 #include "filer_copy.h"
+#include "bdmfs_reserve.h"
 #include "mc_card_export.h"
 #include "mc_card_write.h"
 #include "mc_save_formats.h"
@@ -956,8 +957,13 @@ static void opPaste(int mode)
 		dashModalMessage(DI_INFO, psu && !browser_cut ? "Skipped" : localizeDashboardText("Not moved"), fb.msg, NULL);
 	else if (fb.msg[0]) /* otherwise the classic paste only leaves a message when it failed */
 		showPasteFailure(psu);
-	else
+	else {
+		char note[MAX_PATH + 256];
+
 		dashToast(DASH_TOAST_OK, browser_cut ? "Moved" : "Pasted");
+		if (!psu && filerCopyLayoutNote(note, sizeof(note)))
+			dashModalMessage(DI_WARNING, "Game image in pieces", note, NULL);
+	}
 	refresh();
 }
 
@@ -2887,6 +2893,46 @@ static int hddAppTarget(char *path, int size)
 }
 #endif
 
+/* Where a file on a FAT or exFAT volume sits: how many runs of clusters it takes, and for a game
+ * image, whether Neutrino and the OPL core can start it. A chain that could not be followed is a read
+ * or allocation-table problem, never shown as fragmentation. */
+static void opFileLayout(const char *path, const char *name)
+{
+	static const char *const types[] = {"?", "FAT12", "FAT16", "FAT32", "exFAT"};
+	char body[640];
+	BdmfsLayout layout;
+	int fd, n, known;
+
+	fd = genOpen(path, FIO_O_RDONLY);
+	if (fd < 0) {
+		snprintf(body, sizeof(body), "%s could not be opened (error %d).", name, fd);
+		dashModalMessage(DI_WARNING, "File layout", body, NULL);
+		return;
+	}
+	known = genFileLayout(fd, path, &layout);
+	genClose(fd);
+	if (!known) {
+		dashModalMessage(DI_INFO, "File layout", "This drive's file system cannot report where the file sits.", NULL);
+		return;
+	}
+	n = snprintf(body, sizeof(body), "%s\n%llu bytes\n%s, clusters of %u KB\n", name, (unsigned long long)layout.size,
+	             layout.fs_type < 5 ? types[layout.fs_type] : types[0], layout.cluster_bytes / 1024);
+	if (layout.fragments < 0)
+		snprintf(body + n, sizeof(body) - n,
+		         "Its clusters could not be followed (error %d): a read error or a damaged allocation table, "
+		         "not fragmentation. Check the drive on a PC before you use this file.", layout.fragments);
+	else if (layout.fragments == 0)
+		snprintf(body + n, sizeof(body) - n, "Empty: it takes no space on the drive.");
+	else if (genIsGameImage(path))
+		snprintf(body + n, sizeof(body) - n, "%d piece%s on the drive. Neutrino and the OPL core start a game image in at most %d: %s",
+		         layout.fragments, layout.fragments == 1 ? "" : "s", GEN_LOADER_MAX_FRAGMENTS,
+		         layout.fragments <= GEN_LOADER_MAX_FRAGMENTS ? "it can be started." : "defragment the drive on a PC.");
+	else
+		snprintf(body + n, sizeof(body) - n, "%d piece%s on the drive.", layout.fragments, layout.fragments == 1 ? "" : "s");
+	dashModalMessage(layout.fragments < 0 || (genIsGameImage(path) && layout.fragments > GEN_LOADER_MAX_FRAGMENTS) ? DI_WARNING : DI_INFO,
+	                 "File layout", body, NULL);
+}
+
 static void actionsMenu(void)
 {
 	FILEINFO *f = (fb.dir[0] && !isMisc(fb.dir) && fb.sel < fb.n) ? &fb.files[fb.sel] : NULL;
@@ -2926,6 +2972,7 @@ static void actionsMenu(void)
 		F_SAVE_LIBRARY,
 		F_NEWICON,
 		F_SIZE,
+		F_LAYOUT,
 		F_EDIT,
 		F_HEX,
 		F_ARGS,
@@ -3058,6 +3105,8 @@ static void actionsMenu(void)
 		if (en[NEWICON])
 			ADD(DI_IMAGE, "Create folder icon...", "icon.sys", 0, F_NEWICON);
 		ADD(DI_INFO, "Size", NULL, !has_target || !en[GETSIZE], F_SIZE);
+		if (f != NULL && !isDir(f) && fb.nmarked == 0 && genIsBdmFatPath(fb.dir))
+			ADD(DI_INFO, "File layout", "pieces on the drive, file system, loader limit", 0, F_LAYOUT);
 		if (f != NULL && !isDir(f) && en[OPEN_TEXTEDITOR])
 			ADD(DI_TEXT, "Open in Text Editor", NULL, 0, F_EDIT);
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
@@ -3273,6 +3322,10 @@ static void actionsMenu(void)
 			break;
 		case F_SIZE:
 			opSize();
+			break;
+		case F_LAYOUT:
+			if (fullPath(f, path, sizeof(path)))
+				opFileLayout(path, f->name);
 			break;
 		case F_EDIT:
 			if (fullPath(f, path, sizeof(path))) {
