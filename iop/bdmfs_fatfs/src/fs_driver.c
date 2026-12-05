@@ -721,12 +721,13 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     FATFS *fs;
     struct block_device *bd;
     u64 clusters, clusterBytes, visited;
-    DWORD eof, iClusterStart;
+    DWORD iClusterStart;
+    int hasBackwardLink = 0;
 
     // Answers: the number of fragments, 0 for an empty file, or
     //   -EIO      the drive did not answer a read of the allocation table (transport or media),
     //   -EBADMSG  the table does not describe this file: a free, bad or out-of-range cluster in
-    //             its chain, the chain ends before the file does, or the file is bigger than the volume,
+    //             its chain, a cycle within the file, an early end, or a file bigger than the volume,
     //   -EOVERFLOW, -EINVAL, -ENODEV as before.
     // Only -EIO means a read failed; the others are about what the table says, so a screen that
     // shows the number tells a flaky drive from a damaged file system.
@@ -751,19 +752,12 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
 
     switch (fs->fs_type) {
         case FS_FAT12:
-            eof = 0xFF8;
-            break;
         case FS_FAT16:
-            eof = 0xFFF8;
-            break;
         case FS_FAT32:
-            eof = 0x0FFFFFF8;
-            break;
 #if FF_FS_EXFAT
         case FS_EXFAT:
-            eof = 0x7FFFFFFF;
-            break;
 #endif
+            break;
         default:
             return -EINVAL;
     }
@@ -795,20 +789,20 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     for (visited = 0; visited < clusters; visited++) {
         if (iClusterCurrent < 2 || iClusterCurrent >= fs->n_fatent)
             return -EBADMSG;
-        // The file's last cluster ends the map. What its table entry says is not read: FatFs (and so a PC,
-        // Ember or a game reading through this driver) never looks at it either, and a chain that goes on
-        // past the file's size (clusters a PC tool left allocated) holds none of the file's data.
-        DWORD iClusterNext = eof;
-        if (visited + 1 < clusters) {
+        // FatFs stops at the file size. Ignore FAT links beyond the data being mapped.
+        const int lastCluster = visited + 1 == clusters;
+        DWORD iClusterNext = 0;
+        if (!lastCluster) {
             iClusterNext = get_fat(&file->obj, iClusterCurrent);
             // FatFs answers 0xFFFFFFFF when the sector read failed, 1 for an internal error; 0 is a free cluster.
             if (iClusterNext == 0xFFFFFFFF)
                 return -EIO;
             if (iClusterNext < 2 || iClusterNext >= fs->n_fatent)
                 return -EBADMSG; // free, premature end, bad cluster, or invalid cluster number
+            hasBackwardLink |= iClusterNext <= iClusterCurrent;
         }
 
-        if (iClusterNext != (iClusterCurrent + 1)) {
+        if (lastCluster || iClusterNext != iClusterCurrent + 1) {
             // Fragment or file end
             M_DEBUG("fragment: %uc - %uc + 1\n", iClusterStart, iClusterCurrent + 1);
             if (iFragCount < iMaxFragments) {
@@ -826,7 +820,27 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
             iFragCount++;
             iClusterStart = iClusterNext;
         }
+        if (lastCluster)
+            break;
         iClusterCurrent = iClusterNext;
+    }
+
+    // A cycle in the mapped prefix means the last cluster already appeared there.
+    // Check that prefix only for chains which loop back or jump to a lower cluster.
+    // This uses bounded memory even when the caller supplied no extent buffer.
+    if (hasBackwardLink) {
+        DWORD cluster = file->obj.sclust;
+        for (visited = 1; visited < clusters; visited++) {
+            if (cluster == iClusterCurrent)
+                return -EBADMSG;
+            if (visited + 1 == clusters)
+                break;
+            cluster = get_fat(&file->obj, cluster);
+            if (cluster == 0xFFFFFFFF)
+                return -EIO;
+            if (cluster < 2 || cluster >= fs->n_fatent)
+                return -EBADMSG;
+        }
     }
 
     return iFragCount;

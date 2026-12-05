@@ -92,7 +92,14 @@ int main(void) {
     /* The map ends with the file's last cluster, as FatFs reads it: whatever that cluster's entry says
      * (more clusters a PC tool left allocated, a loop back, a bad mark) holds none of the file's data. */
     reset(); fat[4]=3; CHECK(get_frag_list(&file,out,sizeof(out))==1 && calls==2 && out[0].count==24);
-    reset(); fat[3]=2; CHECK(get_frag_list(&file,NULL,0)==2 && calls==2); /* bounded by the file's length */
+    /* Reject repeated clusters inside the file, even when only the last cluster is a repeat. */
+    reset(); fat[3]=2; CHECK(get_frag_list(&file,NULL,0)==-EBADMSG && calls==2);
+    reset(); fat[3]=3; CHECK(get_frag_list(&file,out,sizeof(out[0]))==-EBADMSG && calls==3);
+    reset(); fat[2]=8; fat[8]=9; fat[9]=8; file.obj.objsize=4*8*512;
+    CHECK(get_frag_list(&file,NULL,0)==-EBADMSG && calls==4);
+    /* A backward jump to a new extent is ordinary fragmentation. */
+    reset(); file.obj.sclust=8; fat[8]=2;
+    CHECK(get_frag_list(&file,out,sizeof(out))==2 && calls==3 && out[0].count==8 && out[1].count==16);
     reset(); fat[4]=0x0FFFFFF7; CHECK(get_frag_list(&file,NULL,0)==1);
     reset(); fat[3]=0x0FFFFFF7; CHECK(get_frag_list(&file,NULL,0)==-EBADMSG); /* a bad mark inside the file */
     reset(); fat[4]=100; CHECK(get_frag_list(&file,NULL,0)==1);
