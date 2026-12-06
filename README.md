@@ -20,33 +20,28 @@
 
 ## Downloads and project status
 
-[![Build](https://github.com/NathanNeurotic/Launchstation/actions/workflows/compile.yml/badge.svg?branch=master)](https://github.com/NathanNeurotic/Launchstation/actions/workflows/compile.yml)
-[![Latest Rolling](https://img.shields.io/badge/Latest%20Rolling-315c90?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) [![Modular picker](https://img.shields.io/badge/Modular%20picker-1c7181?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/downloads.html) [![DS34 ELF](https://img.shields.io/badge/DS34%20ELF-7a4582?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF) [![Full kit & packages](https://img.shields.io/badge/Full%20kit%20%26%20packages-23795c?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/releases.html#assets) [![Recovery archives](https://img.shields.io/badge/Recovery%20archives-85601f?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases)
+[![Latest Rolling](https://img.shields.io/badge/Latest%20Rolling-315c90?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) [![Modular picker](https://img.shields.io/badge/Modular%20picker-1c7181?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/downloads.html) [![DS34 ELF](https://img.shields.io/badge/DS34%20ELF-7a4582?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF)  
+[![Full kit & packages](https://img.shields.io/badge/Full%20kit%20%26%20packages-23795c?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/releases.html#assets) [![Recovery archives](https://img.shields.io/badge/Recovery%20archives-85601f?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases)
 
-[![License: MULTI](https://img.shields.io/badge/License-MULTI-skyblue?style=flat&labelColor=navy&logo=opensourceinitiative)](docs/THIRD_PARTY_CREDITS.md)
-![Platform](https://img.shields.io/badge/Platform-PlayStation%202-skyblue?style=flat&labelColor=navy)
-![SDK](https://img.shields.io/badge/SDK-ps2build-skyblue?style=flat&labelColor=navy)
-![Compiler](https://img.shields.io/badge/Toolchain-LLVM%2FClang-skyblue?style=flat&labelColor=navy)
-![Languages](https://img.shields.io/badge/Languages-9-skyblue?style=flat&labelColor=navy)
-![Themes](https://img.shields.io/badge/Theme%20presets-18-skyblue?style=flat&labelColor=navy)
-![Repo size](https://img.shields.io/github/repo-size/NathanNeurotic/Launchstation?style=flat&labelColor=navy&color=skyblue&logo=github&label=Repo%20Size)
+**Project status**
 
-![Last commit](https://img.shields.io/github/last-commit/NathanNeurotic/Launchstation/master?style=flat&labelColor=navy&color=skyblue&logo=git&label=Last%20Commit)
-![Monthly commits](https://img.shields.io/github/commit-activity/m/NathanNeurotic/Launchstation/master?style=flat&labelColor=navy&color=skyblue&logo=github&label=Commits%2FMonth)
-![Contributors](https://img.shields.io/github/contributors/NathanNeurotic/Launchstation?style=flat&labelColor=navy&color=skyblue&logo=github&label=Contributors)
-[![Tracked Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNathanNeurotic%2FLaunchstation%2Fdownload-metrics%2Fmetrics%2Fdownloads.json&query=%24.total_downloads&label=Tracked%20Downloads&color=skyblue&labelColor=navy&logo=github&style=flat)](https://github.com/NathanNeurotic/Launchstation/blob/download-metrics/metrics/downloads.json)
-[![Current release downloads](https://img.shields.io/github/downloads/NathanNeurotic/Launchstation/latest/total?style=flat&labelColor=navy&color=skyblue&logo=github&label=Current%20Release%20Downloads)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest)
-[![Open issues](https://img.shields.io/github/issues/NathanNeurotic/Launchstation?style=flat&labelColor=navy&color=skyblue&logo=github&label=Open%20Issues)](https://github.com/NathanNeurotic/Launchstation/issues)
-[![Stars](https://img.shields.io/github/stars/NathanNeurotic/Launchstation?style=flat&labelColor=navy&color=skyblue&logo=github&label=Stars)](https://github.com/NathanNeurotic/Launchstation/stargazers)
+[![Build](https://github.com/NathanNeurotic/Launchstation/actions/workflows/compile.yml/badge.svg?branch=master)](https://github.com/NathanNeurotic/Launchstation/actions/workflows/compile.yml) ![Last commit](https://img.shields.io/github/last-commit/NathanNeurotic/Launchstation/master?style=flat&labelColor=30363d&color=315c90&logo=git&label=Last%20Commit) ![Monthly commits](https://img.shields.io/github/commit-activity/m/NathanNeurotic/Launchstation/master?style=flat&labelColor=30363d&color=315c90&logo=github&label=Commits%2FMonth)  
+![Contributors](https://img.shields.io/github/contributors/NathanNeurotic/Launchstation?style=flat&labelColor=30363d&color=315c90&logo=github&label=Contributors) [![Open issues](https://img.shields.io/github/issues/NathanNeurotic/Launchstation?style=flat&labelColor=30363d&color=315c90&logo=github&label=Open%20Issues)](https://github.com/NathanNeurotic/Launchstation/issues) [![Stars](https://img.shields.io/github/stars/NathanNeurotic/Launchstation?style=flat&labelColor=30363d&color=315c90&logo=github&label=Stars)](https://github.com/NathanNeurotic/Launchstation/stargazers) ![Repo size](https://img.shields.io/github/repo-size/NathanNeurotic/Launchstation?style=flat&labelColor=30363d&color=315c90&logo=github&label=Repo%20Size)  
+[![Tracked Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNathanNeurotic%2FLaunchstation%2Fdownload-metrics%2Fmetrics%2Fdownloads.json&query=%24.total_downloads&label=Tracked%20Downloads&color=315c90&labelColor=30363d&logo=github&style=flat)](https://github.com/NathanNeurotic/Launchstation/blob/download-metrics/metrics/downloads.json) [![Current release downloads](https://img.shields.io/github/downloads/NathanNeurotic/Launchstation/latest/total?style=flat&labelColor=30363d&color=315c90&logo=github&label=Current%20Release%20Downloads)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest)
 
-![Storage](https://img.shields.io/badge/Storage-USB%20%C2%B7%20MMCE%20%C2%B7%20MX4SIO%20%C2%B7%20ATA%20%C2%B7%20iLink-2ea043?style=flat&labelColor=0b3d18)
-![Network](https://img.shields.io/badge/Network-SMB%20%C2%B7%20NFS%20%C2%B7%20UDPFS%20%C2%B7%20FTP%20%C2%B7%20PS2Link-2ea043?style=flat&labelColor=0b3d18)
-![PS2/PS1](https://img.shields.io/badge/Game%20Loaders-Neutrino%20%C2%B7%20POPStarter%20%C2%B7%20Ember-2ea043?style=flat&labelColor=0b3d18)
+**Technical specifications**
 
-[![Discord](https://img.shields.io/discord/1275875800318476381?style=flat&logo=discord)](https://tinyurl.com/PS2SPACE)
-[![Documentation](https://img.shields.io/badge/Documentation-Launchstation-skyblue?style=flat&logo=githubpages&logoColor=white&labelColor=navy)](https://nathanneurotic.github.io/Launchstation/)
-[![Wiki](https://img.shields.io/badge/Wiki-User%20Guides-skyblue?style=flat&labelColor=navy)](https://github.com/NathanNeurotic/Launchstation/wiki)
-[![Changelog](https://img.shields.io/badge/Changelog-Rolling-skyblue?style=flat&labelColor=navy)](CHANGELOG.md)
+![Platform](https://img.shields.io/badge/Platform-PlayStation%202-386b9b?style=flat&labelColor=30363d) ![SDK](https://img.shields.io/badge/SDK-ps2build-386b9b?style=flat&labelColor=30363d) ![Compiler](https://img.shields.io/badge/Toolchain-LLVM%2FClang-386b9b?style=flat&labelColor=30363d)  
+[![License: MULTI](https://img.shields.io/badge/License-MULTI-386b9b?style=flat&labelColor=30363d&logo=opensourceinitiative)](docs/THIRD_PARTY_CREDITS.md) ![Languages](https://img.shields.io/badge/Languages-9-386b9b?style=flat&labelColor=30363d) ![Themes](https://img.shields.io/badge/Theme%20presets-18-386b9b?style=flat&labelColor=30363d)
+
+**Supported features**
+
+![Storage](https://img.shields.io/badge/Storage-USB%20%C2%B7%20MMCE%20%C2%B7%20MX4SIO%20%C2%B7%20ATA%20%C2%B7%20iLink-23795c?style=flat&labelColor=30363d) ![Network](https://img.shields.io/badge/Network-SMB%20%C2%B7%20NFS%20%C2%B7%20UDPFS%20%C2%B7%20FTP%20%C2%B7%20PS2Link-23795c?style=flat&labelColor=30363d)  
+![PS2/PS1](https://img.shields.io/badge/Game%20Loaders-Neutrino%20%C2%B7%20POPStarter%20%C2%B7%20Ember-23795c?style=flat&labelColor=30363d)
+
+**Documentation and community**
+
+[![Documentation](https://img.shields.io/badge/Documentation-Launchstation-526d8e?style=flat&logo=githubpages&logoColor=white&labelColor=30363d)](https://nathanneurotic.github.io/Launchstation/) [![Wiki](https://img.shields.io/badge/Wiki-User%20Guides-526d8e?style=flat&labelColor=30363d)](https://github.com/NathanNeurotic/Launchstation/wiki) [![Changelog](https://img.shields.io/badge/Changelog-Rolling-526d8e?style=flat&labelColor=30363d)](CHANGELOG.md) [![Discord](https://img.shields.io/discord/1275875800318476381?style=flat&logo=discord&label=Discord&labelColor=30363d&color=23795c)](https://tinyurl.com/PS2SPACE)
 
 > **Download metrics:** *Tracked Downloads* comes from our [persistent per-asset ledger](https://github.com/NathanNeurotic/Launchstation/blob/download-metrics/metrics/downloads.json) (tracking began **2026-11-03**). It preserves observed counts before rolling assets are replaced, but cannot recover older deleted assets or guarantee downloads between snapshots. *Current Release Downloads* counts only the surviving assets on the moving `latest` release. Neither number is a verified all-time unique-user count. See [releases and recovery](docs/wiki/Releases-and-Recovery.md) and [tracking PR #273](https://github.com/NathanNeurotic/Launchstation/pull/273).
 
