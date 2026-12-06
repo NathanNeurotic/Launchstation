@@ -14,6 +14,7 @@
 
 
 static char padBuf_t[2][256] __attribute__((aligned(64)));
+u8 gipRumbleTestLevel = 0; // set by the controller tester to check vibration on the GIP pad
 struct padButtonStatus buttons_t[4];
 u32 padtype_t[4];
 u32 paddata, paddata_t[4];
@@ -21,6 +22,7 @@ u32 old_pad = 0, old_pad_t[4] = {0, 0, 0, 0};
 int ret[4] = {0, 0, 0, 0};
 u32 new_pad, new_pad_t[4];
 u32 joy_value = 0;
+
 
 int semPoll,semRunning,semFinish;
 int isRunning;
@@ -97,10 +99,34 @@ void padPollingThread(void *args)
 
 		if (ds34usb_get_status(0) & DS34USB_STATE_RUNNING) {
 			ret[3] = ds34usb_get_data(0, (u8 *)&buttons_t[3].btns);
-			ds34usb_set_rumble(0, padRumbleLevel(), padRumbleLevel());
+			/* One rumble write per tick. In play the game's call keeps its shape; the controller
+			 * tester overrides with its own single write (never two in a tick, which would stutter
+			 * the motors and double USB traffic). */
+			if (gipRumbleTestLevel > (u8)padRumbleLevel())
+				ds34usb_set_rumble(0, gipRumbleTestLevel, gipRumbleTestLevel); /* tester: vibration check on a DS3/DS4 USB pad too */
+			else
+				ds34usb_set_rumble(0, padRumbleLevel(), padRumbleLevel());
 			if (ret[3] != 0) {
 				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
 			}
+		} else if (gipusb_get_status(0) & GIPUSB_STATE_RUNNING) {
+			// Xbox One / Series pad. Shares the USB slot: a DS3/DS4 pad takes priority.
+			ret[3] = gipusb_get_data(0, (u8 *)&buttons_t[3].btns);
+			{
+				u8 lvl = (u8)padRumbleLevel();
+				if (gipRumbleTestLevel > lvl)
+					lvl = gipRumbleTestLevel; /* Controller tester: vibration check */
+				gipusb_set_rumble(0, lvl, lvl);
+			}
+			if (ret[3] != 0) {
+				paddata_t[3] = 0xffff ^ buttons_t[3].btns;
+			}
+		} else {
+			/* No USB pad on slot 3 this tick (none connected, or one just disconnected). Clear its
+			 * last-read state so a stale frame is not left looking like buttons held down. */
+			ret[3] = 0;
+			paddata_t[3] = 0;
+			memset(&buttons_t[3], 0, sizeof(buttons_t[3]));
 		}
 
 
@@ -138,6 +164,7 @@ void padForgetAfterRecovery(void)
 	DeleteSema(semPoll); DeleteSema(semRunning); DeleteSema(semFinish);
 	isRunning = 0;
 	ds34usb_reset(); ds34bt_reset();
+	gipusb_deinit(); /* drop the GIP bind too, so setupPad() rebinds it after the IOP work */
 	clearPadPressState();
 }
 
@@ -219,7 +246,7 @@ int readpad_no_KB(void)
 	for (port = 0; port < 4; port++) {
 		if (ret[port] != 0) {
 			paddata_t[port] = 0xffff ^ buttons_t[port].btns;
-			if (padtype_t[port] == 2) {
+			if (padtype_t[port] == 2) {  // DualShock
 				joy_value = 0;
 				if (buttons_t[port].rjoy_h >= 0xbf) {
 					paddata_t[port] |= PAD_R3_H1;
@@ -476,6 +503,17 @@ static int setupPadUntil(u64 deadline)
 	int usb_ready = ds34usb_init(deadline);
 	int bt_ready = ds34bt_init(deadline);
 	if (deadline && (!usb_ready || !bt_ready)) return 0;
+	/* Xbox One / Series pads; not part of the ready check, so a missing one never fails startup.
+	 * A zero deadline means "wait forever" to the other pad backends, but the GIP bind retries
+	 * SifBindRpc until the server answers, and a missing GIPUSB.IRX never answers. The optional
+	 * bind gets its own short budget, capped by the caller's deadline, so it can never use up a
+	 * recovery deadline that the PS2 pad ports still need below. */
+	{
+		u64 gip_deadline = Timer() + 1000; /* GIPUSB answers at once when loaded; absent, give up fast */
+		if (deadline && deadline < gip_deadline)
+			gip_deadline = deadline;
+		gipusb_init(gip_deadline);
+	}
 
 	for (port = 0; port < 2; port++) {
 		padtype_t[port] = 0;  // Assume that we don't have a proper PS2 controller
@@ -542,6 +580,7 @@ int reopenPadPorts(void)
 			WaitSema(semFinish);
 			ds34usb_reset();
 			ds34bt_reset();
+			gipusb_deinit(); /* reopenPadPorts rebinds every pad client; clear the GIP bind first */
 		}
 		padPortClose(1, 0);
 		padPortClose(0, 0);

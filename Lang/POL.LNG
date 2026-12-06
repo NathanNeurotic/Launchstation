@@ -735,3 +735,5 @@ lang(732, Dashboard_Choose_card_backup_folder, "Wybierz folder zawierajacy WLE-M
 lang(733, Dashboard_Card_backup_recovery_help, "Odzyskaj obrazy kart z istniejacej kopii zapasowej.")
 lang(734, Dashboard_Analog_stick_sensitivity, "Czulosc drazka analogowego")
 lang(735, Dashboard_PS2_BIOS_sounds, "Dzwieki BIOS-u PS2")
+lang(736, Dashboard_Disable_RiptOPL_support, "Wylacz RiptOPL")
+lang(737, Dashboard_RiptOPL_for_discs, "RiptOPL dla plyt")

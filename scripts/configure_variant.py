@@ -136,7 +136,7 @@ def check(nm, elf, code, helper_elf):
     embeds = {feature: tuple(entries) + ASSEMBLY_EMBEDS.get(feature, ())
               for feature, (_, entries) in REMOVE.items()}
     embeds["MM"] += ("wle_igr_elf",)
-    embeds["DS"] = ("ds34usb", "ds34bt")
+    embeds["DS"] = ("ds34usb", "ds34bt", "gipusb")
     problems = check_embeds(elf_symbols(nm, elf), features, embeds)
     if "MM" in features:
         helper_embeds = {feature: entries for feature, (_, entries) in IGR_OPTIONAL_EMBEDS.items()}

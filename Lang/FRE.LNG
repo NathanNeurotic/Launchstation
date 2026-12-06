@@ -735,3 +735,5 @@ lang(732, Dashboard_Choose_card_backup_folder, "Choisissez le dossier qui contie
 lang(733, Dashboard_Card_backup_recovery_help, "Restaurez des images de carte depuis une sauvegarde existante.")
 lang(734, Dashboard_Analog_stick_sensitivity, "Sensibilité du stick analogique")
 lang(735, Dashboard_PS2_BIOS_sounds, "Sons du BIOS PS2")
+lang(736, Dashboard_Disable_RiptOPL_support, "Desactiver RiptOPL")
+lang(737, Dashboard_RiptOPL_for_discs, "RiptOPL pour les disques")

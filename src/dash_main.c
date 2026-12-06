@@ -11,6 +11,7 @@
 #include "dash_sound.h"
 #include "filer_shared.h"
 #include "init.h"
+#include "riptopl_iso.h"
 #ifdef SMB
 #include "smb_shares.h"
 #endif
@@ -599,8 +600,55 @@ static void friendlyLaunchError(const DashApp *app, const char *tech)
 	}
 }
 
+/* A disc in the drive: RiptOPL (the pad-emulating loader) is started with the "disc" argument and boots
+ * it through its own core, which keeps PADEMU alive across the game's IOP resets. The app, from the
+ * menu, only sees Start. */
+/* A RiptOPL launch runs RIPTOPL.ELF through dashLaunchApp; Recent must still list the game it started,
+ * because replaying RIPTOPL.ELF alone cannot boot the game. Set just before the call, used once. */
+static char recent_as[MAX_PATH];
+static int recent_as_set;
+
+void dashLaunchDisc(const char *title, const char *game_id)
+{
+	char elf[MAX_PATH], msg[MAX_PATH], arg_line[64];
+	DashApp tmp, launch;
+	DashApp *resolved;
+
+	msg[0] = '\0';
+	LaunchArgsClear();
+	if (!settleBackgroundWork("Finishing up"))
+		return;
+	arg_line[0] = '\0';
+	if (!riptoplDiscArgLine(game_id, arg_line, sizeof(arg_line)))
+		snprintf(arg_line, sizeof(arg_line), "disc");
+	if (!RiptoplPrepareDiscLaunch(elf, sizeof(elf), arg_line, msg, sizeof(msg))) {
+		LaunchArgsClear();
+		dashModalMessage(DI_WARNING, "RiptOPL", "The disc could not be started with RiptOPL.", msg[0] ? msg : NULL);
+		return;
+	}
+	resolved = dashLibResolve(elf, &tmp);
+	if (resolved == NULL) {
+		LaunchArgsClear();
+		dashModalMessage(DI_WARNING, "RiptOPL", "RIPTOPL.ELF could not be opened.", elf);
+		return;
+	}
+	memcpy(&launch, resolved, sizeof(launch));
+	if (title != NULL && title[0] != '\0')
+		dashStrCopy(launch.title, title, sizeof(launch.title));
+	recent_as_set = 1;
+	snprintf(recent_as, sizeof(recent_as), "%s", "cdrom0:/DISC");
+	dashLaunchApp(&launch, DASH_LAUNCH_PENDING_ARGS);
+}
+
 void dashLaunchApp(DashApp *app, int with_args_prompt)
 {
+	char recent_game[MAX_PATH];
+	int use_recent_game;
+
+	use_recent_game = recent_as_set;
+	if (use_recent_game)
+		snprintf(recent_game, sizeof(recent_game), "%s", recent_as);
+	recent_as_set = 0;
 	char path[MAX_PATH];
 	char title[DASH_TITLE_MAX + 16];
 	DashApp copy;
@@ -610,6 +658,32 @@ void dashLaunchApp(DashApp *app, int with_args_prompt)
 		return;
 	memcpy(&copy, app, sizeof(copy));
 	dashStrCopy(path, copy.path, sizeof(path));
+	/* A GAMES entry for a disc: starting it is the next step (RiptOPL). With RiptOPL off there is no
+	 * loader for it, so refuse it outright rather than fall through to ExecuteMainAction("cdrom0:/DISC"). */
+	if (!strcmp(path, "cdrom0:/DISC")) {
+		if (setting != NULL && setting->disable_riptopl)
+			dashModalMessage(DI_WARNING, copy.title[0] ? copy.title : "Disc",
+			                 "Starting a disc needs RiptOPL, which is turned off in Launching settings.", NULL);
+		else
+			dashLaunchDisc(copy.title, copy.category);
+		return;
+	}
+	/* A game whose RiptOPL settings choose RiptOPL starts there; everything else stays on Neutrino.
+	 * riptoplGameUsesRiptopl opens the ISO and reads its CFG, so drain background scan/artwork I/O
+	 * first (the same "Finishing up" settle the normal launch does below, pulled ahead of the CFG
+	 * read): reading on the UI thread while an MMCE/USB worker is mid-operation can collide. The
+	 * settle is not repeated below once it has run here. */
+	int settled = 0;
+	if (with_args_prompt == 0 && IsNeutrinoIsoPath(path)) {
+		if (!settleBackgroundWork("Finishing up"))
+			return; /* the user backed out while background work finished */
+		settled = 1;
+		ensurePathDeviceStackReady(path); /* a Recent/Home entry's device may not be loaded yet */
+		if (riptoplGameUsesRiptopl(path)) {
+			dashLaunchIsoWithRiptopl(path, copy.title);
+			return;
+		}
+	}
 	if (with_args_prompt != DASH_LAUNCH_PENDING_ARGS)
 		LaunchArgsClear();
 
@@ -641,7 +715,7 @@ void dashLaunchApp(DashApp *app, int with_args_prompt)
 	}
 	if (with_args_prompt == 1 || with_args_prompt == DASH_LAUNCH_PENDING_ARGS) {
 		/* arguments already loaded by the editor or its "Use" action */
-	} else if (!settleBackgroundWork("Finishing up")) {
+	} else if (!settled && !settleBackgroundWork("Finishing up")) {
 		return; /* the user backed out while saves/driver work finished */
 	} else if ((copy.flags & DASH_APP_HAS_ARGS) && !argSidecarExists(path)) {
 		char args[1024];
@@ -657,7 +731,7 @@ void dashLaunchApp(DashApp *app, int with_args_prompt)
 	if (dashArtTakeDirty())
 		dashLibSaveCache();
 	if (dashCfg.recent_count > 0)
-		dashStorePushRecent(copy.path);
+		dashStorePushRecent(use_recent_game ? recent_game : copy.path);
 	/* the recent list, cache and anything the worker picked up meanwhile
 	 * (e.g. drivers restarted after the Text Editor) are written first */
 	if (!settleBackgroundWork(title)) {
@@ -690,6 +764,41 @@ void dashLaunchApp(DashApp *app, int with_args_prompt)
 	dashLoadingEnd();
 	friendlyLaunchError(&copy, exec_ctx.main_msg);
 	exec_ctx.main_msg[0] = '\0';
+}
+
+/* Start a PS2 ISO through RiptOPL instead of Neutrino: a separate choice, not a replacement.
+ * RiptOPL boots the game from four launch arguments (see riptopl_iso.c), so this loads them and starts
+ * RIPTOPL.ELF the same way "Start with arguments" starts any application. */
+void dashLaunchIsoWithRiptopl(const char *iso_path, const char *title)
+{
+	char elf[MAX_PATH], msg[MAX_PATH];
+	DashApp tmp, launch;
+	DashApp *resolved;
+
+	if (iso_path == NULL)
+		return;
+	msg[0] = '\0';
+	LaunchArgsClear();
+	if (!settleBackgroundWork("Finishing up"))
+		return; /* the user backed out while saves/driver work finished */
+	if (!RiptoplPrepareIsoLaunch(iso_path, elf, sizeof(elf), msg, sizeof(msg))) {
+		LaunchArgsClear();
+		dashModalMessage(DI_WARNING, "RiptOPL", "This game could not be started with RiptOPL.", msg[0] ? msg : NULL);
+		return;
+	}
+	resolved = dashLibResolve(elf, &tmp);
+	if (resolved == NULL) {
+		LaunchArgsClear();
+		dashModalMessage(DI_WARNING, "RiptOPL", "RIPTOPL.ELF could not be opened.", elf);
+		return;
+	}
+	/* Work on a copy: the library entry for RIPTOPL.ELF must keep its own title. */
+	memcpy(&launch, resolved, sizeof(launch));
+	if (title != NULL && title[0] != '\0')
+		dashStrCopy(launch.title, title, sizeof(launch.title));
+	recent_as_set = 1;
+	snprintf(recent_as, sizeof(recent_as), "%s", iso_path);
+	dashLaunchApp(&launch, DASH_LAUNCH_PENDING_ARGS);
 }
 
 //--------------------------------------------------------------

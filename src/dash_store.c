@@ -942,8 +942,11 @@ void dashStorePushRecent(const char *path)
 	int idx, i;
 
 	/* Game images are launched through the application path but are not
-	 * applications; keep them out of Recent (and its shared list save). */
+	 * applications; keep them out of Recent (and its shared list save). The disc entry (cdrom0:/DISC)
+	 * is the same: relaunching it from Recent loses its per-disc pad settings and, with RiptOPL off,
+	 * would fall through to ExecuteMainAction, so it is filtered here with the game images. */
 	if (path == NULL || strlen(path) >= DASH_PATH_MAX ||
+	    !strcmp(path, "cdrom0:/DISC") ||
 	    genCmpFileExt(path, "BIN") || genCmpFileExt(path, "CUE") ||
 	    genCmpFileExt(path, "VCD") || genCmpFileExt(path, "ISO"))
 		return;
