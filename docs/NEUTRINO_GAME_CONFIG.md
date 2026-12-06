@@ -27,7 +27,7 @@ Keep `$End=1` as the last line when editing a file by hand. An existing device p
 | `$NeutrinoVideo` | `0` off, `1` 240p/288p (`fp1`), `2` 480p/576p (`fp2`), `3` 1080i x1, `4` 1080i x2, `5` 1080i x3 (same numbers as RiptOPL). |
 | `$NeutrinoGsmComp` | `0` to `3`, the field-flipping fix after the video mode (`-gsm=fp2:1`). Used only with a video mode. |
 | `$NeutrinoArgs` | Space-separated; `-dbc` (debug colors) and `-logo` are read. Other words are ignored. |
-| `$VMC_0`, `$VMC_1` | Name of a virtual memory card, giving Neutrino `-mc0` / `-mc1` = `<device root>VMC/<name>.bin` on the game's own device (the file RiptOPL uses). The file must already exist; if it does not, the launch stops with a message. Not available for SMB games. Empty = none. |
+| `$VMC_0`, `$VMC_1` | Name of a virtual memory card, giving Neutrino `-mc0` / `-mc1` = `<device root>VMC/<name>.bin` on the game's own device (the file RiptOPL uses). The file must already exist; if it does not, the launch stops with a message. Not available for SMB or NFS games (Neutrino's `smb` and `nfs` backends have no VMC backing store). Empty = none. |
 
 - Launchstation ignores full-line `#` comments and unknown keys when loading settings. When the game-device file is present but invalid, Game settings refuses to overwrite it with defaults. Fix it as text before saving.
 - **Game settings and launch-option saves** keep full-line `#` comments from the device profile, including indented comments. The comments are written in their original order above the settings. The keys above are rewritten and unknown keys are omitted.

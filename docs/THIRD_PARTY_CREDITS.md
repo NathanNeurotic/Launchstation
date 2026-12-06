@@ -1,6 +1,6 @@
 # Third-Party Credits and License Inventory
 
-> Reviewed against the repository source, `ps2.yaml`, the build scripts and documentation as of 2026-11-10. This is an attribution/provenance inventory, **not** a replacement for individual licenses or a claim that every dependency is packaged into the release.
+> Reviewed against the repository source, `ps2.yaml`, the build scripts and documentation as of 2026-12-06. This is an attribution/provenance inventory, **not** a replacement for individual licenses or a claim that every dependency is packaged into the release.
 
 ## Lineage and contributors
 
@@ -73,7 +73,7 @@
 | Windows Cloud Relay | `windows/cloud-relay/` | Original scripts; they drive the external [rclone](https://rclone.org/) (MIT) that the user installs |
 | sd2psXtd restore model | `research/sd2psxtd/` | Original research code, not linked into any ELF |
 
-**License risk:** There is **no root `LICENSE` file in this repository snapshot**. Do not infer uniform relicensing of inherited code or a single license that overrides component terms. Preserve upstream copyright/license headers in source and release documentation. Confirm which legacy subdirectories are actually embedded/shipped per build variant before declaring a complete binary distribution notice set.
+**Root license:** Original Launchstation code is licensed under the **BSD Zero Clause License (`0BSD`)** in the root [LICENSE](../LICENSE) file, to the extent the project holds copyright. Inherited and third-party code, dependencies, assets, fonts, media, and bundled binaries are excluded from that grant and retain their applicable terms. Preserve upstream copyright/license headers in source and release documentation, and confirm component terms before redistributing bundled or legacy subdirectories.
 
 ## Independently installed applications and services
 
@@ -91,6 +91,7 @@ These are mentioned or launched through an integration. Their binaries are **not
 | [KELFTool](https://github.com/xfwcfw/kelftool) — xfwcfw | External PS2/PSX KELF handling tool |
 | [Apollo Save Tool for PS2](https://github.com/bucanero/apollo-ps2) — [bucanero](https://github.com/bucanero); Memory Card Annihilator — ffgriever (BSD-2-Clause, as stated in Apollo's source) | Reference for whole-card dump/restore (raw page access through the `mcman` exports, one erase block per call, ECC-less restore with read-back); `iop/mcimage`, `src/mc_image*.c`, `src/dash_card_image.c` are new code with the credit in their headers |
 | [HDD-OSD Icon Generator](https://github.com/CosmicScale/HDD-OSD-Icon-Generator) — [CosmicScale](https://github.com/CosmicScale) | External HDD partition art generator |
+| [PCSX2x6](https://github.com/PS2Homebrew-arcade/pcsx2x6) | Reference for Namco System 246/256 arcade dongle `title.txt` IDs and names (`GameIndex.yaml`, used by `src/mc_card_view.c`) |
 | [PixelFX RetroGem](https://www.pixelfx.co/hdmi-retro-gem) | External video hardware and Game ID compatibility |
 | [rclone](https://rclone.org/) | Used by the optional PC Cloud Relay helper |
 | [Google Drive API](https://developers.google.com/workspace/drive/api/guides/about-sdk) / [Google PKI](https://pki.goog/roots.pem) | Public OAuth/Drive and CA resources for original cloud implementation |
