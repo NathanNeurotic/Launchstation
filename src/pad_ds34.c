@@ -245,9 +245,7 @@ int readpad_no_KB(void)
 
 	for (port = 0; port < 4; port++) {
 		if (ret[port] != 0) {
-			// DualShock stick scan, same as pad.c: OR into the held mask on every call.
-			// Replacing the mask (=) or scanning every other call made the buttons
-			// disappear and retrigger while a stick was held.
+			paddata_t[port] = 0xffff ^ buttons_t[port].btns;
 			if (padtype_t[port] == 2) {  // DualShock
 				joy_value = 0;
 				if (buttons_t[port].rjoy_h >= 0xbf) {
@@ -262,19 +260,9 @@ int readpad_no_KB(void)
 				} else if (buttons_t[port].rjoy_v >= 0xbf) {
 					paddata_t[port] |= PAD_R3_V1;
 					joy_value = buttons_t[port].rjoy_v - 0xbf;
-				} else if (buttons_t[port].ljoy_h >= 0xbf) {
-					paddata_t[port] |= PAD_L3_H1;
-					joy_value = buttons_t[port].ljoy_h - 0xbf;
-				} else if (buttons_t[port].ljoy_h <= 0x40) {
-					paddata_t[port] |= PAD_L3_H0;
-					joy_value = -(buttons_t[port].ljoy_h - 0x40);
-				} else if (buttons_t[port].ljoy_v <= 0x40) {
-					paddata_t[port] |= PAD_L3_V0;
-					joy_value = -(buttons_t[port].ljoy_v - 0x40);
-				} else if (buttons_t[port].ljoy_v >= 0xbf) {
-					paddata_t[port] |= PAD_L3_V1;
-					joy_value = buttons_t[port].ljoy_v - 0xbf;
 				}
+				if (port >= 2 || (buttons_t[port].mode >> 4) == 7)
+					paddata_t[port] |= dashLeftStickDirections(buttons_t[port].ljoy_h, buttons_t[port].ljoy_v);
 			}
 			new_pad_t[port] = paddata_t[port] & ~old_pad_t[port];
 			if (old_pad_t[port] == paddata_t[port]) {
