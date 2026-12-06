@@ -58,8 +58,17 @@ typedef struct McViewSave {
 	char title[69];       /* raw Shift-JIS bytes from icon.sys, NUL-terminated */
 } McViewSave;
 
+typedef struct McViewArcade {
+	char title_id[32];
+	const char *game; /* NULL when the ID is absent from the game index */
+} McViewArcade;
+
 /* Detects the image variant, validates the superblock and the root directory. */
 int mcViewOpen(McView *v, const McViewSource *src);
+
+/* Checks the arcade metadata in the root title.txt of an open PS2 card.
+ * Returns 1 for an arcade dongle, 0 if no valid metadata was found, or MCV_ERR_*. */
+int mcViewGetArcade(McView *v, McViewArcade *arcade);
 
 /* Lists the saves (top-level directories). Stores up to max entries and returns how many
  * were stored (>= 0), or a negative MCV_ERR_*. *total receives the number found. A save
