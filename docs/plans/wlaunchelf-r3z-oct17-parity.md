@@ -1,5 +1,8 @@
 # wLaunchELF_R3Z parity audit — 2026-10-17
 
+> **Historical evidence.** See the [current fork-gap register](../ECOSYSTEM-COMPARISON.md) for the 2026-11-29 source comparison.
+
+
 > **Status as of 2026-10-26: historical; all gate-checklist items shipped.**
 > Disable switches, Neutrino options, four-mode browser parity and Game ID work landed in PRs #177, #178 and
 > #208. Follow [R3Z-10-PARITY-AUDIT.md](../R3Z-10-PARITY-AUDIT.md) for the later (2026-10-25) pinned comparison.

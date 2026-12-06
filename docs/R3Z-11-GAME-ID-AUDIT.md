@@ -1,5 +1,8 @@
 # R3Z-11: independent Game ID channels
 
+> **Historical evidence.** See the [current fork-gap register](ECOSYSTEM-COMPARISON.md) for the 2026-11-29 source comparison.
+
+
 > **Status as of 2026-10-26: historical audit, findings implemented; keep as the channel-separation reference.**
 > Code still matches the table: `LaunchNeutrinoIso` (`src/neutrino_iso.c`), `setNeutrinoMmceGameID`
 > (`src/neutrino_gameid.c`, 15-poll bound `MMCE_SWITCH_POLLS`), `LaunchPopstarterVcd`

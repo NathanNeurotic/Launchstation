@@ -1940,3 +1940,57 @@ pre.tree{white-space:pre;overflow:auto;line-height:1.55}
 .ui-gallery figcaption, .ui-capture figcaption { color: var(--ink2); font-size: .9em; margin-top: 8px; line-height: 1.5; }
 .ui-video { max-width: 640px; margin: 20px auto; }
 @media (max-width: 680px) { .ui-gallery { grid-template-columns: 1fr; } }
+/* Download channel accents: shared by all generated pages, including the feature picker. */
+a:is([href="downloads.html"], [href="https://nathanneurotic.github.io/Launchstation/downloads.html"], [href="https://github.com/NathanNeurotic/Launchstation/releases/tag/modular"], [href^="https://github.com/NathanNeurotic/Launchstation/releases/download/modular/"]) {
+  --dl-dark:#125464; --dl-light:#1c7181; --dl-edge:#68dce9; --dl-ink:#bcf5fb;
+}
+a:is([href="https://github.com/NathanNeurotic/Launchstation/releases/tag/latest"], [href="https://github.com/NathanNeurotic/Launchstation/releases/latest"], [href^="https://github.com/NathanNeurotic/Launchstation/releases/download/latest/"]) {
+  --dl-dark:#23466d; --dl-light:#315c90; --dl-edge:#83b7ff; --dl-ink:#c5e0ff;
+}
+a:is([href="https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF"], [href="https://github.com/NathanNeurotic/Launchstation/releases/download/latest/APP_LAUNCHSTATION-DS.psu"]) {
+  --dl-dark:#593363; --dl-light:#7a4582; --dl-edge:#e6a9f4; --dl-ink:#f5d7ff;
+}
+a:is([href="releases.html"], [href="releases.html#assets"], [href="#assets"]) {
+  --dl-dark:#145441; --dl-light:#23795c; --dl-edge:#69d7ad; --dl-ink:#b6f5d9;
+}
+a:is([href="https://github.com/NathanNeurotic/Launchstation/releases"], [href^="https://github.com/NathanNeurotic/Launchstation/releases/tag/build-"]) {
+  --dl-dark:#62451c; --dl-light:#85601f; --dl-edge:#f1c87b; --dl-ink:#ffe6b5;
+}
+.release-quick-links {
+  display:flex; flex-wrap:wrap; justify-content:center; align-items:center;
+  gap:8px; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line);
+}
+.release-quick-links .btn { padding:9px 16px; text-transform:none; text-align:center; }
+.content a:is([href^="https://github.com/NathanNeurotic/Launchstation/releases"], [href="downloads.html"], [href="releases.html"], [href="releases.html#assets"]) { color:var(--dl-ink,var(--ink-bright)); }
+a.btn:is([href="downloads.html"], [href="releases.html"], [href="releases.html#assets"], [href="#assets"], [href^="https://github.com/NathanNeurotic/Launchstation/releases"]),
+.topbar-btn.primary[href="downloads.html"], .download-selection a.btn,
+.release-quick-links a.btn, .release-asset-links a, .download-other a {
+  background:linear-gradient(135deg,var(--dl-dark,#125464),var(--dl-light,#1c7181));
+  color:#fff; border:1px solid var(--dl-edge,#68dce9); font-weight:800;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18); text-shadow:none;
+}
+.release-asset-links a, .download-other a {
+  display:inline-block; padding:5px 9px; margin:3px 0; line-height:1.45;
+  clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+}
+a.btn:is([href="downloads.html"], [href="releases.html"], [href="releases.html#assets"], [href="#assets"], [href^="https://github.com/NathanNeurotic/Launchstation/releases"]):hover,
+.topbar-btn.primary[href="downloads.html"]:hover, .download-selection a.btn:hover,
+.release-asset-links a:hover, .download-other a:hover {
+  background:var(--dl-light,#1c7181); color:#fff; text-decoration:none; filter:brightness(1.12);
+}
+.release-quick-links a:focus-visible, .download-selection a:focus-visible,
+.release-asset-links a:focus-visible, .download-other a:focus-visible,
+.topbar-btn.primary[href="downloads.html"]:focus-visible { outline:2px solid white; outline-offset:-4px; }
+.sidebar a:is([href="downloads.html"],[href="releases.html"]) {
+  color:var(--dl-ink); background:linear-gradient(90deg,var(--dl-dark),transparent);
+  border-left-color:var(--dl-edge); font-weight:800;
+}
+.sidebar a:is([href="downloads.html"],[href="releases.html"]) .icon { color:var(--dl-edge); }
+.sidebar a:is([href="downloads.html"],[href="releases.html"]):is(:hover,.active) {
+  color:white; background:linear-gradient(90deg,var(--dl-light),transparent); border-left-color:var(--dl-edge);
+}
+.version-chip { color:#c5e0ff; background:#23466d; border-color:#83b7ff; }
+#download-name { color:#bcf5fb; font-weight:800; }
+@media (max-width:600px) {
+  .release-quick-links .btn { flex:1 1 42%; justify-content:center; padding:8px; font-size:12px; }
+}

@@ -1,10 +1,12 @@
 """Modular builds: codes, names, generated configs, packages and the updater manifest."""
 import json
+import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,8 +114,12 @@ with tempfile.TemporaryDirectory() as tmp:
     variant.manifest(tmp / "out", "0123456789abcdef0123456789abcdef01234567", tmp / "MODULAR.json")
     data = json.loads((tmp / "MODULAR.json").read_text(encoding="utf-8"))
     assert data["target_commitish"] == "0123456789abcdef0123456789abcdef01234567"
-    assert len(data["assets"]) == 62 and all(a["digest"].startswith("sha256:") and len(a["digest"]) == 71
-                                             for a in data["assets"])
+    update_names = {f"APP_LAUNCHSTATION-{code}.psu" for code in codes if "NT" in variant.parse(code)}
+    staged_glob = re.search(r"for psu in artifacts/([^;]+); do", workflow).group(1)
+    assert len(update_names) == 30
+    assert {name for name in names if fnmatchcase(name, staged_glob)} == update_names
+    assert {a["name"] for a in data["assets"]} == update_names
+    assert all(a["digest"].startswith("sha256:") and len(a["digest"]) == 71 for a in data["assets"])
     # The updater keeps at most CLOUD_HTTP_BODY_MAX (256 KiB) of it.
     assert (tmp / "MODULAR.json").stat().st_size < 64 * 1024
 

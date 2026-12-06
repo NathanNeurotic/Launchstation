@@ -17,16 +17,6 @@
           "home"
         ],
         [
-          "getting-started",
-          "Getting Started",
-          "start"
-        ],
-        [
-          "install",
-          "Install & Update",
-          "install"
-        ],
-        [
           "downloads",
           "Choose a Download",
           "releases"
@@ -35,6 +25,16 @@
           "releases",
           "Downloads & Releases",
           "releases"
+        ],
+        [
+          "getting-started",
+          "Getting Started",
+          "start"
+        ],
+        [
+          "install",
+          "Install & Update",
+          "install"
         ]
       ]
     },

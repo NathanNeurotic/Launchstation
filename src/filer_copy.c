@@ -4,6 +4,7 @@
 #include "launchelf.h"
 #include "dash.h"
 #include "filer_copy.h"
+#include "bdmfs_reserve.h"
 #include "filer_actions.h"
 #include "filer_shared.h"
 #include "gui_hdd0_format.h"
@@ -57,6 +58,9 @@ void filerCopyDiagStage(const char *stage)
 
 /* One chunk of a file copy: a single read, then a single write of exactly
  * what was read. Short transfers are reported to the caller, never retried. */
+/* The name a replacement is written under, beside the file it replaces (copy()). */
+#define COPY_REPLACE_SUFFIX ".lsnew"
+
 typedef struct
 {
 	int in_fd, out_fd, size;
@@ -98,6 +102,68 @@ static void copyReserveRun(void *arg)
 	CopyReserve *r = (CopyReserve *)arg;
 
 	r->result = genReserveContiguous(r->out_fd, r->out, r->size);
+}
+
+/* A game image that a paste wrote in more runs of clusters than Neutrino and the OPL core take, or
+ * whose layout could not be read back. Only the last one is named; the count says how many.
+ * An ordinary file in pieces is no problem and is not noted. */
+static struct {
+	int count, fragments;
+	char name[MAX_NAME];
+} layout_note;
+
+void filerCopyLayoutNoteReset(void)
+{
+	memset(&layout_note, 0, sizeof(layout_note));
+}
+
+int filerCopyLayoutNote(char *out, int size)
+{
+	if (layout_note.count == 0 || out == NULL || size <= 0)
+		return 0;
+	if (layout_note.fragments < 0)
+		snprintf(out, size, "%s was copied, but where it sits on the drive could not be read back (error %d).\n"
+		         "Check the drive and its connection before you start it.",
+		         layout_note.name, layout_note.fragments);
+	else
+		snprintf(out, size, "%s was copied in %d pieces. Neutrino and the OPL core start a game image in at most %d.\n"
+		         "The drive has no free space in one piece that large: defragment it on a PC.",
+		         layout_note.name, layout_note.fragments, GEN_LOADER_MAX_FRAGMENTS);
+	if (layout_note.count > 1)
+		snprintf(out + strlen(out), size - strlen(out), "\n(%d files like this in this paste.)", layout_note.count);
+	return 1;
+}
+
+/* After a game image was written without one reserved run (the volume had no free run that long):
+ * read its layout back and note it when a loader cannot take it. */
+static void copyCheckLayout(const char *out, const char *name)
+{
+	BdmfsLayout layout;
+	int fd = genOpen(out, FIO_O_RDONLY);
+
+	if (fd < 0) {  //the file just written cannot be opened again: its layout is unknown
+		layout_note.count++;
+		layout_note.fragments = fd;
+		snprintf(layout_note.name, sizeof(layout_note.name), "%s", name);
+		return;
+	}
+	if (genFileLayout(fd, out, &layout) && (layout.fragments < 0 || layout.fragments > GEN_LOADER_MAX_FRAGMENTS)) {
+		layout_note.count++;
+		layout_note.fragments = layout.fragments;
+		snprintf(layout_note.name, sizeof(layout_note.name), "%s", name);
+	}
+	genClose(fd);
+}
+
+/* A FAT or exFAT volume reports the size it holds for a file it closed: the copy must be that size. */
+static int copyCheckSize(const char *out, u64 size)
+{
+	iox_stat_t st;
+	int ret = genGetStat(out, &st);
+
+	if (ret < 0)
+		return ret;
+	return (((u64)st.hisize << 32) | st.size) == size ? 0 : -EIO;
 }
 
 /* The copy buffer size for a file of 'size' bytes from 'in' to 'out'.
@@ -800,6 +866,7 @@ int copy(char *outPath, const char *inPath, const FILEINFO *src, int recurses)
 	 * set on its copy after its contents are copied. */
 	static FILEINFO newfile;
 	static char progress[MAX_PATH * 4], inParty[MAX_NAME], outParty[MAX_NAME];
+	static char replace_target[MAX_PATH];  //a file level never recurses while it holds this
 	FILEINFO file = *src;
 	FILEINFO *files = NULL;
 	iox_stat_t iox_stat;
@@ -814,6 +881,7 @@ int copy(char *outPath, const char *inPath, const FILEINFO *src, int recurses)
 	CopyChunk chunk;
 	int buffCount = 1, buffIndex = 0;
 	int dummy;
+	int replacing = 0, reserved = 0;
 	int speed = 0;
 	int remain_time = -1, TimeDiff = 0;
 	int eta_sample_speed = -1, smooth_speed = -1, EtaTimeDiff = 0;
@@ -1427,7 +1495,22 @@ non_PSU_RESTORE_init:
 		genLimObjName(out, 0);                                //Limit dest file name
 		if (!strcmp(in, out)) { ret = COPY_KEPT_DESTINATION; goto copy_file_exit; }
 		filerCopyDiagStage("Opening destination");
-		dummy = genRemove(out);  // Upstream: remove the old file before creating its replacement.
+		/* On a FAT or exFAT volume a file being replaced stays until its replacement is complete:
+		 * the copy is written beside it and takes its name only after it was closed and checked.
+		 * Elsewhere (memory cards, network shares) the old file is removed first, as upstream. */
+		replacing = 0;
+		if (genIsBdmFatPath(out) && genGetStat(out, &iox_stat) >= 0 && !FIO_S_ISDIR(iox_stat.mode) &&
+		    strlen(out) + sizeof(COPY_REPLACE_SUFFIX) <= MAX_PATH &&
+		    strlen(strrchr(out, '/') != NULL ? strrchr(out, '/') : out) + sizeof(COPY_REPLACE_SUFFIX) <= 256) {
+			strcpy(replace_target, out);
+			strcat(out, COPY_REPLACE_SUFFIX);
+			replacing = 1;
+			if (genGetStat(out, &iox_stat) >= 0) {  //a file of that name is not ours to remove: replace as upstream
+				strcpy(out, replace_target);
+				replacing = 0;
+			}
+		}
+		dummy = genRemove(out);  // Upstream: remove the old file before creating its replacement (here a leftover sibling copy).
 		out_fd = genOpen(out, FIO_O_WRONLY | FIO_O_TRUNC | FIO_O_CREAT);
 		if (out_fd < 0) {
 			ret = out_fd;
@@ -1442,20 +1525,22 @@ non_PSU_RESTORE_init:
 	original_size = size;
 	copy_diag.total = size;
 	//Here the output file has been opened, indicated by 'out_fd'
-	if (PM_flag[recurses] != PM_PSU_BACKUP && size >= GEN_RESERVE_MIN_BYTES) {  //a .psu holds many entries
-		CopyReserve reserve = {out_fd, out, size, 0};
+	//Game and card images need one run at any size; a replacement is classified by its final name
+	if (PM_flag[recurses] != PM_PSU_BACKUP && (size >= GEN_RESERVE_MIN_BYTES || genIsLayoutSensitive(replacing ? replace_target : out))) {  //a .psu holds many entries
+		CopyReserve reserve = {out_fd, replacing ? replace_target : out, size, 0};
 
 		//Finding the run reads the allocation table, which can take seconds on a slow, full card
 		filerCopyDiagStage("Reserving space");
 		if (!DashFileProgress("Pasting file", file.name, size, size) || !DashFileTransferChunk(copyReserveRun, &reserve))
 			copyReserveRun(&reserve);
-		if (reserve.result < 0) {  //the volume failed: its allocation table may be half written
+		if (reserve.result < 0) {  //the volume failed, or cannot hold the file: do not write it
 			genClose(out_fd);
 			genRemove(out);
 			out_fd = -1;
 			ret = reserve.result;
 			goto copy_file_exit;
 		}
+		reserved = reserve.result;
 	}
 
 	buffSize = copyBufferSize(in, out, size);  //Determine the block size
@@ -1688,15 +1773,35 @@ copy_file_data_done:
 		if (trace_vmc_copy)
 			printf("[VMC_COPY] output close ret=%d out='%s' recurse=%d\n", dummy, out, recurses);
 #endif
-		if (dummy < 0)
+		if (dummy < 0) {
 			ret = dummy;
-		else if ((isPcCardCfPath(out) && !isPcCardCfOnline()) || (isPcCardCfPath(in) && !isPcCardCfOnline()))
+			if (genIsBdmFatPath(out))
+				genRemove(out);  //its size and allocation table may not be written: a copy of unknown integrity is not kept
+		} else if ((isPcCardCfPath(out) && !isPcCardCfOnline()) || (isPcCardCfPath(in) && !isPcCardCfOnline()))
 			ret = -EIO;
 		out_fd = -1;  //prevent dual closure attempt
 		if (ret >= 0 && !strncmp(out, "udpfs", 5))
 			ret = verifyUdpfsCopy(out, original_size, in);
+		if (ret >= 0 && genIsBdmFatPath(out) && (ret = copyCheckSize(out, original_size)) < 0)
+			genRemove(out);  //as after a failed chunk, a wrong copy is not kept
+		if (ret >= 0 && replacing) {
+			/* The copy is complete. Only now the old file goes, and the copy takes its name. If removal
+			 * or rename fails, the old file may already be unlinked (FatFs removes the directory entry
+			 * before freeing clusters), so never delete the completed sibling during cleanup. */
+			filerCopyDiagStage("Replacing destination");
+			replacing = 2;  //from here the copy is finished: never removed below
+			ret = genRemove(replace_target);
+			if (ret >= 0)
+				ret = genRenameNoReplace(out, replace_target);
+			if (ret >= 0) {
+				strcpy(out, replace_target);
+				replacing = 0;
+			}
+		}
 		if (ret < 0)
 			goto copy_file_exit;
+		if (genIsBdmFatPath(out) && reserved != 1 && genIsGameImage(out) && original_size > 0)
+			copyCheckLayout(out, file.name);
 	}
 
 	if (!strncmp(out, "mc", 2)) {                                 //Handle file copied to MC
@@ -1777,6 +1882,8 @@ copy_file_exit_mem_err:
 	if (out_fd >= 0) {
 		genClose(out_fd);
 	}
+	if (replacing == 1 && ret < 0)
+		genRemove(out);  //the file being replaced is still whole: its unfinished replacement goes
 	return ret;
 }
 //------------------------------

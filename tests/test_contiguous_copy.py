@@ -40,17 +40,25 @@ assert build.count('- bdmfs_fatfs_fork:bdmfs_fatfs\n') == 1
 # The file manager asks before the first write, never for a .psu being assembled, and both
 # large-file writers fall back to the ordinary write when the answer is no.
 copy = (root / 'src/filer_copy.c').read_text()
-ask = copy.index('if (PM_flag[recurses] != PM_PSU_BACKUP && size >= GEN_RESERVE_MIN_BYTES)')
+ask = copy.index('if (PM_flag[recurses] != PM_PSU_BACKUP && (size >= GEN_RESERVE_MIN_BYTES || genIsLayoutSensitive(replacing ? replace_target : out)))')
 assert copy.index('out_fd = genOpen(out, FIO_O_WRONLY | FIO_O_TRUNC | FIO_O_CREAT);') < ask
 assert ask < copy.index('while (size > 0) {  // ----- The main copying loop starts here')
 fileops = (root / 'src/filer_fileops.c').read_text()
 gen = fileops[fileops.index('int genReserveContiguous('):fileops.index('//endfunc genReserveContiguous')]
-assert 'int result = fileXioIoctl2(fd, BDMFS_IOCTL2_RESERVE, &size, sizeof(size), NULL, 0);' in gen
-assert 'return result == BDMFS_RESERVE_OK ? 1 : (result == -EIO ? -EIO : 0);' in gen
+assert 'result = fileXioIoctl2(fd, BDMFS_IOCTL2_RESERVE, &size, sizeof(size), NULL, 0);' in gen
+# Reserved, no free run (write in pieces), or a failure that must stop the copy: kept apart.
+assert 'if (result == -ENOSPC)\n\t\treturn GEN_RESERVE_NO_RUN;' in gen
+assert 'if (result == -EIO || result == -EFBIG)\n\t\treturn result;' in gen
+devices = fileops[fileops.index('int genIsBdmFatPath('):fileops.index('int genIsLayoutSensitive(')]
 for device in ('"mass"', '"usb"', '"ata"', '"mx4sio"', '"cf"', '"ilink"'):
-    assert device in gen, device
+    assert device in devices, device
 receiver = (root / 'src/pc_game_receiver.c').read_text()
-assert 'if (genReserveContiguous(out, dest, item->size) <= 0) {' in receiver
+reserve_step = receiver[receiver.index('reserved = genReserveContiguous(out, dest, item->size);'):]
+reserve_step = reserve_step[:reserve_step.index('return -1;')]
+assert 'reserved < 0 ||' in reserve_step and 'fileXioWrite(out, &zero, 1) != 1' in reserve_step
+assert 'fileXioLseek64(out, 0, SEEK_SET) != 0' in reserve_step and 'fileXioRemove(dest);' in reserve_step
+assert 'if (fileXioClose(out) < 0)\n\t\treturn -1;' in receiver
+assert 'fileSize(stage, &exists) == items[i].size' in receiver
 assert 'if (reserve.result < 0) {' in copy[ask:]
 
 with tempfile.TemporaryDirectory() as tmp:

@@ -28,6 +28,12 @@ digests = {name: hashlib.sha256(name.encode()).hexdigest() for name in notes.ASS
 body = notes.render(repo, revision, previous, 123, changes, digests)
 visible, details = body.split("<details>", 1)
 assert "## Downloads" in visible and "## Changelog" in visible
+assert "Modular%20picker-1c7181?style=for-the-badge" in visible
+assert "Latest%20Rolling-315c90?style=for-the-badge" in visible
+assert "DS34%20ELF-7a4582?style=for-the-badge" in visible
+assert "Full%20kit%20%26%20packages-23795c?style=for-the-badge" in visible
+assert "★ Standard" in visible
+assert "https://nathanneurotic.github.io/Launchstation/downloads.html" in visible
 assert "Recently merged pull requests" not in body and "Co-authored-by" not in body
 assert "SHA-256" not in visible and "Build verification and SHA-256 checksums" in details
 assert "does not establish hardware compatibility" in visible
