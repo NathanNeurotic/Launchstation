@@ -239,6 +239,15 @@ int menuTitleConsoleZoneMinutes(void)
 	return offset;
 }
 
+/* Non-zero when OSDSYS System Configuration holds a saved clock/zone record. */
+int menuTitleConsoleZoneInitialized(void)
+{
+	ConfigParam config;
+
+	GetOsdConfigParam(&config);
+	return config.version != 0;
+}
+
 /* A chosen time zone replaces the console's zone and summer time; the formats stay the console's. */
 static void readOsdClockFormats(int *use_12h, int *date_format, int *local_offset_minutes)
 {

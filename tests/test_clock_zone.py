@@ -77,4 +77,14 @@ with tempfile.TemporaryDirectory(prefix="clock-zone-") as d:
 assert 'strictClampInt(value, -720, 840, DASH_CLOCK_ZONE_CONSOLE)' in store and 'strictClampInt(value, 0, 1, 0)' in store and '"Dash_ClockZone = %d\\r\\n"' in store
 assert "dashCfg.clock_zone = DASH_CLOCK_ZONE_CONSOLE;" in store   # default: as before the setting existed
 assert settings.count("menuTitleClockZoneChanged();") == 3         # both rows and Discard
+_repo = pathlib.Path(__file__).resolve().parent.parent
+_main_title_h = (_repo / "include/main_title.h").read_text()
+_main_title_c = (_repo / "src/main_title.c").read_text()
+_dash_settings_c = (_repo / "src/dash_settings.c").read_text()
+assert "int menuTitleConsoleZoneInitialized(void);" in _main_title_h
+assert "menuTitleConsoleZoneInitialized(void)" in _main_title_c
+assert "menuTitleConsoleZoneInitialized()" in _dash_settings_c
+assert "OSDSYS System Configuration is unset, using Japan time" in _dash_settings_c
+assert "Time zone: Console (UTC%c%02d:%02d from OSDSYS)" in _dash_settings_c
+
 print("clock zone ok")

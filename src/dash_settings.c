@@ -3707,13 +3707,37 @@ static void runAction(int id)
 #ifdef ETH
 		case S_CLOCK_SYNC: {
 			char result[160];
+			char detail[224];
+			const char *detail_ptr = NULL;
 			int ok;
 			dashLoadingBegin("Synchronizing PS2 clock");
 			ok = dashClockSyncInternet(result, sizeof(result));
 			dashLoadingEnd();
+			if (ok) {
+				int idx = menuTitleClockZoneIndex(dashCfg.clock_zone);
+				int off = (idx == 0) ? menuTitleConsoleZoneMinutes() : dashCfg.clock_zone;
+				int abs_off = off < 0 ? -off : off;
+				if (idx == 0) {
+					if (!menuTitleConsoleZoneInitialized()) {
+						snprintf(detail, sizeof(detail),
+						         "Time zone: Console (UTC%c%02d:%02d; OSDSYS System Configuration is unset, using Japan time). Change Time zone below if your local zone differs.",
+						         off < 0 ? '-' : '+', abs_off / 60, abs_off % 60);
+					} else {
+						snprintf(detail, sizeof(detail),
+						         "Time zone: Console (UTC%c%02d:%02d from OSDSYS). Change Time zone below if your local zone differs.",
+						         off < 0 ? '-' : '+', abs_off / 60, abs_off % 60);
+					}
+				} else {
+					snprintf(detail, sizeof(detail),
+					         "Time zone: UTC%c%02d:%02d. Change Time zone below if your local zone differs.",
+					         off < 0 ? '-' : '+', abs_off / 60, abs_off % 60);
+				}
+				detail_ptr = detail;
+			}
 			dashModalMessage(ok ? DI_CHECK : DI_WARNING,
 			                 ok ? "PS2 clock synchronized" : "Clock synchronization failed",
-			                 result[0] ? result : (ok ? "The hardware clock was updated." : "No reliable Internet time was available."), NULL);
+			                 result[0] ? result : (ok ? "The hardware clock was updated." : "No reliable Internet time was available."),
+			                 detail_ptr);
 			break;
 		}
 #endif
