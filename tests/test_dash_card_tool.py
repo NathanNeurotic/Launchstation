@@ -146,7 +146,11 @@ for filename, ecc, title_id, game, header, tail in (
     if not ecc:
         save_menu = kind(run(p, "m3", "m3"), "MENU|SAVEDATA|")[0].split("|")
         assert save_menu[3].startswith("Copy to another card..."), save_menu
+        assert save_menu[4] == "!Move to another card...~arcade dongle images are read-only here", save_menu
         assert save_menu[6] == "!Delete from this card...~arcade dongle images are read-only here", save_menu
+        lines = run(A, "m3", "m0", "p" + p)
+        assert kind(lines, "MESSAGE|1|This card is read-only|Arcade dongle images are read-only here."), lines
+        assert not kind(lines, "CONFIRM|") and not kind(lines, "SAFETY|") and lines[-1].endswith("|writes=0"), lines
     assert sha(p) == before and lines[-1].endswith("|writes=0"), lines
     host(p).unlink()
 
@@ -646,6 +650,16 @@ p_snap = sha(P)
 lines = run(mix, "p" + P)                                                # batch import refuses it before asking
 assert kind(lines, "MESSAGE|1|Cannot use this card|Saves with sub-folders, and cards with ECC (.ps2, .vm2), can only be read here.") \
     and not kind(lines, "CONFIRM|") and sha(P) == p_snap, lines
+arc = "mass:/arc-import.mcd"
+ca = fx.Card(8, False)
+ca.add_save("ARCADESAVE", {"save.dat": b"data"})
+ca.root.append((fx.MODE_FILE, len(arcade_header + b"TITLE:NM00007"), ca.add_file(arcade_header + b"TITLE:NM00007"), "TITLE.TXT"))
+put(arc, ca.finish())
+arc_snap = sha(arc)
+lines = run(mix, "p" + arc)
+assert kind(lines, "MESSAGE|1|This card is read-only|Arcade dongle images are read-only here.") \
+    and not kind(lines, "CONFIRM|") and sha(arc) == arc_snap and lines[-1].endswith("|writes=0"), lines
+host(arc).unlink()
 lines = run(P, "m3")
 menu = kind(lines, "MENU|P.ps2|")[0].split("|")
 assert menu[3].startswith("!Import save...") and menu[4].startswith("Copy to a new card")
@@ -1180,6 +1194,32 @@ for k in range(1, 120):
 else:
     raise AssertionError("no write failure landed on the source card")
 shutil.rmtree(host("mass:/mv"))
+# an arcade dongle in All saves stays read-only when opened or batch-marked, and refuses batch copies to it
+ca = fx.Card(8, False)
+ca.add_save("ARCADESAVE", {"save.dat": b"data"})
+ca.root.append((fx.MODE_FILE, len(arcade_header + b"TITLE:NM00007"), ca.add_file(arcade_header + b"TITLE:NM00007"), "TITLE.TXT"))
+put("mass:/all/Z-ARC.mcd", ca.finish())
+arc_all_snap = sha("mass:/all/Z-ARC.mcd")
+rows_arc = all_rows()
+arc_row = next(i for i, d in enumerate(rows_arc) if d.startswith("Z-ARC.mcd: ARCADESAVE,"))
+lines = run("all:mass:/all", "m%d" % (arc_row + 1))
+arc_save_menu = kind(lines, "MENU|ARCADESAVE|")[0].split("|")
+assert arc_save_menu[3].startswith("Copy to another card..."), arc_save_menu
+assert arc_save_menu[4] == "!Move to another card...~arcade dongle images are read-only here", arc_save_menu
+assert arc_save_menu[6] == "!Delete from this card...~arcade dongle images are read-only here", arc_save_menu
+lines = run("all:mass:/all", "s" + str(arc_row + 1), "m0", "m-1", "m-1")
+menu = kind(lines, "MENU|1 marked save|")[0]
+assert "!Move to another card...~a marked save is on an arcade dongle image, which is read-only here" in menu, menu
+assert "!Delete...~a marked save is on an arcade dongle image, which is read-only here" in menu, menu
+c_arc_row = next(i for i, d in enumerate(rows_arc) if d == "sub/C.ps2: NOICON, 3 KB")
+lines = run("all:mass:/all", "s%d,%d" % (arc_row + 1, c_arc_row + 1), "m0", "m-1", "m-1")
+menu = kind(lines, "MENU|2 marked saves|")[0]
+assert "!Move to another card...~a marked save is on an ECC card or arcade dongle image, which is read-only here" in menu, menu
+f_row = next(i for i, d in enumerate(rows_arc) if d.startswith("F.mcd: "))
+lines = run("all:mass:/all", "s" + str(f_row + 1), "m0", "m0", "pmass:/all/Z-ARC.mcd")
+assert kind(lines, "MESSAGE|1|This card is read-only|Arcade dongle images are read-only here."), lines
+assert not kind(lines, "CONFIRM|") and not kind(lines, "SAFETY|") and sha("mass:/all/Z-ARC.mcd") == arc_all_snap \
+    and lines[-1].endswith("|writes=0"), lines
 # nothing to show
 host("mass:/empty").mkdir()
 lines = run("all:mass:/empty")

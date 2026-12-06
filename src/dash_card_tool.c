@@ -155,6 +155,18 @@ static int ctClose(CardIo *io)
 	return r < 0 ? MCV_ERR_IO : MCV_OK;
 }
 
+static const char cardEccReadOnly[] = "cards with ECC (.ps2, .vm2) are read-only here";
+static const char arcadeReadOnly[] = "arcade dongle images are read-only here";
+
+static const char *ctViewReadOnly(void)
+{
+	McViewArcade arcade;
+
+	if (mcViewGetArcade(&ct_view, &arcade) == 1)
+		return arcadeReadOnly;
+	return ct_view.page_stride == 512u ? NULL : cardEccReadOnly;
+}
+
 static const char *ctError(int r)
 {
 	switch (r) {
@@ -207,8 +219,22 @@ static int ctWritable(const char *path)
 		return 0;
 	}
 	switch (mmceCardMaybeServed(path)) {
-		case MMCE_SERVED_NO:
+		case MMCE_SERVED_NO: {
+			CardIo io;
+			McViewArcade arcade;
+			int is_arcade;
+
+			if (ctOpen(&io, path, 0) != MCV_OK)
+				return 1; /* caller reports unreadable or non-card image */
+			is_arcade = mcViewGetArcade(&ct_view, &arcade) == 1;
+			ctClose(&io);
+			if (is_arcade) {
+				dashModalMessage(DI_WARNING, "This card is read-only",
+				                 "Arcade dongle images are read-only here.", path);
+				return 0;
+			}
 			return 1;
+		}
 		case MMCE_SERVED_YES:
 			dashModalMessage(DI_WARNING, "This card is in use",
 			                 "The MMCE device is serving this card to the console right now, or a card with exactly the same contents that cannot be told apart from it. Switch to another card first, or copy the save to a different card.",
@@ -353,6 +379,7 @@ int dashCardSafetyCopyBuffer(const char *image, const uint8_t *buf, uint32_t len
 static int ctPrecheck(const char *image, const McSaveData *s)
 {
 	CardIo io;
+	McViewArcade arcade;
 	uint32_t freec, total;
 	char name[33];
 	int r;
@@ -360,7 +387,7 @@ static int ctPrecheck(const char *image, const McSaveData *s)
 	r = ctOpen(&io, image, 0);
 	if (r != MCV_OK)
 		return r;
-	if (ct_view.page_stride != 512u)
+	if (ct_view.page_stride != 512u || mcViewGetArcade(&ct_view, &arcade) == 1)
 		r = MCW_ERR_UNSUPPORTED;
 	if (r == MCV_OK)
 		r = mcViewFreeClusters(&ct_view, &freec, &total);
@@ -1988,11 +2015,8 @@ static int ctSaveMenu(const char *image, const McViewSave *sv, const char *title
 	return r;
 }
 
-static const char cardEccReadOnly[] = "cards with ECC (.ps2, .vm2) are read-only here";
-
 void dashCardTool(const char *image)
 {
-	static const char arcadeReadOnly[] = "arcade dongle images are read-only here";
 	static const char arcadeCopy[] = "use the File Browser to copy the whole dongle image";
 	CardIo io;
 	McViewArcade arcade;
@@ -2095,7 +2119,7 @@ void dashCardTool(const char *image)
 
 typedef struct {
 	char path[MAX_PATH];
-	int writable;
+	const char *read_only;
 } CtAnyCard;
 
 typedef struct {
@@ -2198,12 +2222,12 @@ static int ctAllRead(const char *folder, CtAnyCard *cards, int ncards, CtAnySave
 		return -1;
 	for (c = 0; c < ncards; c++) {
 		dashLoadingStatus(ctBaseName(cards[c].path), c, ncards);
-		cards[c].writable = 0;
+		cards[c].read_only = cardEccReadOnly;
 		if (ctOpen(&io, cards[c].path, 0) != MCV_OK) {
 			(*bad)++;
 			continue;
 		}
-		cards[c].writable = ct_view.page_stride == 512u;
+		cards[c].read_only = ctViewReadOnly();
 		k = mcViewListSaves(&ct_view, saves, CT_ALL_SAVES - n, &got);
 		ctClose(&io);
 		if (k < 0) {
@@ -2468,7 +2492,7 @@ static int ctAllBatch(const char *folder, const CtAnyCard *cards, int ncards, co
 	char(*safety)[MAX_PATH];
 	char dest[MAX_PATH], dsafety[MAX_PATH], body[640], title[48], first[33] = "", what[64];
 	const char *ro = NULL, *fail_safety = NULL, *step_safety = NULL;
-	int nmarked = 0, i, c, r, act, move, done = 0, skipped = 0, same = 0, failed = 0, left = 0, first_r = MCV_OK;
+	int nmarked = 0, ro_ecc = 0, ro_arcade = 0, i, c, r, act, move, done = 0, skipped = 0, same = 0, failed = 0, left = 0, first_r = MCV_OK;
 	int from = -1;
 
 	for (i = 0; i < n; i++)
@@ -2476,12 +2500,20 @@ static int ctAllBatch(const char *folder, const CtAnyCard *cards, int ncards, co
 			if (from < 0)
 				from = list[i].card;
 			nmarked++;
-			if (!cards[list[i].card].writable)
-				ro = "a marked save is on a card with ECC (.ps2, .vm2), which is read-only here";
+			if (cards[list[i].card].read_only == arcadeReadOnly)
+				ro_arcade = 1;
+			else if (cards[list[i].card].read_only != NULL)
+				ro_ecc = 1;
 		}
 	snprintf(title, sizeof(title), all ? "All %d saves" : "%d marked save%s", nmarked, nmarked == 1 ? "" : "s");
 	if (all)
 		ro = "mark saves with Square first";
+	else if (ro_arcade && ro_ecc)
+		ro = "a marked save is on an ECC card or arcade dongle image, which is read-only here";
+	else if (ro_arcade)
+		ro = "a marked save is on an arcade dongle image, which is read-only here";
+	else if (ro_ecc)
+		ro = "a marked save is on a card with ECC (.ps2, .vm2), which is read-only here";
 	items[0].icon = DI_FILE;
 	items[0].label = "Copy to another card...";
 	items[0].detail = all ? ro : "verified; that card gets one safety copy first";
@@ -2722,7 +2754,7 @@ void dashCardAllSaves(const char *folder)
 			{
 				CtAnySave s = list[r - 1];
 
-				if (ctSaveMenu(cards[s.card].path, &s.sv, s.title, cards[s.card].writable ? NULL : cardEccReadOnly) >= 0)
+				if (ctSaveMenu(cards[s.card].path, &s.sv, s.title, cards[s.card].read_only) >= 0)
 					break;
 			}
 		}
