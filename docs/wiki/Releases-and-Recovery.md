@@ -20,6 +20,10 @@ Every ZIP name ends with the build number (the commit count). The release title 
 
 A standard install folder has `LAUNCHSTATION.ELF`, `title.cfg`, `APPINFO.PBT`, `WLE-UPDATE-CA.PEM`, `BGM.ADP`, `icon.sys`, `list.icn`, `copy.icn` and `del.icn`. The DS package has `LAUNCHSTATION-DS.ELF` and its own `APP_LAUNCHSTATION-DS` folder. ZIP and PSU contents are identical and the ELFs are packed. Keep customized configuration and sidecar files when upgrading.
 
+### Modular variants (`modular` release)
+
+The [Modular prerelease](https://github.com/NathanNeurotic/Launchstation/releases/tag/modular) carries **62 modular variants** (`CORE` plus feature combinations of `NT` network/updates, `DS` DualShock, `MM` MMCE, `MX` MX4SIO, `PX` PSX DESR storage, and `IL` i.LINK; the full `NTMMMXPXIL` and `NTDSMMMXPXIL` builds ship on `latest`), packaged as `APP_LAUNCHSTATION-<code>.zip`/`.psu` and `LAUNCHSTATION-<code>.ELF`. Only `NT`-enabled modular variants include the in-app updater and publish revisioned updater packages (`modular`); builds without `NT` update manually.
+
 ## How the rolling release is published
 
 `.github/workflows/compile.yml` (Automated-Build) runs on every push to `master`/`main`, on pull requests and on manual dispatch.

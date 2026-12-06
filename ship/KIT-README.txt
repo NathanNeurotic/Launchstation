@@ -30,9 +30,14 @@ same app plus the companions.
                             IOPRP.IMG where your POPStarter build asks for it)
                             beside POPSTARTER.ELF; they are not included and
                             cannot be redistributed.
-                            usbd.irx.udpfs is Okeanos' UDPFS Assault 1.0.1 (network
-                            VCDs, .cue + .bin games, PATHMAP.INI); usbhdfsd.irx.ilink
-                            is the i.LINK driver pair's second half. Ember (EMBER/)
+                            CHEATS.TXT is POPStarter's cheat list template from
+                            RiptOPL's POPS/ package (used by POPStarter itself;
+                            Launchstation does not apply PS2RD .cht files).
+                            usbd.irx.udpfs is Okeanos' (Okeanos86/BDMAssault)
+                            UDPFS Assault 1.0.1 network VCD driver (for RiptOPL/
+                            POPStarter over UDPFS: network VCDs, .cue + .bin
+                            games, PATHMAP.INI); usbhdfsd.irx.ilink is the
+                            i.LINK driver pair's second half. Ember (EMBER/)
                             does not use these pairs.
                             UDPFS-NOTICES/ carries the UDPFS driver licences and
                             Okeanos' own notices, config examples and PATHMAP.INI.
