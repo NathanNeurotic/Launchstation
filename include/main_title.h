@@ -16,6 +16,7 @@ int menuTitleClockZoneCount(void);
 int menuTitleClockZoneMinutes(int index);
 int menuTitleClockZoneIndex(int minutes);
 int menuTitleConsoleZoneMinutes(void);
+int menuTitleConsoleZoneInitialized(void);
 void menuTitleClockZoneChanged(void);
 int menuTitleSoftwareClockActive(void);
 /* Checkpoint the running software clock without restarting its second. */
