@@ -255,4 +255,122 @@ with tempfile.TemporaryDirectory(prefix="hdd-existing-hosd-") as temp:
             assert b"boot_auto = $HOSDSYS" in (w / "__sysconf/osdmenu/OSDMBR.CNF").read_bytes()
             assert (w / "__system/osd100/TEXIMAGE").read_bytes() == b"OSD fixture " * 50
 
+# Test existing-drive MBR backup validation and non-overlapping MBR upgrade in hdd_format_ps2.c.
+fmt_src = (root / "src/hdd_format_ps2.c").read_text()
+mbr_fns = fmt_src[fmt_src.index("static int sessionPointerMatches("):fmt_src.index("static int zeroDisk(")]
+mbr_payload = b"\x01\x00\x00\x04" + b"\x3c" * (66048 - 4)
+mbr_sha1 = hashlib.sha1(f"blob {len(mbr_payload)}\0".encode() + mbr_payload).hexdigest()
+mbr_code = r'''
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "hdd_format.h"
+#include "hdd_install.h"
+#include "save_sign.h"
+typedef int64_t s64;
+typedef struct { uint32_t start, size; } hddSetOsdMBR_t;
+#define MAX_PATH 1025
+#define FIO_O_RDONLY O_RDONLY
+#define FIO_O_WRONLY O_WRONLY
+#define FIO_O_CREAT O_CREAT
+#define FIO_O_EXCL O_EXCL
+#define HDIOC_STATUS 1
+#define HDIOC_TOTALSECTOR 2
+#define HDIOC_SETOSDMBR 3
+#define HF_INSTALL_BEGIN 6
+#define HF_FLUSH 4
+#define HF_FINISH 5
+static struct { uint32_t sectors, write_limit; } packet;
+static unsigned char disk[262144u * 512u];
+static unsigned writes, activated;
+static char mbr_file[512], bak_file[512];
+static int genOpen(const char *p, int m) { return open(p, m, 0600); }
+static s64 genLseek(int fd, s64 o, int w) { return (s64)lseek(fd, (off_t)o, w); }
+static int genRead(int fd, void *b, unsigned n) { return (int)read(fd, b, n); }
+static int genWrite(int fd, const void *b, unsigned n) { return (int)write(fd, b, n); }
+static int genClose(int fd) { return close(fd); }
+static int genRemove(char *p) { return unlink(p) < 0 ? -errno : 0; }
+static int call(int cmd, uint32_t lba, unsigned count, unsigned send, unsigned recv) { (void)cmd; (void)lba; (void)count; (void)send; (void)recv; return 0; }
+static int readDisk(void *ctx, uint32_t lba, unsigned count, void *data) {
+    (void)ctx;
+    if (lba + count > 262144u) return -EINVAL;
+    memcpy(data, disk + (size_t)lba * 512u, (size_t)count * 512u);
+    return 0;
+}
+static int writeDisk(void *ctx, uint32_t lba, unsigned count, const void *data) {
+    (void)ctx;
+    assert(lba >= 8192u && lba + count <= 262144u);
+    writes++;
+    memcpy(disk + (size_t)lba * 512u, data, (size_t)count * 512u);
+    return 0;
+}
+static int readApa(void *ctx, uint32_t lba, void *data) { return readDisk(ctx, lba, 1, data); }
+static int readSessionSector(void *ctx, uint32_t lba, void *data) { return readDisk(ctx, lba, 1, data); }
+int hddApaLimit(HddFsReadSector read, void *ctx, uint32_t total, uint32_t *limit) { (void)read; (void)ctx; (void)total; *limit = 262144u; return 0; }
+int hddProbeFilesystem(HddFsReadSector read, void *ctx, uint32_t sectors, unsigned *fs) { (void)read; (void)ctx; (void)sectors; *fs = HDD_FS_APA; return 0; }
+static int fileXioDevctl(const char *p, int cmd, const void *data, unsigned size, void *out, unsigned outsize) {
+    (void)p; (void)out; (void)outsize;
+    if (cmd == HDIOC_STATUS) return 0;
+    if (cmd == HDIOC_TOTALSECTOR) return (int)(sizeof(disk) / 512u);
+    if (cmd == HDIOC_SETOSDMBR) {
+        const hddSetOsdMBR_t *info = data;
+        assert(size == sizeof(*info));
+        memcpy(disk + 304, &info->start, 4);
+        memcpy(disk + 308, &info->size, 4);
+        activated++;
+        return 0;
+    }
+    return -EINVAL;
+}
+void hddInstallLog(const char *fmt, ...) { (void)fmt; }
+void hddInstallStatus(const char *s, int done, int total) { (void)s; (void)done; (void)total; }
+void hddInstallProgress(const char *s, int done, int total) { (void)s; (void)done; (void)total; }
+@@MBR_FNS@@
+int main(int argc, char **argv) {
+    (void)argc;
+    snprintf(mbr_file, sizeof(mbr_file), "%s", argv[1]);
+    snprintf(bak_file, sizeof(bak_file), "%s", argv[2]);
+    uint32_t old_start = 8192u, old_sectors = 128u;
+    int started = 0;
+    memset(disk, 0, sizeof(disk));
+    memcpy(disk + 304, &old_start, 4);
+    memcpy(disk + 308, &old_sectors, 4);
+    for (uint32_t i = 0; i < old_sectors; i++) memset(disk + (size_t)(old_start + i) * 512u, 0xa5, 512u);
+    int bfd = open(bak_file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    assert(bfd >= 0 && write(bfd, "short", 5) == 5 && close(bfd) == 0);
+    assert(hddBackupExistingMbr(old_start, old_sectors, bak_file) == 1);
+    bfd = open(bak_file, O_RDONLY);
+    assert(bfd >= 0 && lseek(bfd, 0, SEEK_END) == (off_t)(old_sectors * 512u) && close(bfd) == 0);
+    assert(hddInstallExistingMbr(mbr_file, "0000000000000000000000000000000000000000", &started) == -EIO);
+    assert(!activated);
+    for (uint32_t i = 0; i < old_sectors; i++)
+        for (int b = 0; b < 512; b++) assert(disk[(size_t)(old_start + i) * 512u + b] == 0xa5);
+    assert(hddInstallExistingMbr(mbr_file, "@@MBR_SHA1@@", &started) == 0 && activated == 1);
+    uint32_t new_start = 0, new_sectors = 0;
+    memcpy(&new_start, disk + 304, 4);
+    memcpy(&new_sectors, disk + 308, 4);
+    assert(new_start == old_start + old_sectors && new_sectors == 66048u / 512u);
+    for (uint32_t i = 0; i < old_sectors; i++)
+        for (int b = 0; b < 512; b++) assert(disk[(size_t)(old_start + i) * 512u + b] == 0xa5);
+    unsigned w_before = writes;
+    assert(hddInstallExistingMbr(mbr_file, "@@MBR_SHA1@@", &started) == 0 && writes == w_before && activated == 1);
+    return 0;
+}
+'''.replace("@@MBR_FNS@@", mbr_fns).replace("@@MBR_SHA1@@", mbr_sha1)
+
+with tempfile.TemporaryDirectory(prefix="hdd-mbr-safety-") as td:
+    tp = Path(td)
+    (tp / "test.c").write_text(mbr_code)
+    (tp / "mbr.bin").write_bytes(mbr_payload)
+    subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root / "include"),
+                    str(tp / "test.c"), str(root / "src/hdd_install_existing.c"),
+                    str(root / "src/hdd_install_plan.c"), str(root / "src/save_sign.c"),
+                    "-o", str(tp / "test")], check=True)
+    subprocess.run([str(tp / "test"), str(tp / "mbr.bin"), str(tp / "mbr.bak")], check=True, timeout=10)
+
 print("PASS: existing-drive layout classification, config preservation, backup retention, and HOSDMenu copy/repair")

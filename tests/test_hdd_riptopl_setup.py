@@ -58,7 +58,8 @@ static int map(const char *p, char *out, size_t cap) {
 }
 static int genOpen(const char *p, int mode) { char path[4096]; int r = map(p, path, sizeof(path)); return r < 0 ? r : open(path, mode, 0600); }
 static int genRead(int fd, void *p, unsigned n) { if (n > 97) n = 97; return (int)read(fd, p, n); }
-static int genWrite(int fd, const void *p, unsigned n) { if (n > 31) n = 31; return (int)write(fd, p, n); }
+static int fail_write_calls;
+static int genWrite(int fd, const void *p, unsigned n) { if (fail_write_calls > 0 && --fail_write_calls == 0) return -EIO; if (n > 31) n = 31; return (int)write(fd, p, n); }
 #define genLseek lseek
 #define genClose close
 static int genMkdir(const char *p, int mode) { char path[4096]; int r = map(p, path, sizeof(path)); return r < 0 ? r : mkdir(path, (mode_t)mode) < 0 ? -errno : 0; }
@@ -100,9 +101,16 @@ static int hddCreatePfsExtent(unsigned mb, const char *name) {
 }
 static int hddFormatPfs(const char *p) { iox_stat_t st; assert(!fileXioGetStat(p, &st)); return 0; }
 static int fileXioRename(const char *from, const char *to) {
-    char a[2048], b[2048];
-    snprintf(a, sizeof(a), "%s/%s", work, from + 5);
-    snprintf(b, sizeof(b), "%s/%s", work, to + 5);
+    char a[4096], b[4096];
+    if (!strncmp(from, "hdd0:", 5)) {
+        snprintf(a, sizeof(a), "%s/%s", work, from + 5);
+        snprintf(b, sizeof(b), "%s/%s", work, to + 5);
+    } else {
+        int r = map(from, a, sizeof(a));
+        if (r < 0) return r;
+        r = map(to, b, sizeof(b));
+        if (r < 0) return r;
+    }
     if (!access(b, F_OK)) return -EEXIST;
     return rename(a, b) < 0 ? -errno : 0;
 }
@@ -164,6 +172,11 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1] + strlen(argv[1]) - 8, "bad-hash")) {
         in.hashes[HI_EXTRAS][0] ^= 1;
         assert(hddInstallRiptoplApply(&in, &state, update_pp) == -EIO && !mounts && !partitions && !injects);
+        return 0;
+    }
+    if (!strcmp(argv[1] + strlen(argv[1]) - 9, "fail-menu")) {
+        fail_write_calls = 1;
+        assert(hddInstallRiptoplApply(&in, &state, update_pp) == -EIO && !mounts);
         return 0;
     }
     assert(hddInstallRiptoplApply(&in, &state, update_pp) == 0 && !mounts);
@@ -251,5 +264,16 @@ with tempfile.TemporaryDirectory(prefix="hdd-riptopl-setup-") as temp:
     seed(w3)
     subprocess.run([str(d / "test"), str(w3), "2", str(w3 / "dep.txt"), str(w3 / "lman.txt"), "1"], check=True, timeout=10)
     assert not (w3 / "ata/Ember").exists() and not (w3 / "PP.LAUNCHER").exists()
+
+    # 4) Failed OSDMENU.CNF.tmp write preserves live OSDMENU.CNF and removes .tmp
+    w4 = d / "fail-menu"
+    seed(w4)
+    (w4 / "__sysconf/osdmenu").mkdir()
+    orig_menu = b"name_OSDSYS_ITEM_1 = wLE\npath1_OSDSYS_ITEM_1 = mc0:/BOOT/BOOT.ELF\n"
+    (w4 / "__sysconf/osdmenu/OSDMENU.CNF").write_bytes(orig_menu)
+    (w4 / "__sysconf/osdmenu/OSDMENU.CNF.bak").write_bytes(orig_menu)
+    subprocess.run([str(d / "test"), str(w4), "2", str(w4 / "dep.txt"), str(w4 / "lman.txt"), "0"], check=True, timeout=10)
+    assert (w4 / "__sysconf/osdmenu/OSDMENU.CNF").read_bytes() == orig_menu
+    assert not (w4 / "__sysconf/osdmenu/OSDMENU.CNF.tmp").exists()
 
 print("PASS: idempotent RiptOPL setup/update, settings/menu preservation, PP.LAUNCHER in-place update, and hash rejection")

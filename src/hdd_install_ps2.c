@@ -1472,14 +1472,35 @@ static int copyPfsFile(const char *src, const char *dst, int excl)
 
 static int writeTextFile(const char *path, const char *text, size_t len, int replace)
 {
-    int fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | (replace ? FIO_O_TRUNC : FIO_O_EXCL)), ret;
+    char tmp[MAX_PATH], old[MAX_PATH];
+    int fd, ret;
+
+    if (!replace || !pathIsRegular(path)) {
+        fd = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | (replace ? FIO_O_TRUNC : FIO_O_EXCL));
+        if (fd < 0) return fd;
+        ret = closeResult(fd, writeAll(fd, text, (unsigned)len));
+        if (ret < 0) {
+            snprintf(old, sizeof(old), "%s", path);
+            genRemove(old);
+        }
+        return ret;
+    }
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return -ENAMETOOLONG;
+    fd = genOpen(tmp, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
     if (fd < 0) return fd;
     ret = closeResult(fd, writeAll(fd, text, (unsigned)len));
     if (ret < 0) {
-        char remove[MAX_PATH];
-        snprintf(remove, sizeof(remove), "%s", path);
-        genRemove(remove);
+        genRemove(tmp);
+        return ret;
     }
+    snprintf(old, sizeof(old), "%s", path);
+    ret = genRemove(old);
+    if (ret < 0) {
+        if (pathIsRegular(path)) genRemove(tmp);
+        return ret;
+    }
+    ret = fileXioRename(tmp, path);
+    if (ret < 0 && pathIsRegular(path)) genRemove(tmp);
     return ret;
 }
 
