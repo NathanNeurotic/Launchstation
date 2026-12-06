@@ -105,6 +105,18 @@ int main(int argc,char **argv) {
     HddInstall in={.flags=7,.jail=1};const char *phase="metadata";int ret;
     assert(argc==4);work=argv[1];failure=argv[2];in.game_launcher=atoi(argv[3]);
     strcpy(in.stage,"ata0:/stage");strcpy(in.ca_path,"fixture.pem");memset(in.commit,'a',40);
+    if(!strncmp(failure,"update-",7)){
+        /* Update PSBBN DP: only the kernel for the Enter choice and both textures. */
+        in.flags|=HDD_INSTALL_UPDATE;in.enter=failure[7];
+        ret=updateMetadata(&in);
+        if(ret>=0)ret=downloadLaunchers(&in,&phase,0,downloadBytes(&in));
+        assert(!ret&&in.launcher_count==3&&downloads==3&&requests==1);
+        assert(!strcmp(in.launcher_files[0].path,in.enter=='O'?"scripts/assets/kernel/vmlinux_jpn":"scripts/assets/kernel/vmlinux")||
+               !strcmp(in.launcher_files[1].path,in.enter=='O'?"scripts/assets/kernel/vmlinux_jpn":"scripts/assets/kernel/vmlinux")||
+               !strcmp(in.launcher_files[2].path,in.enter=='O'?"scripts/assets/kernel/vmlinux_jpn":"scripts/assets/kernel/vmlinux"));
+        for(unsigned i=0;i<3;i++)assert(strcmp(in.launcher_files[i].path,in.enter=='O'?"scripts/assets/kernel/vmlinux":"scripts/assets/kernel/vmlinux_jpn"));
+        free(in.launcher_files);return 0;
+    }
     ret=launcherMetadata(&in);
     if(ret>=0)ret=downloadLaunchers(&in,&phase,0,downloadBytes(&in));
     if(!strcmp(failure,"unmapped"))assert(ret<0&&downloads==0);
@@ -186,6 +198,21 @@ with tempfile.TemporaryDirectory(prefix="hdd-installer-launchers-") as directory
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(entries))
             subprocess.run([str(d / "test"), str(work), failure, str(choice)], check=True, timeout=10)
+    for enter in "XO":
+        work = d / f"update-{enter}"
+        listing = []
+        for name in ("vmlinux", "vmlinux_jpn", "o.tm2", "x.tm2", "README.md"):
+            data = (name * 7).encode()
+            path = work / "remote/scripts/assets/kernel" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            listing.append({"name": name, "type": "file", "size": len(data),
+                            "sha": hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()})
+        (work / "stage").mkdir(parents=True)
+        (work / "api/scripts/assets").mkdir(parents=True)
+        (work / "api/scripts/assets/kernel.json").write_text(json.dumps(listing))
+        subprocess.run([str(d / "test"), str(work), f"update-{enter}", "2"], check=True, timeout=10)
+    print("PASS: Update PSBBN DP stages only the kernel for the chosen Enter button and both button textures")
     print("PASS: pinned launcher discovery, both defaults, staged digest and ELF header checks, short I/O, download errors and bounded/restricted metadata")
     # Run the actual PATINFO writer, including the optional NHDDL argument,
     # against a raw-write facade that only inspects memory.

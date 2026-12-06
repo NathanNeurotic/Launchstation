@@ -139,9 +139,10 @@ int main(int argc,char **argv){
  int size=hddInstallResumeEncode(&in,&actual,22,buffer,sizeof(buffer));assert(size>24);
  assert(!hddInstallResumeDecode(&out,&p,&seq,buffer,size)&&seq==22&&out.launcher_count==1);
  assert(!strcmp(out.launcher_files[0].path,in.launcher_files[0].path));hddInstallRelease(&out);memset(&out,0,sizeof(out));
- memcpy(copy,buffer,size-4);
- put32(copy+8,2);put32(copy+16,size-4);put32(copy+20,checksum(copy,size-4));
- assert(!hddInstallResumeDecode(&out,&p,&seq,copy,size-4)&&!out.pfs_intent&&seq==22);
+ int v2_size=size-4-sizeof(in.linux_archive_item);
+ memcpy(copy,buffer,v2_size);
+ put32(copy+8,2);put32(copy+16,v2_size);put32(copy+20,checksum(copy,v2_size));
+ assert(!hddInstallResumeDecode(&out,&p,&seq,copy,v2_size)&&!out.pfs_intent&&seq==22);
  hddInstallRelease(&out);memset(&out,0,sizeof(out));
  for(int n=0;n<size;n++)assert(hddInstallResumeDecode(&out,&p,&seq,buffer,n)<0&&!out.launcher_files);
  for(int n=0;n<size;n++){
@@ -161,6 +162,23 @@ int main(int argc,char **argv){
   strcpy(in.launcher_files[0].path,bad[i]);assert(hddInstallResumeEncode(&in,&actual,1,buffer,sizeof(buffer))<0);
  }
  hddInstallRelease(&in);
+ original(&in,1);in.flags=15;in.manifest_ready=1;memset(in.commit,'a',40);
+ in.music_mb=in.contents_mb=in.linux_home_mb=1024;
+ strcpy(in.language.code,"eng");strcpy(in.language.name,"English");
+ strcpy(in.archive_item,"psbbn-definitive-patch-v5");
+ assert(hddInstallResumeEncode(&in,&actual,24,buffer,sizeof(buffer))<0);
+ strcpy(in.linux_archive_item,"psbbn-definitive-patch-v4.1");
+ size=hddInstallResumeEncode(&in,&actual,24,buffer,sizeof(buffer));assert(size>24);
+ assert(!hddInstallResumeDecode(&out,&p,&seq,buffer,size)&&seq==24);
+ assert(!strcmp(out.linux_archive_item,in.linux_archive_item));
+ hddInstallRelease(&out);memset(&out,0,sizeof(out));
+ /* A legacy journal resolved Linux from the same item as the other archives. */
+ int v3_size=size-sizeof(in.linux_archive_item);
+ memcpy(copy,buffer,v3_size);
+ put32(copy+8,3);put32(copy+16,v3_size);put32(copy+20,checksum(copy,v3_size));
+ assert(!hddInstallResumeDecode(&out,&p,&seq,copy,v3_size)&&seq==24);
+ assert(!strcmp(out.linux_archive_item,in.archive_item));
+ hddInstallRelease(&out);
  puts("PASS: durable checkpoints, log-independent Resume visibility, numbered staging, committed cleanup, ownership and restricted runtime paths");
 }
 '''

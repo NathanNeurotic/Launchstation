@@ -121,7 +121,7 @@ targets:
       - iop/ps2hdd_osd/apa.c
       - iop/ps2hdd_osd/journal.c
       - iop/ps2hdd_osd/free.c
-    include_dirs: [iop/ps2hdd_osd]
+    include_dirs: [iop/ps2hdd_osd, include]
     imports_lst: iop/ps2hdd_osd/imports.lst
     defines:
       - APA_OSD_VER
@@ -594,11 +594,14 @@ targets:
       - src/hdd_app.c
       - src/dash_hdd_app.c
       - src/hdd_apa_boundary.c
+      - src/hdd_part_dates.c
+      - src/cdvd_rip.c
       - src/hdd_format.c
       - src/hdd_format_recovery.c
       - src/hdd_format_upcase.c
       - src/hdd_format_ps2.c
       - src/hdd_install_plan.c
+      - src/hdd_install_existing.c
       - src/save_archive.c
       - src/save_lzari.c
       - src/save_sign.c
@@ -681,6 +684,7 @@ targets:
       - src/dash_jpeg.c
       - src/dash_editor.c
       - src/dash_hdd.c
+      - src/dash_cdvd_rip.c
       - src/dash_browser.c
       - src/dash_exploit.c
       - src/embed_blobs.S

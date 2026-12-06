@@ -72,6 +72,9 @@ jobs:
           python3 tests/test_pccf_fs.py
           python3 tests/test_copy_short_io.py
           python3 tests/test_copy_pipeline.py
+          python3 tests/test_hdd_osd_save_attr.py
+          python3 tests/test_hdd_part_dates.py
+          python3 tests/test_cdvd_rip.py
           python3 tests/test_contiguous_copy.py
           python3 tests/test_bdmfs_frag_walk.py
           python3 tests/test_move_manifest.py
@@ -163,6 +166,9 @@ jobs:
           python3 tests/test_picker_multiselect.py
           python3 tests/test_hdd_format_ui.py
           python3 tests/test_hdd_installer.py
+          python3 tests/test_ext2_update.py
+          python3 tests/test_hdd_psbbn_update_plan.py
+          python3 tests/test_hdd_psbbn_update.py
           python3 tests/test_zip_extract_here.py
           python3 tests/test_mc_icon3d.py
           python3 tests/test_hdd_installer_finish.py
@@ -183,6 +189,8 @@ jobs:
           python3 tests/test_hdd_installer_transport.py
           python3 tests/test_hdd_installer_log.py
           python3 tests/test_hdd_installer_log_view.py
+          python3 tests/test_hdd_existing_hosd.py
+          python3 tests/test_hdd_riptopl_setup.py
           python3 tests/test_zack_oct_2026.py
           python3 tests/test_wallpaper_docs.py
           python3 tests/test_r3z_oct15_backport.py

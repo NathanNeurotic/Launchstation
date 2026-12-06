@@ -142,7 +142,14 @@ enum {
 	HOP_ENABLE_BOOT_FLAG,
 	HOP_READ_BOOT_FLAG,
 	HOP_DP_REPAIR,
-	HOP_DISK_ID_REPAIR
+	HOP_DISK_ID_REPAIR,
+	HOP_EXISTING_INSPECT,
+	HOP_EXISTING_HOSD,
+	HOP_RIPTOPL_SETUP,
+	HOP_DATES_LIST,
+	HOP_DATES_SAVE,
+	HOP_PSBBN_CHECK,
+	HOP_PSBBN_UPDATE
 };
 
 typedef struct
@@ -168,10 +175,16 @@ typedef struct
 	/* inject */
 	char source_dir[MAX_PATH];
 	int pfs_copied, pfs_error;
+	/* partition dates */
+	int64_t now;
+	int count;
 	/* header list */
 	HddHeaderSourcePartition *sources;
 	int nsources, invalid;
 	int abandoned;
+	HddExistingState existing;
+	unsigned existing_launcher;
+	char text[1024]; /* PSBBN DP's version.txt */
 } HddJob;
 
 /* Match File Browser: retain up to MOUNT_LIMIT partitions, reuse the first
@@ -401,20 +414,32 @@ static int pfsProbeClose(int temporary, int result)
     return result;
 }
 
-static void systemAppRun(HddJob *j)
+int dashHddSystemFile(const char *relative_path)
 {
     iox_stat_t stat;
     char device[16], path[64];
     int temporary;
     int ret = pfsProbeMount("hdd0:__system", device, &temporary);
 
-    if (ret < 0) { j->ret = ret; return; }
-    snprintf(path, sizeof(path), "%s/osdmenu/hosdmenu.elf", device);
-    ret = fileXioGetStat(path, &stat);
-    j->ret = pfsProbeClose(temporary, ret >= 0 ? !!FIO_S_ISREG(stat.mode) : ret == -ENOENT ? 0 : ret);
+    if (ret < 0) return ret;
+    if ((unsigned)snprintf(path, sizeof(path), "%s%s", device, relative_path) >= sizeof(path))
+        ret = -ENAMETOOLONG;
+    else {
+        ret = fileXioGetStat(path, &stat);
+        if (ret >= 0) ret = !!FIO_S_ISREG(stat.mode);
+        else if (ret == -ENOENT) ret = 0;
+    }
+    return pfsProbeClose(temporary, ret);
 }
 
 /* Raw disk writes need every VMC and PFS mount closed first. */
+/* Partition dates: the rows (newest first) and the times to write. Static so
+ * a job that outlives its screen never points at freed memory. */
+#define HDD_DATES_MAX 256
+static HddPartDate date_rows[HDD_DATES_MAX], date_tmp[HDD_DATES_MAX];
+static int64_t date_want[HDD_DATES_MAX];
+static unsigned char date_marks[HDD_DATES_MAX];
+
 static int releaseForRawWrite(void)
 {
 	int i, ret;
@@ -507,6 +532,228 @@ static int unmountForRename(const char *partition)
 	return 0;
 }
 
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+static int existingStatReg(const char *path)
+{
+	iox_stat_t st;
+	return fileXioGetStat(path, &st) == 0 && !FIO_S_ISDIR(st.mode);
+}
+
+static int existingInspectProbe(HddExistingState *state)
+{
+	iox_stat_t st;
+	int ret;
+	memset(state, 0, sizeof(*state));
+	ret = hddExistingMbrInfo(&state->layout, &state->total_sectors, &state->apa_sectors,
+	                         &state->write_limit, &state->mbr_start, &state->mbr_sectors);
+	if (ret < 0) return ret;
+	releaseMounts();
+	if (fileXioMount("pfs0:", "hdd0:__system", FIO_MT_RDONLY) >= 0) {
+		state->has_hosdmenu = existingStatReg("pfs0:/osdmenu/hosdmenu.elf");
+		state->has_osd100 = existingStatReg("pfs0:/osd100/FNTOSD");
+		state->has_riptopl = existingStatReg("pfs0:/launcher/RIPTOPL-RA-UNPAKT.ELF");
+		if (state->has_hosdmenu) state->routes |= HDD_ROUTE_HOSDMENU;
+		if (existingStatReg("pfs0:/p2lboot/vmlinux") || existingStatReg("pfs0:/p2lboot/PSBBN"))
+			state->routes |= HDD_ROUTE_PSBBN;
+		if (existingStatReg("pfs0:/osd/osdmain.elf") || existingStatReg("pfs0:/osd110/osdmain.elf") ||
+		    existingStatReg("pfs0:/osd130/osdmain.elf"))
+			state->routes |= HDD_ROUTE_FHDB;
+		fileXioUmount("pfs0:");
+	}
+	if (fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDONLY) >= 0) {
+		state->has_mbr_cnf = existingStatReg("pfs1:/osdmenu/OSDMBR.CNF");
+		state->has_menu_cnf = existingStatReg("pfs1:/osdmenu/OSDMENU.CNF");
+		if (existingStatReg("pfs1:/PS2BBL/CONFIG.INI"))
+			state->routes |= HDD_ROUTE_PS2BBL;
+		fileXioUmount("pfs1:");
+	}
+	if (fileXioGetStat("hdd0:PP.LAUNCHER", &st) == 0)
+		state->has_pp_launcher = 1;
+	if (!state->has_hosdmenu && state->mbr_start >= 8192u && state->mbr_sectors > 0 &&
+	    !(state->routes & (HDD_ROUTE_FHDB | HDD_ROUTE_PS2BBL)))
+		state->routes |= HDD_ROUTE_OTHER_MBR;
+	if (state->layout != HDD_EXISTING_PLAIN_APA && existingStatReg("ata0:/settings_riptopl.cfg"))
+		state->has_settings_riptopl = 1;
+	return 0;
+}
+#endif
+
+static void existingInspectRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	j->ret = existingInspectProbe(&j->existing);
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
+static void cleanupOwnedStage(HddInstall *in, int *stage_mounted)
+{
+	if (!in || !in->owned || hddInstallRecoveryFault()) return;
+	if (!*stage_mounted && hddInstallMountStage(in) >= 0)
+		*stage_mounted = 1;
+	if (*stage_mounted)
+		hddInstallCleanup(in);
+}
+
+static void existingHosdRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	HddInstall *in = j->installer;
+	char mbr[sizeof(in->stage) + sizeof("/OSDMBR.XLF")];
+	int ret, stage_mounted = 0;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	if (in->jail) filerSizeCacheInvalidate("ata0:/");
+	ret = hddInstallMountStage(in);
+	if (ret < 0) goto out;
+	stage_mounted = 1;
+	ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallDownload(in);
+	{ int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	stage_mounted = 0;
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
+	if (fileXioMount("pfs1:", "hdd0:__sysconf", FIO_MT_RDWR) >= 0) {
+		int mk = genMkdir("pfs1:/osdmenu", 0777);
+		if (mk >= 0 || mk == -EEXIST)
+			ret = hddBackupExistingMbr(j->existing.mbr_start, j->existing.mbr_sectors, "pfs1:/osdmenu/OSDMBR.XLF.bak");
+		else
+			ret = mk;
+		{ int closed = fileXioUmount("pfs1:"); if (ret >= 0) ret = closed; }
+		if (ret < 0) goto out;
+	} else {
+		ret = -EIO;
+		goto out;
+	}
+	ret = hddInstallExistingHosdCopy(in, &j->existing);
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
+	ret = hddInstallMountStage(in);
+	if (ret < 0) goto out;
+	stage_mounted = 1;
+	if (in->owned) ret = hddInstallFindStage(in);
+	if (ret >= 0) {
+		snprintf(mbr, sizeof(mbr), "%s/OSDMBR.XLF", in->stage);
+		ret = hddInstallExistingMbr(mbr, in->hashes[HI_MBR], &j->format_started);
+	}
+out:
+	if (ret >= 0) {
+		if (in->owned) {
+			if (!stage_mounted && hddInstallMountStage(in) >= 0) stage_mounted = 1;
+			if (stage_mounted) ret = hddInstallCleanup(in);
+		}
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "HOSDMenu installation failed (error %d).", ret);
+	}
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
+/* Update PSBBN DP: the installed drive and its version.txt. */
+static void psbbnCheckRun(HddJob *j)
+{
+	existingInspectRun(j);
+	j->size = -ENOENT;
+	if (j->ret >= 0 && j->existing.layout != HDD_EXISTING_PLAIN_APA && (j->existing.routes & HDD_ROUTE_PSBBN))
+		j->size = readText("ata0:/version.txt", j->text, sizeof(j->text));
+}
+
+static void psbbnUpdateRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	static char path[] = "ata0:/version.txt";
+	HddInstall *in = j->installer;
+	char updated[1024];
+	int ret, stage_mounted = 0, n = 0, fd;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	filerSizeCacheInvalidate("ata0:/");
+	ret = hddInstallMountStage(in);
+	if (ret < 0) goto out;
+	stage_mounted = 1;
+	ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallDownload(in);
+	if (ret >= 0) ret = readText(path, j->text, sizeof(j->text));
+	if (ret >= 0) ret = n = hddInstallUpdateVersionText(j->text, in, updated, sizeof(updated));
+	if (ret < 0) goto out;
+	if ((ret = releaseForRawWrite()) < 0) goto out;
+	/* The stage is on the exFAT partition, which stays readable. */
+	ret = hddExistingRaw(hddInstallPsbbnUpdate, in, &j->format_started);
+	if (ret >= 0) {
+		/* In place, as DP's installer edits it. */
+		fd = ret = genOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC);
+		if (fd >= 0) {
+			ret = genWrite(fd, updated, n) == n ? 0 : -EIO;
+			{ int closed = genClose(fd); if (ret >= 0 && closed < 0) ret = closed; }
+		}
+		if (ret < 0 && !in->error[0])
+			snprintf(in->error, sizeof(in->error), "PSBBN DP was updated, but version.txt could not be written (error %d).", ret);
+	}
+out:
+	if (ret >= 0) {
+		if (in->owned) ret = hddInstallCleanup(in);
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "PSBBN DP update failed (error %d).", ret);
+	}
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
+static void riptoplSetupRun(HddJob *j)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	HddInstall *in = j->installer;
+	int update_pp = 0, ret, stage_mounted = 0;
+	if (!in) { j->ret = -EINVAL; return; }
+	filerSizeCacheInvalidate("hdd0:/");
+	filerSizeCacheInvalidate("ata0:/");
+	if (j->existing.has_pp_launcher) {
+		update_pp = 1;
+	} else if (j->existing.routes & HDD_ROUTE_PSBBN) {
+		if ((ret = hddCheckAllocation(HDD_INSTALL_APP_MB * 2048u)) < 0) {
+			j->ret = ret;
+			snprintf(in->error, sizeof(in->error), "Not enough APA free space (8 MiB required for PP.LAUNCHER).");
+			return;
+		}
+		update_pp = 1;
+	}
+	ret = hddInstallMountStage(in);
+	if (ret < 0) goto out;
+	stage_mounted = 1;
+	ret = hddInstallRiptoplResolve(in);
+	if (ret >= 0) ret = in->stage_ready ? hddInstallFindStage(in) : hddInstallCreateStage(in);
+	if (ret >= 0) ret = hddInstallRiptoplDownload(in);
+	if (ret >= 0) ret = hddInstallRiptoplApply(in, &j->existing, update_pp);
+out:
+	if (ret >= 0) {
+		if (in->owned) ret = hddInstallCleanup(in);
+	} else {
+		cleanupOwnedStage(in, &stage_mounted);
+		if (!in->error[0])
+			snprintf(in->error, sizeof(in->error), "RiptOPL setup failed (error %d).", ret);
+	}
+	if (stage_mounted) { int closed = hddInstallUnmountStage(in); if (ret >= 0) ret = closed; }
+	j->ret = ret;
+#else
+	(void)j;
+	j->ret = -ENOSYS;
+#endif
+}
+
 static void hddJobRun(void *arg)
 {
 	HddJob *j = (HddJob *)arg;
@@ -553,6 +800,28 @@ static void hddJobRun(void *arg)
 			if (j->ret > 0 && (j->ret = releaseForRawWrite()) >= 0)
 				j->ret = hddFormatDiskId(1, &j->format_started);
 			break;
+		case HOP_EXISTING_INSPECT:
+			existingInspectRun(j);
+			break;
+		case HOP_EXISTING_HOSD:
+			existingHosdRun(j);
+			break;
+		case HOP_RIPTOPL_SETUP:
+			riptoplSetupRun(j);
+			break;
+		case HOP_PSBBN_CHECK:
+			psbbnCheckRun(j);
+			break;
+		case HOP_PSBBN_UPDATE:
+			psbbnUpdateRun(j);
+			break;
+		case HOP_DATES_LIST:
+			j->ret = hddPartDatesRead(date_rows, HDD_DATES_MAX, &j->now);
+			break;
+		case HOP_DATES_SAVE:
+			if ((j->ret = releaseForRawWrite()) >= 0)
+				j->ret = hddFormatPartDates(date_rows, date_want, j->count, &j->format_started);
+			break;
 		case HOP_INJECT:
 			releaseMounts();
 			j->ret = InjectHddPartitionHeaderFromSource(j->a, j->b, j->source_dir, sizeof(j->source_dir),
@@ -563,7 +832,7 @@ static void hddJobRun(void *arg)
 			j->nsources = j->sources ? HddHeaderListSourcePartitions(j->b, j->sources, MAX_PARTITIONS, &j->invalid) : -ENOMEM;
 			break;
 		case HOP_SYSTEM_APP:
-			systemAppRun(j);
+			j->ret = dashHddSystemFile(j->b);
 			break;
 		case HOP_READ_BOOT_FLAG:
 			j->ret = hddReadBootFlag();
@@ -1473,7 +1742,10 @@ static void actStatus(void)
 {
 	char body[320], detail[48];
 
-	if ((hm.filesystem & HDD_FS_APA) && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32)))
+	if (hm.filesystem & HDD_FS_APA_JAIL_E)
+		snprintf(body, sizeof(body), "%s. The APA journal overlaps the primary GPT entry array. HDD Manager can identify the PC volume from a matching backup GPT.",
+		         hddFilesystemName(hm.filesystem));
+	else if ((hm.filesystem & HDD_FS_APA) && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32)))
 		snprintf(body, sizeof(body), "This drive contains APA partitions and %s volumes, a hybrid layout used by APA Jail. HDD Manager lists APA partitions. Browse FAT/exFAT files in File Browser.",
 		         hddFilesystemName(hm.filesystem & ~HDD_FS_APA));
 	else if (hm.filesystem == HDD_FS_APA && hm.filesystem_error < 0)
@@ -1783,6 +2055,174 @@ static void actDpRepair(void)
 #endif
 }
 
+/* Partition dates screen: rows newest first. Cross picks up the row (or every
+ * marked row, gathered where the cursor is) and puts it down; Up/Down move
+ * what is held; Square marks; Start saves; Circle puts down, then cancels.
+ * Returns 1 to save the order now in date_rows. */
+#define DATES_ROWS 10
+#define DATES_ROW_H 30.0f
+static int datesEdit(int n)
+{
+	const float w = 600.0f, h = 70.0f + DATES_ROWS * DATES_ROW_H + 56.0f;
+	const float x = (DASH_VW - w) * 0.5f, y = (DASH_VH - h) * 0.5f;
+	int cur = 0, top = 0, held_first = -1, held_count = 0, moved = 0, marked = 0, i;
+	float open = 0.0f;
+	DashInput in;
+
+	memset(date_marks, 0, sizeof(date_marks));
+	dashInputFlush();
+	for (;;) {
+		dashInputPoll(&in);
+		if (dashDashboardPending())
+			return 0;
+		if (in.pressed & (DASH_IN_UP | DASH_IN_DOWN)) {
+			int dir = (in.pressed & DASH_IN_UP) ? -1 : 1;
+			if (held_first >= 0) {
+				int f = hddPartDatesMove(date_rows, n, held_first, held_count, dir);
+				if (f != held_first) { held_first = f; cur += dir; moved = 1; dashSoundPlay(DASH_SND_CURSOR); }
+			} else if (n > 0) {
+				cur = (cur + dir + n) % n;
+				dashSoundPlay(DASH_SND_CURSOR);
+			}
+		}
+		if ((in.pressed & DASH_IN_FAV) && held_first < 0 && n > 0) {
+			date_marks[cur] = !date_marks[cur];
+			marked += date_marks[cur] ? 1 : -1;
+			dashSoundPlay(DASH_SND_CURSOR);
+		}
+		if ((in.pressed & DASH_IN_OK) && n > 0) {
+			if (held_first >= 0)
+				held_first = -1;
+			else if (marked) {
+				held_first = hddPartDatesGather(date_rows, date_marks, n, cur, date_tmp);
+				held_count = marked;
+				memset(date_marks, 0, sizeof(date_marks));
+				marked = 0;
+				cur = held_first;
+				moved = 1;
+			} else {
+				held_first = cur;
+				held_count = 1;
+			}
+			dashSoundPlay(DASH_SND_CONFIRM);
+		}
+		if (in.pressed & DASH_IN_START) {
+			dashSoundPlay(DASH_SND_CONFIRM);
+			dashInputFlush();
+			return moved;
+		}
+		if (in.pressed & (DASH_IN_BACK | DASH_IN_MENU)) {
+			dashSoundPlay(DASH_SND_CANCEL);
+			if (held_first >= 0)
+				held_first = -1;
+			else if (!moved || dashModalConfirm("Partition dates", "Leave without saving the new order?", "Leave", 0)) {
+				dashInputFlush();
+				return 0;
+			}
+		}
+		top = listCenteredTop(cur, n, DATES_ROWS);
+		open = dashApproach(open, 1.0f, 16.0f * dashAnimSpeed(), dashVisualUpdate());
+		dashRenderScene();
+		dashModalBackdrop(dashEaseOutCubic(open));
+		dashModalPanel(x, y, w, h, 1.0f);
+		dashIcon(DI_CLOCK, x + 24, y + 18, 22, DASH_C_ACCENT);
+		dashTextFit(x + 56, y + 14, w - 220, localizeDashboardText("Partition dates"), DASH_FS_LABEL, DASH_C_TEXT);
+		dashText(x + 56, y + 42, localizeDashboardText("Newest first"), DASH_FS_CAPTION, DASH_C_TEXT3);
+		{
+			char count[32];
+			snprintf(count, sizeof(count), "%d %s", marked, localizeDashboardText("marked"));
+			dashTextRight(x + w - 24, y + 18, count, DASH_FS_SMALL, DASH_C_TEXT2);
+		}
+		if (n == 0)
+			dashText(x + 40, y + 90, localizeDashboardText("No PP. partitions on this HDD."), DASH_FS_SMALL, DASH_C_TEXT2);
+		for (i = top; i < n && i < top + DATES_ROWS; i++) {
+			float ry = y + 66 + (i - top) * DATES_ROW_H, ty = ry + DATES_ROW_H * 0.5f - 16.0f * DASH_FS_SMALL;
+			int held = held_first >= 0 && i >= held_first && i < held_first + held_count;
+			char when[32];
+			DashColor c = held ? DASH_C_ACCENT : dashItemColor(i == cur);
+			if (i == cur)
+				dashDrawSelection(x + 16, ry + 1, w - 32, DATES_ROW_H - 2, 6, 1.0f);
+			dashIcon(date_marks[i] ? DI_CHECK : DI_HDD, x + 28, ry + DATES_ROW_H * 0.5f - 7, 14, date_marks[i] ? DASH_C_OK : c);
+			hddPartTimeFormat(date_rows[i].seconds, when, sizeof(when));
+			dashTextRight(x + w - 28, ty, when, DASH_FS_SMALL, DASH_C_TEXT3);
+			dashTextFit(x + 50, ty, w - 260, date_rows[i].name, DASH_FS_SMALL, c);
+		}
+		{
+			float hx = x + 24, hy = y + h - 36;
+			hx += dashDrawButton(hx, hy, dashOkIcon(), NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText(held_first >= 0 ? "Put down" : "Pick up"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, dashBackIcon(), NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Cancel"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, DI_BTN_SQUARE, NULL) + 4;
+			hx = dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Mark"), DASH_FS_SMALL, DASH_C_TEXT2) + 16;
+			hx += dashDrawButton(hx, hy, DI_BTN_START, NULL) + 4;
+			dashTextS(hx, dashButtonTextY(hy, DASH_FS_SMALL), localizeDashboardText("Save"), DASH_FS_SMALL, DASH_C_TEXT2);
+		}
+		dashGfxPresent();
+	}
+}
+
+/* Writes only the creation time (and checksum) in the first header sector of
+ * the PP.* partitions whose place changed, then reloads the APA driver. */
+static void actPartitionDates(void)
+{
+#ifndef NO_IOP_RESET
+	HddJob *j;
+	char body[160];
+	int n, count, ret, began;
+	int64_t now;
+
+#ifdef ETH
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before changing partition dates.", NULL);
+		return;
+	}
+#endif
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_DATES_LIST))) return;
+	if (!runJob(j, "Reading partition dates", 0)) return;
+	n = j->ret; now = j->now;
+	hddJobFree(j);
+	if (n < 0) {
+		snprintf(body, sizeof(body), "The partition list could not be read (error %d). Nothing was changed.", n);
+		dashModalMessage(DI_WARNING, "Partition dates", body, NULL);
+		return;
+	}
+	if (!datesEdit(n)) return;
+	count = hddPartDatesPlan(date_rows, n, now, date_want);
+	if (count <= 0) {
+		dashModalMessage(DI_CHECK, "Partition dates", "The partitions are already in this order. Nothing was changed.", NULL);
+		return;
+	}
+	snprintf(body, sizeof(body), "Give %d partition%s new creation dates so they list in this order? Only the date in each PP. partition header changes.",
+	         count, count == 1 ? "" : "s");
+	if (!dashModalConfirm("Partition dates", body, "Save", 0)) return;
+	if (!(j = jobNew(HOP_DATES_SAVE))) return;
+	j->count = count;
+	if (hddFormatLoad() < 0) {
+		hddJobFree(j);
+		dashModalMessage(DI_WARNING, "Partition dates", "The disk service could not be started. Nothing was changed.", NULL);
+		return;
+	}
+	dashSoundShutdown();
+	if (!runJob(j, "Saving partition dates", 0)) { dashSoundMaintain(); dashBgmStart(); return; }
+	ret = j->ret; began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		snprintf(body, sizeof(body), "Saving stopped (error %d). Partitions saved before the error keep their new dates.", ret);
+		dashModalMessage(DI_WARNING, "Partition dates", body, NULL);
+	} else {
+		snprintf(body, sizeof(body), "%d partition date%s saved and read back.", ret, ret == 1 ? "" : "s");
+		dashModalMessage(DI_CHECK, "Partition dates", body, NULL);
+	}
+	afterChange();
+#endif
+}
+
 /* An APA Jail A2 drive from an older build has a zero MBR disk ID, which
  * Windows may replace and so break the APA header. Only that ID and the
  * APA checksum in sector 0 are rewritten. */
@@ -1830,12 +2270,286 @@ static void actDiskIdRepair(void)
 #endif
 }
 
+static void actExistingHosd(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	HddExistingState state;
+	HddInstall install;
+	HddJob *j;
+	char body[512];
+	int ret, began = 0;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before updating HOSDMenu.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_EXISTING_INSPECT))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	state = j->existing;
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret == -ENOTSUP) {
+		dashModalMessage(DI_INFO, "Type E not supported yet",
+		                 "APA Jail type E HOSDMenu installation is not supported yet. The HDD has not been changed.", NULL);
+		return;
+	}
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "HDD layout unsupported",
+		                 "Only valid plain APA, APA Jail A2, and APA Jail type D drives are supported. No changes were made.", NULL);
+		return;
+	}
+	if (hddExistingSummary(&state, 0, body, sizeof(body)) < 0) return;
+	if (!dashModalConfirm(state.has_hosdmenu ? "Repair HOSDMenu" : "Install HOSDMenu", body,
+	                      state.has_hosdmenu ? "Repair" : "Install", 0))
+		return;
+
+	memset(&install, 0, sizeof(install));
+	install.flags = HDD_INSTALL_HOSD;
+	install.jail = state.layout != HDD_EXISTING_PLAIN_APA;
+	install.no_resume = 1;
+	if (dashHddInstallPrepare(&install) <= 0) {
+		hddInstallRelease(&install);
+		return;
+	}
+	if (dashHddInstallPrepareStorage(&install) < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu unavailable",
+		                 install.error[0] ? install.error : "Could not prepare storage for HOSDMenu.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (hddFormatLoad() < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu unavailable",
+		                 "The disk formatting service could not be started. The HDD has not been changed.", NULL);
+		hddInstallCleanup(&install);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_EXISTING_HOSD))) {
+		hddInstallCleanup(&install);
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	j->existing = state;
+	dashSoundShutdown();
+	if (!runJob(j, state.has_hosdmenu ? "Repairing HOSDMenu" : "Installing HOSDMenu", 0)) {
+		dashSoundMaintain(); dashBgmStart();
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "HOSDMenu failed",
+		                 install.error[0] ? install.error : "HOSDMenu installation did not finish.", NULL);
+	} else {
+		dashModalMessage(DI_CHECK, state.has_hosdmenu ? "HOSDMenu repaired" : "HOSDMenu installed",
+		                 "HOSDMenu binaries and MBR bootstrap are ready. Console HDD boot flag was left unchanged.", NULL);
+	}
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
+/* PSBBN DP's own "-update", from the console: the newer archives over the
+ * installed system, keeping the user's PSBBN settings and music. */
+static void actPsbbnUpdate(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	HddInstall install;
+	HddJob *j;
+	char installed[16], version[1024], body[512], latest[3][16];
+	int ret, began, size, psbbn;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before updating PSBBN DP.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_PSBBN_CHECK))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	ret = j->ret; size = j->size;
+	psbbn = ret >= 0 && j->existing.layout != HDD_EXISTING_PLAIN_APA && (j->existing.routes & HDD_ROUTE_PSBBN);
+	memcpy(version, j->text, sizeof(version));
+	hddJobFree(j);
+	if (!psbbn) {
+		dashModalMessage(DI_WARNING, "PSBBN DP not found",
+		                 "Update PSBBN DP needs PSBBN DP installed on an APA-Jail drive. No changes were made.", NULL);
+		return;
+	}
+	memset(&install, 0, sizeof(install));
+	install.flags = HDD_INSTALL_PSBBN | HDD_INSTALL_UPDATE;
+	install.jail = 1;
+	install.no_resume = 1;
+	ret = size < 0 ? -ENOENT : hddInstallUpdatePlan(version, &install, installed);
+	if (ret == -EOPNOTSUPP) {
+		snprintf(body, sizeof(body), "PSBBN DP %s needs clean-up only PSBBN DP's PC installer does. Update it once with that, then use this for later releases. No changes were made.", installed);
+		dashModalMessage(DI_INFO, "Update with the PC installer", body, NULL);
+		return;
+	}
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "Installed release unknown",
+		                 "version.txt on the exFAT partition is missing or unreadable, so the installed PSBBN DP release is unknown. Run \"Repair for PSBBN DP PC tools\" first. No changes were made.", NULL);
+		return;
+	}
+	if (dashHddInstallPrepare(&install) <= 0) {
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = hddInstallUpdateNeeded(version, &install);
+	if (ret <= 0) {
+		dashModalMessage(ret < 0 ? DI_WARNING : DI_CHECK, ret < 0 ? "Update unavailable" : "PSBBN DP is up to date",
+		                 ret < 0 ? "PSBBN DP's release list could not be read. No changes were made." :
+		                 "The installed PSBBN DP, language pack and channels are the newest releases.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		unsigned asset = i == 2 ? HI_CHANNELS : HI_SYSTEM + i;
+		latest[i][0] = 0;
+		if (hddInstallSelectedAsset(&install, asset)) hddInstallArchiveVersion(i == 2 ? install.channels : install.archives[i], latest[i]);
+	}
+	snprintf(body, sizeof(body),
+	         "Installed: PSBBN DP %s (%s)\nUpdate: %s%s%s%s%s%s\n\nPSBBN's own settings, music and __contents are kept. "
+	         "Update HOSDMenu with \"Repair / update HOSDMenu\". EXPERIMENTAL: keep a backup of the drive.",
+	         installed, install.language.name,
+	         *latest[0] ? "PSBBN DP " : "", latest[0], *latest[1] ? (*latest[0] ? ", language " : "language ") : "", latest[1],
+	         *latest[2] ? ", channels " : "", latest[2]);
+	if (!dashModalConfirm("Update PSBBN DP", body, "Update", 0)) {
+		hddInstallRelease(&install);
+		return;
+	}
+	if (dashHddInstallPrepareStorage(&install) < 0 || hddFormatLoad() < 0) {
+		dashModalMessage(DI_WARNING, "PSBBN DP update unavailable",
+		                 install.error[0] ? install.error : "Could not prepare the HDD for the update. No changes were made.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_PSBBN_UPDATE))) {
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	dashSoundShutdown();
+	if (!runJob(j, "Updating PSBBN DP", 0)) {
+		dashSoundMaintain(); dashBgmStart();
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	began = j->format_started;
+	hddJobFree(j);
+	if (began) {
+		rebootIopAndReloadCoreStackSilent();
+		loadHddModules();
+	}
+	dashSoundMaintain(); dashBgmStart();
+	if (ret < 0) {
+		snprintf(body, sizeof(body), "%s%s", install.error[0] ? install.error : "The update did not finish.",
+		         began ? " Run Update PSBBN DP again to finish it." : " No changes were made.");
+		dashModalMessage(DI_WARNING, "PSBBN DP update failed", body, NULL);
+	} else
+		dashModalMessage(DI_CHECK, "PSBBN DP updated", "PSBBN DP is updated. Your PSBBN settings and music were kept.", NULL);
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
+static void actRiptoplSetup(void)
+{
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	static const char *const profiles[] = {"Open PS2 Loader: RiptOPL", "RiptOPL (Neutrino)"};
+	HddExistingState state;
+	HddInstall install;
+	HddJob *j;
+	char body[512];
+	int ret, profile;
+
+	if (isFtpServerRunning() || isSmbServerRunning()) {
+		dashModalMessage(DI_WARNING, "HDD busy", "Stop the FTP and SMB servers before installing RiptOPL.", NULL);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Inspecting HDD") || !(j = jobNew(HOP_EXISTING_INSPECT))) return;
+	if (!runJob(j, "Inspecting HDD layout", 0)) return;
+	state = j->existing;
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret < 0 || state.layout == HDD_EXISTING_PLAIN_APA) {
+		dashModalMessage(DI_WARNING, "Requires A2 or Type D",
+		                 "RiptOPL requires an exFAT volume on APA Jail A2 or Type D. No changes were made.", NULL);
+		return;
+	}
+	if (!state.has_hosdmenu) {
+		dashModalMessage(DI_INFO, "Install HOSDMenu first",
+		                 "Install HOSDMenu on this drive before setting up RiptOPL.", NULL);
+		return;
+	}
+	profile = dashModalSelect("RiptOPL profile", profiles, 2, 0);
+	if (profile < 0) return;
+	if (hddExistingSummary(&state, 1, body, sizeof(body)) < 0) return;
+	if (!dashModalConfirm(state.has_riptopl ? "Update RiptOPL" : "Set up RiptOPL", body,
+	                      state.has_riptopl ? "Update" : "Set up", 0))
+		return;
+
+	memset(&install, 0, sizeof(install));
+	install.jail = 1;
+	install.no_resume = 1;
+	install.game_launcher = profile ? HDD_GAME_RIPTOPL_NEUTRINO : HDD_GAME_RIPTOPL;
+	if (!dashHttpsCaPath(install.ca_path, sizeof(install.ca_path)) || hddInstallLoadCa(&install) < 0) {
+		dashModalMessage(DI_WARNING, "Installer needs the CA bundle",
+		                 "WLE-UPDATE-CA.PEM could not be read beside Launchstation or in its settings folder.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!ensureDashboardIpNetworkReady()) {
+		dashModalMessage(DI_WARNING, "Internet unavailable", dashboardIpNetworkError(), NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	dashSoundMaintain();
+	if (dashHddInstallPrepareStorage(&install) < 0) {
+		dashModalMessage(DI_WARNING, "RiptOPL unavailable",
+		                 install.error[0] ? install.error : "Could not prepare ATA storage for RiptOPL.", NULL);
+		hddInstallRelease(&install);
+		return;
+	}
+	if (!dashWorkerAwaitAll("Finishing up") || !(j = jobNew(HOP_RIPTOPL_SETUP))) {
+		hddInstallRelease(&install);
+		return;
+	}
+	j->installer = &install;
+	j->existing = state;
+	j->existing_launcher = install.game_launcher;
+	if (!runJob(j, state.has_riptopl ? "Updating RiptOPL" : "Setting up RiptOPL", 0)) {
+		hddInstallRelease(&install);
+		return;
+	}
+	ret = j->ret;
+	hddJobFree(j);
+	if (ret < 0) {
+		dashModalMessage(DI_WARNING, "RiptOPL setup failed",
+		                 install.error[0] ? install.error : "Could not install RiptOPL.", NULL);
+	} else {
+		dashModalMessage(DI_CHECK, state.has_riptopl ? "RiptOPL updated" : "RiptOPL installed",
+		                 "RiptOPL and Ember assets are installed and added to HOSDMenu.", NULL);
+	}
+	hddInstallRelease(&install);
+	afterChange();
+#endif
+}
+
 /* Check on opening Options so removing/replacing the ELF takes effect. */
-static int systemAppStatus(void)
+static int systemAppStatus(const char *relative_path)
 {
     if (!dashWorkerAwaitAll("Checking HDD software")) return -EBUSY;
     HddJob *j = jobNew(HOP_SYSTEM_APP);
     if (!j) return -ENOMEM;
+    dashStrCopy(j->b, relative_path, sizeof(j->b));
     if (!runJob(j, "Checking HDD software", 0)) return -EAGAIN;
     int ret = j->ret;
     hddJobFree(j);
@@ -1872,8 +2586,8 @@ static void actEnableBootFlag(void)
 static void partitionMenu(void)
 {
 	HddPart *p = (hm.n > 0 && sel < hm.n) ? &hm.parts[sel] : NULL;
-	DashMenuItem items[18];
-	int ids[18], n = 0, r, has_cnf = 0;
+	DashMenuItem items[24];
+	int ids[24], n = 0, r, has_cnf = 0;
 	int system = (p == NULL || p->type == HP_SYSTEM);
 	int reserved = (p != NULL && !strncmp(p->name, "__", 2));
 	enum {
@@ -1892,21 +2606,33 @@ static void partitionMenu(void)
 		A_ENABLE_BOOT_FLAG,
 		A_DP_REPAIR,
 		A_DISK_ID_REPAIR,
-		A_INSTALL_GAME
+		A_INSTALL_GAME,
+		A_EXISTING_HOSD,
+		A_RIPTOPL_SETUP,
+		A_DATES,
+		A_PSBBN_UPDATE
 	};
 
 	if (p != NULL && !system && dashWorkerAwaitAll("Finishing up"))
 		has_cnf = (HddPartitionHeaderSystemCnfExists(p->name) > 0);
 	int can_hide = p && p->type == HP_PFS && !reserved;
+	int type_e = hm.filesystem & HDD_FS_APA_JAIL_E;
 	int can_install = 0;
 #if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT)
-	can_install = !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
+	can_install = !type_e && !console_is_PSX && hm.formatted && (hm.filesystem & (HDD_FS_EXFAT | HDD_FS_FAT32));
+#endif
+	int can_hosd = 0;
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && !defined(NO_IOP_RESET)
+	can_hosd = !type_e && !console_is_PSX && hm.formatted && (hm.filesystem & HDD_FS_APA);
 #endif
 	int dp_repair = 0;
 #if !defined(NO_IOP_RESET) && defined(EXFAT)
-	dp_repair = !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
+	dp_repair = !type_e && !console_is_PSX && (hm.filesystem & HDD_FS_APA) && (hm.filesystem & HDD_FS_EXFAT);
 #endif
-	int hosdmenu = (can_hide || can_install || dp_repair) ? systemAppStatus() : 0;
+	int hosdmenu = (can_hide || can_install || dp_repair || can_hosd) ? systemAppStatus(HDD_HOSDMENU_PATH) : 0;
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	int riptopl = (can_install && hosdmenu > 0) ? systemAppStatus(HDD_RIPTOPL_PATH) : 0;
+#endif
 	const char *retry_detail = "Check failed. Reopen Options.";
 	const char *hosd_detail = hosdmenu < 0 ? retry_detail : NULL;
 #define ADD(ic, lab, det, dis, id) \
@@ -1934,6 +2660,10 @@ static void partitionMenu(void)
 		if (has_cnf)
 			ADD(DI_SETTINGS, "Edit SYSTEM.CNF...", NULL, 0, A_SYSCNF);
 	}
+#ifndef NO_IOP_RESET
+	if (hm.formatted && (hm.filesystem & HDD_FS_APA) && !type_e)
+		ADD(DI_CLOCK, "Partition dates...", "Order apps in HDD-OSD / PSBBN", 0, A_DATES);
+#endif
 	ADD(DI_INFO, "HDD status", hm.filesystem ? hddFilesystemName(hm.filesystem) : hddStatusShortText(hm.status), 0, A_STATUS);
 	ADD(DI_REFRESH, "Refresh", NULL, 0, A_REFRESH);
 	if (!console_is_PSX && hm.present)
@@ -1948,7 +2678,17 @@ static void partitionMenu(void)
 		ADD(DI_TOOLS, "Repair for PSBBN DP PC tools...", NULL, 0, A_DP_REPAIR);
 	if (dp_repair)
 		ADD(DI_TOOLS, "Repair A2 disk ID...", NULL, 0, A_DISK_ID_REPAIR);
-	int resume = resumeStatus();
+	if (can_hosd)
+		ADD(DI_TOOLS, hosdmenu > 0 ? "Repair / update HOSDMenu..." : "Install HOSDMenu...",
+		    hosd_detail, hosdmenu < 0, A_EXISTING_HOSD);
+#if defined(ETH) && defined(WLE_NATIVE_CLOUD) && defined(EXFAT) && !defined(NO_IOP_RESET)
+	if (can_install && hosdmenu > 0)
+		ADD(DI_TOOLS, riptopl > 0 ? "Update RiptOPL game launcher..." : "Set up RiptOPL game launcher...",
+		    riptopl < 0 ? retry_detail : "Adds HOSDMenu launcher on A2/Type D", riptopl < 0, A_RIPTOPL_SETUP);
+	if (can_install && hosdmenu > 0 && findPart("__linux.1") >= 0)
+		ADD(DI_TOOLS, "Update PSBBN DP...", "Internet required", 0, A_PSBBN_UPDATE);
+#endif
+	int resume = type_e ? 0 : resumeStatus();
 	if (resume)
 		ADD(DI_REFRESH, "Resume installation...", resume < 0 ? retry_detail : NULL,
 		    resume < 0, A_RESUME);
@@ -1961,10 +2701,19 @@ static void partitionMenu(void)
 			dashHddInstallApp(NULL);
 			afterChange();
 			break;
-		case A_INSTALL_GAME:
+		case A_INSTALL_GAME: {
+			int launcher = systemAppStatus(HDD_RIPTOPL_PATH);
+			if (launcher <= 0) {
+				dashModalMessage(DI_WARNING, "Game entries unavailable",
+				                 launcher < 0 ? "Could not check for RiptOPL. Reopen Options and try again." :
+				                 "Install the RiptOPL game launcher before adding HDD menu entries.",
+				                 launcher == 0 ? "hdd0:__system" HDD_RIPTOPL_PATH : NULL);
+				break;
+			}
 			dashHddInstallGame();
 			afterChange();
 			break;
+		}
 		case A_CREATE:
 			actCreate();
 			break;
@@ -1998,8 +2747,20 @@ static void partitionMenu(void)
 		case A_DP_REPAIR:
 			actDpRepair();
 			break;
+		case A_DATES:
+			actPartitionDates();
+			break;
 		case A_DISK_ID_REPAIR:
 			actDiskIdRepair();
+			break;
+		case A_EXISTING_HOSD:
+			actExistingHosd();
+			break;
+		case A_RIPTOPL_SETUP:
+			actRiptoplSetup();
+			break;
+		case A_PSBBN_UPDATE:
+			actPsbbnUpdate();
 			break;
 		case A_RESUME:
 			actResume();

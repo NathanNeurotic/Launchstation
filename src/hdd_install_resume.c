@@ -79,6 +79,8 @@ static int valid(const HddInstall *in, const HddFormatPlan *p)
          ((in->flags & HDD_INSTALL_PS2LINUX) ? in->linux_home_mb < 1024 || in->linux_home_mb > HDD_INSTALL_HOME_MAX_MB ||
             (in->linux_home_mb & (in->linux_home_mb - 1)) : in->linux_home_mb != 0) ||
          in->reserved_mb > 131072 || (in->reserved_mb & 127))) return 0;
+    if (!text(in->linux_archive_item, sizeof(in->linux_archive_item), SAFE,
+              !(in->manifest_ready && (in->flags & HDD_INSTALL_PS2LINUX)))) return 0;
     for (unsigned i = 0; i < 2; i++) if (!text(in->archives[i], sizeof(in->archives[i]), SAFE, 1)) return 0;
     for (unsigned i = 0; i < HDD_INSTALL_ASSETS; i++)
         if (in->sizes[i] > 1024u * 1024 * 1024 || !text(in->hashes[i], sizeof(in->hashes[i]), "0123456789abcdefABCDEF", 1)) return 0;
@@ -111,6 +113,9 @@ static void body(Wire *w, HddInstall *in, HddFormatPlan *p, int reading, unsigne
     }
     for (unsigned i = 0; i < in->launcher_count; i++) { B(in->launcher_files[i].path); B(in->launcher_files[i].hash); N(in->launcher_files[i].size); }
     if (version >= 3) N(in->pfs_intent);
+    if (version >= 4) B(in->linux_archive_item);
+    else if (in->flags & HDD_INSTALL_PS2LINUX)
+        memcpy(in->linux_archive_item, in->archive_item, sizeof(in->linux_archive_item));
 #undef N
 #undef B
 }
@@ -118,7 +123,7 @@ int hddInstallResumeEncode(const HddInstall *in, const HddFormatPlan *p, unsigne
 {
     Wire w = {bytes, 24, capacity, 0};
     if (!in || !p || !bytes || capacity < 24 || capacity > HDD_INSTALL_RESUME_MAX || !seq || seq >= 0x7fffffff || !valid(in, p)) return -EINVAL;
-    uint32_t version = 3;
+    uint32_t version = 4;
     body(&w, (HddInstall *)in, (HddFormatPlan *)p, 0, version);
     if (w.error) return -ENOSPC;
     Wire header = {bytes, 0, 24, 0};
@@ -133,7 +138,7 @@ int hddInstallResumeDecode(HddInstall *in, HddFormatPlan *plan, unsigned *sequen
     if (!in || !plan || !sequence || !bytes || size < 24 || size > HDD_INSTALL_RESUME_MAX || memcmp(bytes, "LSINST2", 8)) return -EINVAL;
     Wire w = {(unsigned char *)bytes, 8, size, 0};
     number(&w, &version, 1); number(&w, &seq, 1); number(&w, &length, 1); number(&w, &crc, 1);
-    if ((version != 2 && version != 3) || length != size || !seq || seq >= 0x7fffffff || checksum(bytes, size) != crc) return -EINVAL;
+    if (version < 2 || version > 4 || length != size || !seq || seq >= 0x7fffffff || checksum(bytes, size) != crc) return -EINVAL;
     HddInstall *decoded = calloc(1, sizeof(*decoded)); HddFormatPlan p = {0};
     if (!decoded) return -ENOMEM;
     body(&w, decoded, &p, 1, version);

@@ -5,6 +5,7 @@ and debugfs. The structural
 checks always run. Supply HDD_FORMAT_TEST_INCLUDE/HDD_FORMAT_TEST_LIBS when the
 host has zlib runtime libraries but no development package.
 """
+from contextlib import ExitStack
 from pathlib import Path
 import ctypes as c
 import errno
@@ -14,6 +15,8 @@ import shutil
 import struct
 import subprocess
 import tempfile
+
+from hdd_sparse_image import read_at, resize_sparse_image, write_at
 
 ROOT = Path(__file__).resolve().parents[1]
 MB = 2048
@@ -72,8 +75,8 @@ def checksum(data):
 class Image:
     def __init__(self, directory, sectors):
         self.path = directory / "disk.img"
-        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.ftruncate(self.fd, sectors * 512)
+        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+        resize_sparse_image(self.fd, sectors * 512)
         self.sectors = sectors
         self.calls = self.flushes = self.apa_calls = 0
         self.fail_at = None
@@ -101,7 +104,7 @@ class Image:
         if ret:
             return ret
         try:
-            payload = os.pread(self.fd, count * 512, lba * 512)
+            payload = read_at(self.fd, count * 512, lba * 512)
             c.memmove(data, payload, len(payload))
             return 0 if len(payload) == count * 512 else -errno.EIO
         except OSError as error:
@@ -113,7 +116,7 @@ class Image:
         if ret:
             return ret
         try:
-            return 0 if os.pwrite(self.fd, c.string_at(data, count * 512), lba * 512) == count * 512 else -errno.EIO
+            return 0 if write_at(self.fd, c.string_at(data, count * 512), lba * 512) == count * 512 else -errno.EIO
         except OSError as error:
             self.errors.append(error)
             return -(error.errno or errno.EIO)
@@ -123,7 +126,7 @@ class Image:
         if ret:
             return ret
         try:
-            return 0 if os.pwrite(self.fd, bytes(count * 512), lba * 512) == count * 512 else -errno.EIO
+            return 0 if write_at(self.fd, bytes(count * 512), lba * 512) == count * 512 else -errno.EIO
         except OSError as error:
             self.errors.append(error)
             return -(error.errno or errno.EIO)
@@ -150,14 +153,14 @@ class Image:
             for i, (start, length, kind, name) in enumerate(blocks):
                 nxt = blocks[i + 1][0] * MB if i + 1 < len(blocks) else 0
                 prev = blocks[i - 1][0] * MB if i else blocks[-1][0] * MB
-                os.pwrite(self.fd, apa_header(start * MB, length * MB, nxt, prev, kind, name), start * MB * 512)
+                write_at(self.fd, apa_header(start * MB, length * MB, nxt, prev, kind, name), start * MB * 512)
             return 0
         except OSError as error:
             self.errors.append(error)
             return -(error.errno or errno.EIO)
 
     def bytes(self, lba, count=1):
-        return os.pread(self.fd, count * 512, lba * 512)
+        return read_at(self.fd, count * 512, lba * 512)
 
     def extract(self, directory, name, lba, sectors):
         path = directory / name
@@ -196,16 +199,16 @@ def d_checks(lib, image, p, mbr, entries, sectors):
         bad = bytearray(mbr)
         bad[change[0]:change[0] + len(change[1])] = change[1]
         fix_apa(bad)
-        os.pwrite(image.fd, bad, 0)
+        write_at(image.fd, bad, 0)
         assert lib.hddApaLimit(image.one, None, sectors, c.byref(limit)) == -errno.EIO, change
         assert limit.value == 0
     # A jail marker without a partition table is refused too.
     bad = bytearray(mbr)
     bad[510:512] = bytes(2)
     fix_apa(bad)
-    os.pwrite(image.fd, bad, 0)
+    write_at(image.fd, bad, 0)
     assert lib.hddApaLimit(image.one, None, sectors, c.byref(limit)) == -errno.EIO
-    os.pwrite(image.fd, mbr, 0)
+    write_at(image.fd, mbr, 0)
 
 
 def d_recovery(directory, image, p, mbr):
@@ -315,15 +318,15 @@ def e_limits(lib, directory):
     limit = c.c_uint32()
 
     def check(header, table, expected):
-        os.pwrite(image.fd, header, 0)
-        os.pwrite(image.fd, table + bytes(512 - len(table)), 1024)
+        write_at(image.fd, header, 0)
+        write_at(image.fd, table + bytes(512 - len(table)), 1024)
         assert lib.hddApaLimit(image.one, None, sectors, c.byref(limit)) == expected
         assert limit.value == (apa if expected == 0 else 0)
 
     check(head, entries, 0)
     assert lib.hddApaCanAllocate(image.one, None, sectors, 128 * MB) == -errno.ENOSPC
     # The driver's journal at sector 8 does not disturb the two entries.
-    os.pwrite(image.fd, struct.pack("<II", 0x4150414c, 0), 8 * 512)
+    write_at(image.fd, struct.pack("<II", 0x4150414c, 0), 8 * 512)
     check(head, entries, 0)
     # The limit is the end of the protection area, wherever the PC volume starts.
     check(head, entries[:128] + gpt_entry(basic, apa + 1024 * MB, sectors - 2048), 0)
@@ -342,15 +345,15 @@ def e_limits(lib, directory):
         fix_apa(bad)
         check(bad, entries, -errno.EIO)
     image.fail_at = image.calls + 3
-    os.pwrite(image.fd, head, 0)
-    os.pwrite(image.fd, entries, 1024)
+    write_at(image.fd, head, 0)
+    write_at(image.fd, entries, 1024)
     assert lib.hddApaLimit(image.one, None, sectors, c.byref(limit)) == -errno.EIO
     image.close()
 
 
 compiler = shutil.which("gcc") or shutil.which("cc")
 assert compiler, "A host C compiler is required"
-with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
+with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp, ExitStack() as cleanup:
     directory = Path(temp)
     library = directory / "format.so"
     includes = ["-I" + os.environ["HDD_FORMAT_TEST_INCLUDE"]] if os.environ.get("HDD_FORMAT_TEST_INCLUDE") else []
@@ -361,6 +364,9 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
                       ("hdd_format.c", "hdd_format_upcase.c", "hdd_format_recovery.c", "hdd_apa_boundary.c")],
                     *libs, "-o", str(library)], check=True)
     lib = c.CDLL(str(library))
+    if os.name == "nt":
+        from _ctypes import FreeLibrary
+        cleanup.callback(FreeLibrary, lib._handle)
     lib.hddFormatPlan.argtypes = [c.POINTER(Plan), c.c_uint, c.c_uint32, c.c_uint32, c.c_uint32]
     lib.hddFormatExecute.argtypes = [c.POINTER(Plan), c.POINTER(Io)]
     lib.hddApaLimit.argtypes = [READ_ONE, c.c_void_p, c.c_uint32, c.POINTER(c.c_uint32)]
@@ -400,8 +406,8 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
         image = Image(directory, sectors)
         reserve = 512 if kind in (JAIL, JAIL_D) else 0
         assert lib.hddFormatPlan(c.byref(p), kind, sectors, reserve, 1780000000) == 0
-        os.pwrite(image.fd, b"old metadata" * 80, 0)
-        os.pwrite(image.fd, b"old GPT" * 50, (sectors - 1) * 512)
+        write_at(image.fd, b"old metadata" * 80, 0)
+        write_at(image.fd, b"old GPT" * 50, (sectors - 1) * 512)
         assert lib.hddFormatExecute(c.byref(p), c.byref(image.io)) == 0
         assert image.flushes and not image.errors
         assert image.bytes(sectors - 34, 34) == bytes(34 * 512)
@@ -439,40 +445,40 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
             # Reuse an eligible free block before considering an append.
             struct.pack_into("<H", common, 72, 0)
             fix_apa(common)
-            os.pwrite(image.fd, common, 1024 * MB * 512)
+            write_at(image.fd, common, 1024 * MB * 512)
             assert lib.hddApaCanAllocate(image.one, None, sectors, 1024 * MB) == 0
             # Damaged APA headers fail closed.
             common[16] ^= 1
-            os.pwrite(image.fd, common, 1024 * MB * 512)
+            write_at(image.fd, common, 1024 * MB * 512)
             assert lib.hddApaCanAllocate(image.one, None, sectors, 128 * MB) == -errno.EIO
-            os.pwrite(image.fd, original_common, 1024 * MB * 512)
+            write_at(image.fd, original_common, 1024 * MB * 512)
             # Overlapping MBR ranges fail even with a correct APA checksum.
             bad_mbr = bytearray(mbr)
             set32(bad_mbr, 470, 2048)
             fix_apa(bad_mbr)
-            os.pwrite(image.fd, bad_mbr, 0)
+            write_at(image.fd, bad_mbr, 0)
             assert lib.hddApaLimit(image.one, None, sectors, c.byref(limit)) == -errno.EIO
             assert limit.value == 0
-            os.pwrite(image.fd, mbr, 0)
+            write_at(image.fd, mbr, 0)
             # The mini allocator can pad a mini tail before a larger append.
             mini_start = 2048 * MB
             mini_mbr = bytearray(mbr)
             set32(mini_mbr, 12, mini_start)
             fix_apa(mini_mbr)
-            os.pwrite(image.fd, mini_mbr, 0)
+            write_at(image.fd, mini_mbr, 0)
             common = bytearray(original_common)
             set32(common, 8, mini_start)
             fix_apa(common)
-            os.pwrite(image.fd, common, 1024 * MB * 512)
-            os.pwrite(image.fd, apa_header(mini_start, 8 * MB, 0, 1024 * MB), mini_start * 512)
+            write_at(image.fd, common, 1024 * MB * 512)
+            write_at(image.fd, apa_header(mini_start, 8 * MB, 0, 1024 * MB), mini_start * 512)
             assert lib.hddApaCanAllocate(image.one, None, sectors, 128 * MB) == 0
             struct.pack_into("<H", common, 72, 0)
             fix_apa(common)
-            os.pwrite(image.fd, common, 1024 * MB * 512)
+            write_at(image.fd, common, 1024 * MB * 512)
             assert lib.hddApaCanAllocate(image.one, None, sectors, 128 * MB) == 0
-            os.pwrite(image.fd, original_common, 1024 * MB * 512)
-            os.pwrite(image.fd, bytes(1024), mini_start * 512)
-            os.pwrite(image.fd, mbr, 0)
+            write_at(image.fd, original_common, 1024 * MB * 512)
+            write_at(image.fd, bytes(1024), mini_start * 512)
+            write_at(image.fd, mbr, 0)
 
         boot = image.bytes(p.exfat_start, 24)
         assert boot[:12 * 512] == boot[12 * 512:]
@@ -502,23 +508,23 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
             root_lba = p.exfat_start + heap + (root - 2) * 64
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 0
             old = b"\x83\x03" + "PS2".encode("utf-16-le") + bytes(24)
-            os.pwrite(image.fd, old, root_lba * 512)
+            write_at(image.fd, old, root_lba * 512)
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 1
             assert at.value == root_lba and fixed.raw == root_data[:512] and apa.value == p.apa_sectors
             # A drive with no label entry gets one in the first free slot.
-            os.pwrite(image.fd, b"\x85" + bytes(31), root_lba * 512)
+            write_at(image.fd, b"\x85" + bytes(31), root_lba * 512)
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 1
             assert fixed.raw[:32] == b"\x85" + bytes(31) and fixed.raw[96:104] == root_data[:8]
             # An unused label slot ahead of the label in use is not filled:
             # a volume may have only one label entry in use.
-            saved = os.pread(image.fd, 96, root_lba * 512)
-            os.pwrite(image.fd, b"\x03" + bytes(31) + b"\x85" + bytes(31) + root_data[:32], root_lba * 512)
+            saved = read_at(image.fd, 96, root_lba * 512)
+            write_at(image.fd, b"\x03" + bytes(31) + b"\x85" + bytes(31) + root_data[:32], root_lba * 512)
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == 0
-            os.pwrite(image.fd, saved, root_lba * 512)
+            write_at(image.fd, saved, root_lba * 512)
             image.fail_at = image.calls + 3
             assert lib.hddFormatLabelFix(image.one, None, sectors, fixed, c.byref(at), c.byref(apa)) == -errno.EIO
             image.fail_at = None
-            os.pwrite(image.fd, root_data[:32], root_lba * 512)
+            write_at(image.fd, root_data[:32], root_lba * 512)
         # Repair for an A2 drive an older build left with a zero disk ID: the
         # ID and the APA checksum in sector 0 are the only bytes that change,
         # and a header that does not verify is refused, never guessed at.
@@ -526,7 +532,7 @@ with tempfile.TemporaryDirectory(prefix="hdd-format-") as temp:
         def fix_id(serial=0x1234abcd):
             return lib.hddFormatDiskIdFix(image.one, None, serial, fix)
         def put_header(data):
-            os.pwrite(image.fd, bytes(data), 0)
+            write_at(image.fd, bytes(data), 0)
         if kind == JAIL:
             assert get32(good, 440) != 0 and fix_id() == 0
             old = bytearray(good)

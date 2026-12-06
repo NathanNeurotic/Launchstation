@@ -47,14 +47,21 @@ Formatter of PS2 HDD Helper. Launchstation recreates it on the console:
 - It needs a drive larger than 32 GiB, because the layout assumes the full
   2 GiB of system partitions. Formatting on the console is limited to 2 TiB.
 
-Type D is **format only**. The software installers, the PSBBN game installer
-and PSBBN Definitive Project's PC tools need the A2 layout above: those PC
-tools mount the third MBR partition, which a type D drive does not have.
+Fresh Type D setup is **format only**. Launchstation installs PSBBN DP on the
+A2 layout, where PSBBN Definitive Project's PC tools mount the third MBR
+partition. HOSDMenu setup on an existing Type D drive is still pending.
 
 HDD Manager also recognises drives made by PS2 HDD Helper as type D or type E
 (protective MBR and GPT, for drives over 2 TiB on a PC) and keeps new APA
 partitions in front of the PC volume. Launchstation does not format type E.
 Any other partition map on an APA drive disables new APA allocations.
+
+On a type E drive within the ATA driver's address range, HDD Manager can
+identify the PC filesystem from the backup GPT after the APA journal modifies
+the primary entry array. Both GPT headers must validate and identify the same
+disk, geometry and table checksum. This probe only reads sectors. The APA
+driver still uses its normal journal, and the backup GPT check does not certify
+file mounting or make type E eligible for the HDD Manager software installers.
 
 Not tested on a PS2. Verified on disk images only.
 
@@ -151,8 +158,8 @@ Manager picks one or more `.iso` files from `ata0:/DVD/` or `ata0:/CD/` and
 gives each an 8 MiB `PP.<game ID>.01.<TITLE>` launcher partition in the layout
 PSBBN DP's PC Game Installer writes, so the game shows in the HDD menu and
 starts through the RiptOPL launcher that the PSBBN DP install put in
-`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). The action stops when
-that launcher is not on the drive. The game file itself is not moved or
+`hdd0:__system` (`/launcher/RIPTOPL-RA-UNPAKT.ELF`). HDD Manager checks for
+the launcher before opening the ISO picker. The game file itself is not moved or
 changed.
 
 The game ID is read from the disc image. The title is taken from the file
@@ -211,6 +218,18 @@ data, capacity limits and injected I/O failures. It runs `fsck.exfat` and
 `e2fsck` when installed. `tests/test_hdd_format_ui.py` exercises the actual
 format action, cancellation at both confirmations, failure handling and cache
 reload. No test opens a physical disk. PS2 hardware validation is still needed.
+
+The formatter suite uses sparse regular files for its virtual drives. On
+Windows, run it on NTFS so the 64 GiB test images only allocate the regions
+the tests write. The suite needs a native C compiler and zlib. The optional
+filesystem checks run when their tools are available.
+
+For PCSX2, use a separate portable profile and attach a sparse raw image
+as the DEV9 HDD. A blank 40 GiB image meets the Type D size requirement.
+Boot the tested Launchstation ELF, format through HDD Manager, then shut down
+the VM before inspecting the image on the host. Use a separate image for each
+layout. An ELF boot from `host:` verifies the emulator setup. Test disk boot
+separately by starting the BIOS with the prepared image attached.
 
 
 ## Online software installer
@@ -283,9 +302,10 @@ overall/file progress and has a 1 GiB compressed input limit. OSDMenu uses DP's 
 supported language code (Japanese maps to `jap`; unsupported OSD languages use
 English). OPL selects the matching installed language file when available.
 
-Enabling PS2 Linux downloads `PS2Linux.tar.gz` from the same Archive.org item,
-verifies its published size and hash and validates its contents during extraction
-with the PSBBN and language archives. Both Linux kernels come from the pinned DP
+Enabling PS2 Linux downloads `PS2Linux.tar.gz` from CosmicScale's separate
+PS2 Linux source in the v4.1 Archive.org item. The installer records that source
+in the checkpoint, verifies the published size and hash and validates the archive
+during extraction. Both Linux kernels come from the pinned DP
 Git revision. Permissions, links and device nodes are preserved; the home
 filesystem is prepared for first boot. Holding Circle boots the installed NTSC
 Linux kernel, matching DP's default configuration. Linux requires a USB keyboard.
@@ -296,6 +316,8 @@ nodes are preserved in ext2. The music volume is FAT32, matching DP's Linux
 layout; the external-facing APA-Jail partition is exFAT with label `OPL`, the
 label PSBBN DP's PC tools search for.
 Boot configuration is generated for the actual installed components and paths.
+Once PSBBN is running, use the Definitive Project's own online system update
+flow. Launchstation handles initial installation and interrupted-install resume.
 
 APA-Jail installs with HOSDMenu also write `version.txt` to the exFAT root, in
 the format of PSBBN DP's own installers: the installed PSBBN DP, language and

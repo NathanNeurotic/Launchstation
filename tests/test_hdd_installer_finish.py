@@ -7,7 +7,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'src/hdd_format_ps2.c').read_text()
 zero = source[source.index('static int zeroDisk('):source.index('static int flushDisk(')]
-function = zero + source[source.index('static int mbrPointerMatches('):]
+function = zero + source[source.index('static int mbrPointerMatches('):source.index('/* A raw session on an existing drive')]
 code = r'''
 #include <assert.h>
 #include <errno.h>

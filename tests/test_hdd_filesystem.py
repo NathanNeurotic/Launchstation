@@ -1,7 +1,9 @@
 """Detect real BPB geometry through the production read-only HDD probe."""
+from contextlib import ExitStack
 from pathlib import Path
 import ctypes
 import errno
+import os
 import random
 import shutil
 import struct
@@ -10,7 +12,7 @@ import tempfile
 import zlib
 
 root = Path(__file__).resolve().parents[1]
-APA, EXFAT, FAT32 = 1, 2, 4
+APA, EXFAT, FAT32, JAIL_E = 1, 2, 4, 8
 
 
 def u16(b, offset, value):
@@ -93,14 +95,41 @@ def gpt(volumes, sectors=4_000_000, entry_size=128, count=128):
     return image
 
 
+def fix_gpt_crc(header):
+    u32(header, 16, 0)
+    u32(header, 16, zlib.crc32(header[:92]))
+
+
+def type_e_image(sectors):
+    image = gpt([(2048, 262144, bytes(512)), (264192, 1_000_000, exfat())], sectors)
+    image[0][4:8] = b"APA\0"
+    image[0][224:232] = b"APAJ-E\0\0"
+    image[2][:16] = bytes.fromhex("329701f46e06124e8273346c5641494f")
+    image[1][56:72] = bytes(range(16))
+    u32(image[1], 88, zlib.crc32(b"".join(image[i] for i in range(2, 34))))
+    fix_gpt_crc(image[1])
+    for i in range(32):
+        image[sectors - 33 + i] = bytearray(image[2 + i])
+    backup = image[sectors - 1] = bytearray(image[1])
+    u64(backup, 24, sectors - 1)
+    u64(backup, 32, 1)
+    u64(backup, 72, sectors - 33)
+    fix_gpt_crc(backup)
+    u32(image[0], 0, sum(struct.unpack("<255I", image[0][4:] + image[1])) & 0xffffffff)
+    return image
+
+
 compiler = shutil.which("gcc") or shutil.which("cc")
 assert compiler, "A host C compiler is required"
-with tempfile.TemporaryDirectory(prefix="hdd-filesystem-") as directory:
+with tempfile.TemporaryDirectory(prefix="hdd-filesystem-") as directory, ExitStack() as cleanup:
     library = Path(directory) / "probe.so"
     subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror",
                     "-Wformat-truncation=2", "-fPIC", "-shared", "-I", str(root / "include"),
                     str(root / "src/hdd_filesystem.c"), "-o", str(library)], check=True)
     lib = ctypes.CDLL(str(library))
+    if os.name == "nt":
+        from _ctypes import FreeLibrary
+        cleanup.callback(FreeLibrary, lib._handle)
     Reader = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p)
     lib.hddProbeFilesystem.argtypes = [Reader, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint)]
     lib.hddProbeFilesystem.restype = ctypes.c_int
@@ -113,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix="hdd-filesystem-") as directory:
         @Reader
         def read(context, lba, destination):
             calls.append(lba)
-            if context != 123 or lba >= sectors or len(calls) > 258 or destination % 64:
+            if context != 123 or lba >= sectors or len(calls) > 515 or destination % 64:
                 violations.append((context, lba, destination))
                 return -errno.EINVAL
             if errors and lba in errors:
@@ -193,6 +222,36 @@ with tempfile.TemporaryDirectory(prefix="hdd-filesystem-") as directory:
     volumes = [(2048 + i * 1_100_000, 1_000_000, exfat()) for i in range(128)]
     ret, fmt, calls = probe(gpt(volumes, sectors=150_000_000, entry_size=512), 150_000_000)
     assert (ret, fmt, len(calls)) == (0, EXFAT, 258)
+    sectors = 4_000_000
+    jail_e = type_e_image(sectors)
+    ret, fmt, calls = probe(jail_e, sectors)
+    assert (ret, fmt) == (0, EXFAT | JAIL_E) and sectors - 1 not in calls
+    # Plausible offsets in an unverified entry must not trigger volume reads.
+    damaged = dict(jail_e)
+    damaged[2] = bytearray(jail_e[2])
+    u64(damaged[2], 32, 4096)
+    ret, fmt, calls = probe(damaged, sectors, {4096: -errno.EIO})
+    assert (ret, fmt) == (0, EXFAT | JAIL_E) and 4096 not in calls and sectors - 1 in calls
+    # The APA driver initializes APAL at LBA 8. Keep the primary GPT header
+    # intact and validate the backup against its still-valid metadata.
+    u32(jail_e[8], 0, 0x4150414c)
+    ret, fmt, calls = probe(jail_e, sectors)
+    assert (ret, fmt) == (0, EXFAT | JAIL_E) and sectors - 1 in calls
+    for offset, value in ((24, 1), (32, 2), (40, 2048), (48, sectors - 33),
+                          (56, 0xff), (72, 2), (72, 0xffffffffffffffff), (88, 0)):
+        damaged = dict(jail_e)
+        damaged[sectors - 1] = hdr = bytearray(jail_e[sectors - 1])
+        u64(hdr, offset, value)
+        fix_gpt_crc(hdr)
+        assert probe(damaged, sectors)[:2] == (-errno.EINVAL, 0), offset
+    damaged = dict(jail_e)
+    damaged[sectors - 2] = bytearray(jail_e[sectors - 2])
+    damaged[sectors - 2][511] ^= 1
+    assert probe(damaged, sectors)[:2] == (-errno.EINVAL, 0)
+    assert probe(jail_e, sectors, {8: -errno.EIO})[:2] == (-errno.EIO, 0)
+    assert probe(jail_e, sectors, {8: -errno.EINVAL})[:2] == (-errno.EINVAL, 0)
+    assert probe(jail_e, sectors, {sectors - 1: -errno.EIO})[:2] == (-errno.EIO, 0)
+    assert lib.hddFilesystemName(APA | EXFAT | JAIL_E) == b"APA Jail type E (APA + exFAT)"
     assert probe({}, errors={0: -errno.EIO}) == (-errno.EIO, 0, [0])
     assert probe(image, errors={2048: -errno.ETIMEDOUT})[:2] == (-errno.ETIMEDOUT, 0)
     assert probe({}) == (0, 0, [0])

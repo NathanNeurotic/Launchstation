@@ -1095,6 +1095,7 @@ void dashToolsCloudBackup(void);
 const char *dashToolsGoogleStatus(void);
 #endif
 void dashToolsCheckUpdates(void);
+void dashToolsCdvdRip(void); /* dash_cdvd_rip.c */
 
 const char *dashSectionName(int section);
 const char *dashSectionLabel(int section);

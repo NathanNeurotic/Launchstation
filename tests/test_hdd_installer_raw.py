@@ -56,9 +56,13 @@ static void checksum(void){unsigned sum=0;for(unsigned i=4;i<1024;i+=4){unsigned
 static void setup(int jail){
     unsigned apa=10u*1024*2048,recovery=apa+2048,exfat=recovery+65536;
     memset(root_header,0,sizeof(root_header));put(4,0x00415041);
-    if(jail){root_header[510]=0x55;root_header[511]=0xaa;root_header[450]=root_header[466]=0x17;root_header[482]=7;
+    if(jail==1){root_header[510]=0x55;root_header[511]=0xaa;root_header[450]=root_header[466]=0x17;root_header[482]=7;
         put(454,2048);put(458,apa);put(470,recovery);put(474,65536);put(486,exfat);put(490,info.total_sectors-exfat-33);}
-    checksum();memset(&packet,0,sizeof(packet));packet.sectors=info.total_sectors;packet.write_limit=jail?exfat:0;
+    else if(jail==2){memcpy(root_header+224,"APAJ-D\0\0",8);root_header[510]=0x55;root_header[511]=0xaa;root_header[450]=7;
+        put(454,apa);put(458,info.total_sectors-apa);}
+    else if(jail==3){memcpy(root_header+224,"APAJ-E\0\0",8);root_header[510]=0x55;root_header[511]=0xaa;root_header[450]=0xee;
+        put(454,1);put(458,info.total_sectors-1);}
+    checksum();memset(&packet,0,sizeof(packet));packet.sectors=info.total_sectors;packet.write_limit=jail==1?exfat:jail>=2?apa:0;
     active=installing=detached=synchronized=disk_error=0;reads=writes=flushes=disconnects=0;
 }
 static int request(int op,unsigned lba,unsigned n){packet.lba=lba;packet.count=n;command(op,&packet,op==HF_WRITE?64+n*512:64);return packet.result;}
@@ -72,6 +76,15 @@ int main(void){
     assert(request(HF_ZERO,limit,1)==-EINVAL&&writes==2);
     assert(!request(HF_FINISH,0,0)&&!active&&!detached&&disconnects==0);
     assert(request(HF_WRITE,8192,1)==-EPERM);
+    setup(2);limit=packet.write_limit;assert(!request(HF_INSTALL_BEGIN,0,0)&&active&&!detached&&write_limit==limit);
+    assert(!request(HF_WRITE,8192,1)&&writes==1);
+    assert(!request(HF_ZERO,limit-64,64)&&writes==2);
+    assert(request(HF_WRITE,limit-1,2)==-EINVAL&&writes==2);
+    assert(request(HF_ZERO,limit,1)==-EINVAL&&writes==2);
+    assert(!request(HF_FINISH,0,0)&&!active&&!detached);
+    setup(2);packet.write_limit++;assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached);
+    setup(2);root_header[470]=7;checksum();assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached);
+    setup(3);assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached);
     setup(1);packet.write_limit++;assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached&&!writes);
     setup(1);root_header[500]^=1;assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached);
     setup(1);put(474,65535);checksum();assert(request(HF_INSTALL_BEGIN,0,0)<0&&!active&&!detached);

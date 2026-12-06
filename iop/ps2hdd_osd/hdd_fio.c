@@ -30,6 +30,7 @@
 #include "hdd.h"
 #include "hdd_fio.h"
 #include "hdd_blkio.h"
+#include "cdvd_hdl.h"
 
 hdd_file_slot_t *hddFileSlots;
 int fioSema;
@@ -636,6 +637,9 @@ int hddOpen(iomanX_iop_file_t *f, const char *name, int flags, int mode)
             if ((rv = apaOpen(f->unit, fileSlot, &params, flags)) == 0) {
                 fileSlot->device = f->unit;
                 fileSlot->f = f;
+                fileSlot->hdl_pending = fileSlot->type == APA_TYPE_CFS &&
+                    (flags & (FIO_O_CREAT | FIO_O_EXCL | FIO_O_WRONLY)) == (FIO_O_CREAT | FIO_O_EXCL | FIO_O_WRONLY) &&
+                    !memcmp(params.id, "PP.", 3);
                 f->privdata = fileSlot;
             }
         } else {
@@ -676,6 +680,19 @@ int hddWrite(iomanX_iop_file_t *f, void *buf, int size)
     if (strcmp(f->device->name, "bhdd") == 0)
         return -EACCES;
 #endif
+    hdd_file_slot_t *slot = f->privdata;
+    if (slot->hdl_part) {
+        int ret = -EINVAL;
+        WaitSema(fioSema);
+        const apa_sub_t *part = &slot->parts[slot->hdl_part - 1];
+        if (size > 0 && !(size & 511) && slot->post < part->length && (u32)size / 512 <= part->length - slot->post) {
+            ret = blkIoDmaTransfer(f->unit, buf, part->start + slot->post, size / 512, BLKIO_DIR_WRITE) ? -EIO : size;
+            if (ret > 0)
+                slot->post += size / 512;
+        }
+        SignalSema(fioSema);
+        return ret;
+    }
     return fioDataTransfer(f, buf, size, BLKIO_DIR_WRITE);
 }
 
@@ -694,6 +711,10 @@ int hddLseek(iomanX_iop_file_t *f, int post, int whence)
 
     WaitSema(fioSema);
     fileSlot = f->privdata;
+    if (fileSlot->hdl_part) {
+        SignalSema(fioSema);
+        return -EINVAL;
+    }
     if (whence == FIO_SEEK_CUR) {
         if (((int)fileSlot->post + post) < 0 || (fileSlot->post + post) >= 0x1FF9)
             rv = -EINVAL;
@@ -938,6 +959,47 @@ static int ioctl2DeleteLastSub(hdd_file_slot_t *fileSlot)
     return rv;
 }
 
+/* Journal all type changes together. The CFS partition stays out of HDL
+ * catalogs until its image and descriptor are durable. */
+static int ioctl2PublishRip(hdd_file_slot_t *slot)
+{
+    apa_cache_t *headers[CDVD_HDL_MAX_PARTS];
+    int ret = blkIoFlushCache(slot->device);
+    unsigned n = 0, i;
+
+    if (ret != 0)
+        return -EIO;
+    if (slot->nsub >= CDVD_HDL_MAX_PARTS)
+        return -EFBIG;
+    for (i = 0; i <= slot->nsub; i++) {
+        apa_cache_t *entry = apaCacheGetHeader(slot->device, slot->parts[i].start, APA_IO_MODE_READ, &ret);
+        if (!entry) {
+            if (!ret) ret = -EIO;
+            goto done;
+        }
+        headers[n++] = entry;
+        if (entry->header->type != APA_TYPE_CFS || entry->header->length != slot->parts[i].length ||
+            entry->header->flags != (i ? APA_FLAG_SUB : 0) ||
+            (i && (entry->header->main != slot->parts[0].start || entry->header->number != i))) {
+            ret = -EIO;
+            goto done;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        headers[i]->header->type = APA_TYPE_HDL;
+        headers[i]->flags |= APA_CACHE_FLAG_DIRTY;
+    }
+    ret = apaCacheFlushAllDirty(slot->device);
+    if (!ret) {
+        slot->type = APA_TYPE_HDL;
+        slot->hdl_pending = 0;
+    }
+done:
+    while (n)
+        apaCacheFree(headers[--n]);
+    return ret;
+}
+
 int hddIoctl2(iomanX_iop_file_t *f, int req, void *argp, unsigned int arglen,
               void *bufp, unsigned int buflen)
 {
@@ -964,6 +1026,20 @@ int hddIoctl2(iomanX_iop_file_t *f, int req, void *argp, unsigned int arglen,
 #endif
     WaitSema(fioSema);
     switch (req) {
+        case HIOC_RIP_EXTENT:
+            rv = -EINVAL;
+            if (fileSlot->hdl_pending && argp && arglen == sizeof(u32) && *(u32 *)argp <= fileSlot->nsub) {
+                u32 part = *(u32 *)argp;
+                fileSlot->hdl_part = part + 1;
+                fileSlot->post = part ? CDVD_HDL_SUB_SKIP : CDVD_HDL_MAIN_SKIP;
+                rv = 0;
+            }
+            break;
+
+        case HIOC_RIP_PUBLISH:
+            rv = fileSlot->hdl_pending && fileSlot->hdl_part ? ioctl2PublishRip(fileSlot) : -EINVAL;
+            break;
+
         // cmd set 1
         case HIOCADDSUB:
             rv = ioctl2AddSub(fileSlot, (char *)argp);

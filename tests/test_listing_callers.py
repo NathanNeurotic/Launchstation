@@ -252,7 +252,7 @@ code += 'static ' + function(fileops, 'int genCanRenamePath(')
 code += next(line for line in shared.splitlines() if line.startswith('#define COPY_KEPT_DESTINATION ')) + '\n'
 a = copy.index('/* One paste context')
 code += copy[a:copy.index('static int isMemoryCardLikePath(', a)]
-for sig in ('static int isMemoryCardLikePath(', 'static int isHddCommonParty(',
+for sig in ('static int isMemoryCardLikePath(', 'static int isHddCommonParty(', 'static void setHddOsdSaveAttributes(',
             'static int calcTransferSpeed(', 'static int calcRemainingTime(',
             'static int smoothTransferSpeed(', 'static int applyMcInfoToMcPath(',
             'static int udpfsReadsDecompressed(', 'static int verifyUdpfsCopy('):
