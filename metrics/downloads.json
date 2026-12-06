@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-06T09:20:09+00:00",
+  "updated_at": "2026-12-06T12:23:51+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 8793,
+  "total_downloads": 8800,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -29291,17 +29291,17 @@
       "release": "latest"
     },
     "840019312": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "LAUNCHSTATION.ELF",
       "release": "latest"
     },
     "840019313": {
-      "downloads": 2,
+      "downloads": 4,
       "name": "APP_LAUNCHSTATION.psu",
       "release": "latest"
     },
     "840019357": {
-      "downloads": 1,
+      "downloads": 3,
       "name": "LAUNCHSTATION-1329.zip",
       "release": "latest"
     },
@@ -29966,7 +29966,7 @@
       "release": "modular"
     },
     "840213492": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-NTMMMX.zip",
       "release": "modular"
     },
@@ -30246,7 +30246,7 @@
       "release": "modular"
     },
     "840229052": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "LAUNCHSTATION-NTDS.ELF",
       "release": "modular"
     },
