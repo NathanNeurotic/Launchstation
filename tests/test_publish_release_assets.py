@@ -3,8 +3,10 @@ import hashlib
 import sys
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from publish_release_assets import ReleaseClient, retry_delay
@@ -63,6 +65,68 @@ class PublisherTests(unittest.TestCase):
         self.client.publish(1, [self.file], replace=False)
         self.assertEqual([c.args[0] for c in self.client.request.call_args_list],
                          ["GET", "POST"])
+
+
+
+class RequestRetryTests(unittest.TestCase):
+    URL = "https://uploads.github.com/repos/owner/repo/releases/1/assets?name=test.ELF"
+
+    def setUp(self):
+        self.client = ReleaseClient("owner/repo", "token", "https://api.github.com")
+        transport = patch("publish_release_assets.urlopen")
+        sleeper = patch("publish_release_assets.time.sleep")
+        self.urlopen = transport.start()
+        self.sleep = sleeper.start()
+        self.addCleanup(transport.stop)
+        self.addCleanup(sleeper.stop)
+
+    def error(self, message):
+        return HTTPError(self.URL, 403, "Forbidden", {}, BytesIO(message.encode()))
+
+    def post(self):
+        return self.client.request("POST", self.URL, b"example", "application/octet-stream")
+
+    def test_rate_limited_post_recovers(self):
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = b'{"id": 1}'
+        self.urlopen.side_effect = [self.error("secondary rate limit"), response]
+
+        self.assertEqual(self.post(), {"id": 1})
+        self.assertEqual(self.urlopen.call_count, 2)
+        self.assertEqual(self.sleep.call_args_list, [call(2), call(60), call(2)])
+        for invocation in self.urlopen.call_args_list:
+            request = invocation.args[0]
+            self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(request.data, b"example")
+            self.assertEqual(request.full_url, self.URL)
+            self.assertEqual(invocation.kwargs, {"timeout": 120})
+
+    def test_retry_budget_is_exhausted(self):
+        self.urlopen.side_effect = [self.error("secondary rate limit") for _ in range(7)]
+        with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+            self.post()
+        self.assertEqual(self.urlopen.call_count, 7)
+        expected = [call(delay) for attempt in range(6)
+                    for delay in (2, 60 * 2 ** attempt)] + [call(2)]
+        self.assertEqual(self.sleep.call_args_list, expected)
+
+    def test_non_rate_limit_forbidden_does_not_retry(self):
+        self.urlopen.side_effect = self.error("Forbidden")
+        with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+            self.post()
+        self.assertEqual(self.urlopen.call_count, 1)
+        self.sleep.assert_called_once_with(2)
+
+    def test_get_is_not_mutation_paced(self):
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = b'[]'
+        self.urlopen.return_value = response
+        self.assertEqual(self.client.request("GET", self.client.base), [])
+        self.sleep.assert_not_called()
 
 
 if __name__ == "__main__":
