@@ -97,10 +97,14 @@ updater = (ROOT / "src" / "self_update.c").read_text(encoding="utf-8")
 assert 'SELF_UPDATE_FOLDER "-%.12s.psu", commit' in updater and "selfUpdateUseCommit(latest)" in tools
 workflow = (ROOT / ".github" / "workflows" / "modular.yml").read_text(encoding="utf-8")
 assert "persist-credentials: false" in workflow
-assert 'gh release upload "${tag}" "${missing_versioned[@]}"' in workflow
-assert 'gh release upload "${tag}" "${versioned[@]}"' not in workflow
+publisher = 'python3 scripts/publish_release_assets.py --release-id "${release_id}"'
+assert publisher + ' "${missing_versioned[@]}"' in workflow
+assert publisher + ' "${versioned[@]}"' in workflow
+assert publisher + ' --replace "${missing_versioned[@]}"' not in workflow
+assert publisher + ' --replace "${versioned[@]}"' not in workflow
+assert publisher + ' --replace "${uploads[@]}"' in workflow
 assert '--pattern MODULAR.json' in workflow
-assert workflow.index('verify "${versioned[@]}"') < workflow.index("upload \"${tag}\" artifacts/MODULAR.json")
+assert workflow.index('verify "${versioned[@]}"') < workflow.index(publisher + ' --replace artifacts/MODULAR.json')
 assert 'SELF_UPDATE_TAG "/MODULAR.json"' in tools and '/releases/tags/" SELF_UPDATE_TAG' in tools
 
 with tempfile.TemporaryDirectory() as tmp:
