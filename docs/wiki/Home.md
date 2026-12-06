@@ -1,5 +1,7 @@
 # Launchstation wiki
 
+[![Latest Rolling](https://img.shields.io/badge/Latest%20Rolling-315c90?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) [![Modular picker](https://img.shields.io/badge/Modular%20picker-1c7181?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/downloads.html) [![DS34 ELF](https://img.shields.io/badge/DS34%20ELF-7a4582?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF) [![Full kit & packages](https://img.shields.io/badge/Full%20kit%20%26%20packages-23795c?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/releases.html#assets) [![Recovery archives](https://img.shields.io/badge/Recovery%20archives-85601f?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases)
+
 [Browsable GitHub Pages guide index](https://nathanneurotic.github.io/Launchstation/wiki.html) · [Current releases](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) · [Repository](https://github.com/NathanNeurotic/Launchstation)
 
 This is the maintained Markdown guide collection stored in the repository. An automated sync publishes these guides and the authored website reference pages to the standalone GitHub Wiki when the Wiki repository is initialized and the publish workflow succeeds. GitHub Pages continues to build from `docs-site/content/` independently.

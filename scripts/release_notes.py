@@ -143,11 +143,19 @@ def render(repo, revision, previous, run_id, changes, digests, version="", omit_
     provenance = ("Official build from NathanNeurotic/Launchstation. Builds from forks are unofficial and unsupported here."
                   if repo.lower() == OFFICIAL_REPO.lower() else
                   f"Unofficial build from {repo}. Official builds come from https://github.com/{OFFICIAL_REPO}/releases.")
-    return f"""{heading}## Downloads
+    # Keep the existing rolling tag and updater body-size guard; badges are presentation only.
+    buttons = ""
+    if repo.lower() == OFFICIAL_REPO.lower():
+        buttons = ("[![Latest Rolling](https://img.shields.io/badge/Latest%20Rolling-315c90?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) "
+                   "[![Modular picker](https://img.shields.io/badge/Modular%20picker-1c7181?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/downloads.html) "
+                   "[![DS34 ELF](https://img.shields.io/badge/DS34%20ELF-7a4582?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF) "
+                   "[![Full kit & packages](https://img.shields.io/badge/Full%20kit%20%26%20packages-23795c?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/releases.html#assets) "
+                   "[![Recovery archives](https://img.shields.io/badge/Recovery%20archives-85601f?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases)\n\n")
+    return f"""{heading}{buttons}## Downloads
 
 | Version | ZIP | PSU | ELF |
 | --- | --- | --- | --- |
-| Standard | [{names[0]}]({download}/{names[0]}) | [Download]({download}/{names[1]}) | [Download]({download}/{names[4]}) |
+| ★ Standard | [{names[0]}]({download}/{names[0]}) | [Download]({download}/{names[1]}) | [Download]({download}/{names[4]}) |
 | DS34 USB/Bluetooth controllers | [{names[2]}]({download}/{names[2]}) | [Download]({download}/{names[3]}) | [Download]({download}/{names[5]}) |
 {kit_row}
 Extract the ZIP and launch its ELF, or install the PSU with **PSU Paste**.

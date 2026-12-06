@@ -2,6 +2,8 @@
 
 ## Download and select the right package
 
+[![Latest Rolling](https://img.shields.io/badge/Latest%20Rolling-315c90?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) [![Modular picker](https://img.shields.io/badge/Modular%20picker-1c7181?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/downloads.html) [![DS34 ELF](https://img.shields.io/badge/DS34%20ELF-7a4582?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases/download/latest/LAUNCHSTATION-DS.ELF) [![Full kit & packages](https://img.shields.io/badge/Full%20kit%20%26%20packages-23795c?style=for-the-badge)](https://nathanneurotic.github.io/Launchstation/releases.html#assets) [![Recovery archives](https://img.shields.io/badge/Recovery%20archives-85601f?style=for-the-badge)](https://github.com/NathanNeurotic/Launchstation/releases)
+
 [Rolling latest](https://github.com/NathanNeurotic/Launchstation/releases/tag/latest) offers these downloads:
 
 | Download | Use |
