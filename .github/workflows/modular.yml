@@ -20,6 +20,8 @@ on:
       - scripts/configure_variant.py
       - scripts/configure_ds34.py
       - scripts/package_apps.py
+      - scripts/publish_release_assets.py
+      - tests/test_publish_release_assets.py
       - include/self_update.h
       - igr/wle_igr.c
       - src/embed_blobs.S
@@ -94,6 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test_modular_variants.py
+          python3 tests/test_publish_release_assets.py
           mkdir -p artifacts
           failed=()
           for code in $(python3 scripts/configure_variant.py --list); do
@@ -229,13 +232,15 @@ jobs:
               fi
             done
             if [ "${#missing_versioned[@]}" -gt 0 ]; then
-              gh release upload "${tag}" "${missing_versioned[@]}"
+              python3 scripts/publish_release_assets.py --release-id "${release_id}" "${missing_versioned[@]}"
             fi
-            gh release upload "${tag}" "${uploads[@]}" --clobber
+            python3 scripts/publish_release_assets.py --release-id "${release_id}" --replace "${uploads[@]}"
           else
-            gh release create "${tag}" "${versioned[@]}" "${uploads[@]}" --title "Launchstation Modular ${build}" \
+            gh release create "${tag}" --title "Launchstation Modular ${build}" \
               --notes-file "${notes}" --target "${SHA}" --prerelease --latest=false
             release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.id')"
+            python3 scripts/publish_release_assets.py --release-id "${release_id}" "${versioned[@]}"
+            python3 scripts/publish_release_assets.py --release-id "${release_id}" --replace "${uploads[@]}"
           fi
           list_assets
           verify "${versioned[@]}" "${uploads[@]}"
@@ -243,7 +248,7 @@ jobs:
             # A retry must keep the manifest and the preceding commit's packages available.
             verify artifacts/MODULAR.json
           else
-            gh release upload "${tag}" artifacts/MODULAR.json --clobber
+            python3 scripts/publish_release_assets.py --release-id "${release_id}" --replace artifacts/MODULAR.json
             list_assets
             verify artifacts/MODULAR.json
             awk -v keep="${short}" -v prev="${previous:0:12}" '
@@ -252,6 +257,7 @@ jobs:
                 if (length(commit) == 12 && commit != keep && commit != prev) print $1, $4
               }' "${RUNNER_TEMP}/remote.txt" | while read -r name id; do
               echo "Removing ${name}"
+              sleep 2
               gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${id}"
             done
           fi
