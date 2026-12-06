@@ -288,6 +288,8 @@ static int neutrinoModuleState(const char *elf_path, const char *name, int size,
 		pos += rd;
 	}
 	genClose(fd);
+	if (rd < 0)
+		return 0;
 	return (rd == 0 && pos == size && c == crc) ? 2 : 1;
 }
 
