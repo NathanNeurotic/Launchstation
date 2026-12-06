@@ -57,7 +57,17 @@ static char comparison[32] = "ahead";
 static char release_target[80] = "51e1e0c7bc1efcb5b51c6cc9de056ee858694a03";
 static const char *last_title;
 static int requests, compares, confirmations, installs, launches, loading_begins, loading_ends;
+static int fail_tls_clock, clock_syncs, clock_sync_ok = 1;
 static int response_status = 200, confirm_answer = 1, confirm_launch = 1;
+static int dashClockSyncInternet(char *out, int cap) {
+    clock_syncs++;
+    if (clock_sync_ok) {
+        snprintf(out, cap, "synchronized");
+        return 1;
+    }
+    snprintf(out, cap, "sync failed");
+    return 0;
+}
 static int launchstationUpdateCaPath(char *path, int n) {
     snprintf(path,n,"ca.pem");
     return 1;
@@ -104,6 +114,12 @@ static int cloudHttpRequest(const char *method,const char *host,const char *path
     (void)headers;(void)body;(void)body_len;(void)ca;(void)err;(void)err_size;
     assert(!strcmp(method,"GET") && !strcmp(host,"api.github.com"));
     requests++;
+    if (fail_tls_clock > 0) {
+        fail_tls_clock--;
+        snprintf(err, err_size, "TLS certificate date check failed for %.80s; verify the PS2 date and time", host);
+        out->status = 0;
+        return -1;
+    }
     if (strstr(path,"/compare/")) {
         compares++;
         assert(strstr(path,"?per_page=1&page=2"));
@@ -129,7 +145,8 @@ static void cloudHttpResponseFree(CloudHttpResponse *r) {
 program += enums + sources
 program += r'''
 static void reset(const char *status,const char *release,int code) {
-    requests=compares=confirmations=installs=launches=0;
+    requests=compares=confirmations=installs=launches=clock_syncs=fail_tls_clock=0;
+    clock_sync_ok=1;
     loading_begins=loading_ends=0;
     confirm_answer=confirm_launch=1;
     last_title=NULL;
@@ -179,6 +196,15 @@ int main(void) {
     dashToolsCheckUpdates();
     assert(confirmations==2 && installs==1 && launches==0);
     assert(loading_begins==2 && loading_ends==2);
+    /* Bad PS2 clock on first TLS check auto-syncs via SNTP and retries once. */
+    reset("ahead",old,200);
+    fail_tls_clock=1;
+    dashToolsCheckUpdates();
+    assert(clock_syncs==1 && requests==3 && compares==1 && installs==1);
+    reset("ahead",old,200);
+    fail_tls_clock=1; clock_sync_ok=0;
+    dashToolsCheckUpdates();
+    assert(clock_syncs==1 && requests==1 && installs==0 && !strcmp(last_title,"Update check failed"));
     assert(!updateIsCommitId("local") && !updateIsCommitId("../malformed"));
     assert(updateIsCommitId("e70d903"));
     puts("PASS: updater installs a proven descendant, re-downloads a same or older release only when asked, and blocks divergent/unknown builds");

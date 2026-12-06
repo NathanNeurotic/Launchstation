@@ -86,5 +86,8 @@ assert "menuTitleConsoleZoneInitialized(void)" in _main_title_c
 assert "menuTitleConsoleZoneInitialized()" in _dash_settings_c
 assert "OSDSYS System Configuration is unset, using Japan time" in _dash_settings_c
 assert "Time zone: Console (UTC%c%02d:%02d from OSDSYS)" in _dash_settings_c
+_dash_tools_c = (_repo / "src/dash_tools.c").read_text()
+assert "TLS certificate date check failed" in _dash_tools_c
+assert "dashClockSyncInternet(" in _dash_tools_c
 
 print("clock zone ok")

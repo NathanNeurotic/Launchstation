@@ -1055,10 +1055,24 @@ void dashToolsCheckUpdates(void)
 	job.response = &response;
 	job.out = error;
 	job.out_size = sizeof(error);
-	if (updateRun(&job, "Checking for Launchstation updates") < 0) {
-		updateCheckMessage(DI_WARNING, "Update check failed",
-		                   error[0] ? error : "GitHub could not be reached.", NULL);
-		return;
+	{
+		int update_ret = updateRun(&job, "Checking for Launchstation updates");
+		if (update_ret < 0 && strstr(error, "TLS certificate date check failed") != NULL) {
+			char sync_msg[160];
+			dashLoadingBegin("Synchronizing PS2 clock");
+			if (dashClockSyncInternet(sync_msg, sizeof(sync_msg))) {
+				cloudHttpResponseFree(&response);
+				memset(&response, 0, sizeof(response));
+				error[0] = '\0';
+				dashLoadingBegin("Checking for Launchstation updates");
+				update_ret = updateRun(&job, "Checking for Launchstation updates");
+			}
+		}
+		if (update_ret < 0) {
+			updateCheckMessage(DI_WARNING, "Update check failed",
+			                   error[0] ? error : "GitHub could not be reached.", NULL);
+			return;
+		}
 	}
 
 	if (response.status != 200 ||
