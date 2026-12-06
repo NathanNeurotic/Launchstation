@@ -1,5 +1,8 @@
 # R3Z request implementation and validation
 
+> **Historical evidence.** See the [current fork-gap register](ECOSYSTEM-COMPARISON.md) for the 2026-11-29 source comparison.
+
+
 > **Status as of 2026-10-26: historical validation record for PR #208 (merged, `fa8f814`); not a live checklist.**
 > R3Z-01 (`consoleHasIlink`, `src/init.c`), R3Z-02..05 (Files tab navigation, `src/dash_files.c`,
 > `src/dash_browser.c`), R3Z-09 (GS mode switch) and R3Z-12 (manager-only MMCE Game ID) are in the tree.

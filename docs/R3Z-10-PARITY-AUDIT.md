@@ -1,5 +1,8 @@
 # R3Z-10: upstream feature parity audit
 
+> **Historical evidence.** See the [current fork-gap register](ECOSYSTEM-COMPARISON.md) for the 2026-11-29 source comparison.
+
+
 > **Status as of 2026-10-26: historical audit; its findings are resolved or deliberately divergent.**
 > * Resolved: the Neutrino/MMCE "active stack" gap (R3Z-12) is `ensureMmceGameIdControl()` in `src/init.c`
 >   (PR #208); configuration/GUI parity is complete (61 key families, see [R3Z-CONFIG-PARITY.md](R3Z-CONFIG-PARITY.md),
