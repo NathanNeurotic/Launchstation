@@ -774,10 +774,10 @@ static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
     if (fs->fs_type == FS_EXFAT && file->obj.stat == 2) {
         if (iClusterStart < 2 || iClusterStart >= fs->n_fatent || clusters > fs->n_fatent - iClusterStart)
             return -EBADMSG;
-        u64 count = clusters * fs->csize;
-        if (count > 0xFFFFFFFF)
-            return -EOVERFLOW;
         if (iMaxFragments > 0) {
+            u64 count = (u64)clusters * fs->csize;
+            if (count > 0xFFFFFFFF)
+                return -EOVERFLOW;
             f[0].sector = clst2sect(fs, iClusterStart) + bd->sectorOffset;
             f[0].count = count;
         }

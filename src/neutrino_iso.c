@@ -267,7 +267,8 @@ done:
 #define OLDKIT_IEEE1394_BD_SIZE 11503
 #define OLDKIT_IEEE1394_BD_CRC 0xc3ac9b0fUL
 
-static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size, unsigned long crc)
+/* 0 = missing/unreadable, 1 = present and not the old modified file, 2 = old kits' modified file. */
+static int neutrinoModuleState(const char *elf_path, const char *name, int size, unsigned long crc)
 {
 	char path[MAX_PATH];
 	unsigned char buf[512] __attribute__((aligned(64)));
@@ -287,14 +288,21 @@ static int neutrinoModuleIsOurs(const char *elf_path, const char *name, int size
 		pos += rd;
 	}
 	genClose(fd);
-	return rd == 0 && pos == size && c == crc;
+	return (rd == 0 && pos == size && c == crc) ? 2 : 1;
 }
 
 /* 1 = this install still holds a file of the old kits' modified pair. */
 static int neutrinoHasOldIlinkPair(const char *elf_path)
 {
-	return neutrinoModuleIsOurs(elf_path, "iLinkman.irx", OLDKIT_ILINKMAN_SIZE, OLDKIT_ILINKMAN_CRC) ||
-	       neutrinoModuleIsOurs(elf_path, "IEEE1394_bd_mini.irx", OLDKIT_IEEE1394_BD_SIZE, OLDKIT_IEEE1394_BD_CRC);
+	return neutrinoModuleState(elf_path, "iLinkman.irx", OLDKIT_ILINKMAN_SIZE, OLDKIT_ILINKMAN_CRC) == 2 ||
+	       neutrinoModuleState(elf_path, "IEEE1394_bd_mini.irx", OLDKIT_IEEE1394_BD_SIZE, OLDKIT_IEEE1394_BD_CRC) == 2;
+}
+
+/* 1 = this install holds both stock i.LINK module files (neither is the old kits' modified file). */
+static int neutrinoHasStockIlinkPair(const char *elf_path)
+{
+	return neutrinoModuleState(elf_path, "iLinkman.irx", OLDKIT_ILINKMAN_SIZE, OLDKIT_ILINKMAN_CRC) == 1 &&
+	       neutrinoModuleState(elf_path, "IEEE1394_bd_mini.irx", OLDKIT_IEEE1394_BD_SIZE, OLDKIT_IEEE1394_BD_CRC) == 1;
 }
 
 /* Stable: installs with Neutrino's own pair keep their order and go first; the rest follow unchanged. */
@@ -314,7 +322,7 @@ static void preferStockIlinkPair(POPSTARTER_CANDIDATE_LIST *list)
 				snprintf(list->entry[i].path, sizeof(list->entry[i].path), "%s", card_path);
 			}
 		}
-		if (!neutrinoHasOldIlinkPair(list->entry[i].path))
+		if (neutrinoHasStockIlinkPair(list->entry[i].path))
 			list->entry[stock++] = list->entry[i];
 		else
 			older[n_older++] = list->entry[i];

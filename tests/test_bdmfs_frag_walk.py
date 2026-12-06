@@ -124,6 +124,10 @@ int main(void) {
     reset(); fs.fs_type=FS_EXFAT; file.obj.stat=2; file.obj.sclust=61; CHECK(get_frag_list(&file,NULL,0)==1);
     reset(); fs.fs_type=FS_EXFAT; file.obj.stat=2; file.obj.sclust=65; CHECK(get_frag_list(&file,NULL,0)<0); /* past the volume: no wrap */
     reset(); fs.fs_type=FS_EXFAT; file.obj.stat=2; file.obj.sclust=1; CHECK(get_frag_list(&file,NULL,0)<0);
+    /* A 2 TiB contiguous exFAT file: count-only queries return 1; filling a 32-bit bd_fragment_t returns -EOVERFLOW. */
+    reset(); fs.fs_type=FS_EXFAT; file.obj.stat=2; fs.csize=65536; fs.n_fatent=70000;
+    file.obj.objsize=((uint64_t)0x100000000ULL)*512ULL; file.obj.sclust=2;
+    CHECK(get_frag_list(&file,NULL,0)==1 && get_frag_list(&file,out,sizeof(out))==-EOVERFLOW);
     /* stat 3 (fragmented in the FAT) still walks the chain. */
     reset(); fs.fs_type=FS_EXFAT; file.obj.stat=3; fat[4]=0x7FFFFFFF; CHECK(get_frag_list(&file,NULL,0)==1 && calls==2);
     /* exFAT has one EOC marker; get_fat masks its high bit. */

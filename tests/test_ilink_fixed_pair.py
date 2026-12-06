@@ -26,12 +26,15 @@ for name, macro in (("iLinkman.irx", "OLDKIT_ILINKMAN"), ("IEEE1394_bd_mini.irx"
     assert f"#define {macro}_SIZE {len(data)}\n" in iso, name
     assert f"#define {macro}_CRC 0x{zlib.crc32(data):08x}UL\n" in iso, name
 
-# Either old file marks the install.
+# Either old file marks the install; stock ordering requires both stock modules to be present.
 old = iso[iso.index("static int neutrinoHasOldIlinkPair("):]
 old = old[:old.index("\n}\n")]
-assert ") ||\n" in old
+assert ") ||\n" in old or "== 2 ||\n" in old
+stock = iso[iso.index("static int neutrinoHasStockIlinkPair("):]
+stock = stock[:stock.index("\n}\n")]
+assert "== 1 &&\n" in stock
 
-# i.LINK launches order installs without the old pair first, and say so when the chosen one still has it.
+# i.LINK launches order installs with both stock modules first, and note old-kit installs when selected.
 assert 'if (!strcmp(bsd, "ilink"))\n\t\tpreferStockIlinkPair(&candidates);' in iso
 assert iso.index("preferStockIlinkPair(&candidates);") < iso.index("ret = preparePopstarterCandidateLaunch(")
 assert '!strcmp(bsd, "ilink") && neutrinoHasOldIlinkPair(selected)' in iso
@@ -41,7 +44,62 @@ assert "neutrinoIlinkPairIsOurs" not in iso and "preferFixedIlinkPair" not in is
 prefer = iso[iso.index("static void preferStockIlinkPair("):]
 prefer = prefer[:prefer.index("\n}\n")]
 assert 'openPathForRead(list->entry[i].path, card_path, sizeof(card_path))' in prefer
-assert prefer.index("card_path, sizeof(card_path)") < prefer.index("!neutrinoHasOldIlinkPair(list->entry[i].path)")
+assert prefer.index("card_path, sizeof(card_path)") < prefer.index("neutrinoHasStockIlinkPair(list->entry[i].path)")
 assert iso.index("neutrinoHasOldIlinkPair(selected)") < iso.index('CleanUpForKeepIopExec("Preparing Neutrino")')
+
+# Run the real partition logic against fake installs: missing-module installs never overtake old/stock ones,
+# and only an install with both non-old module files moves ahead of incomplete or old-kit installs.
+import subprocess, tempfile
+block = iso[iso.index("#define OLDKIT_ILINKMAN_SIZE"):iso.index("static int validateIso(")]
+block = block[:block.rindex("#endif")]
+harness = f"""
+#include <assert.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <zlib.h>
+#define MAX_PATH 256
+#define POPSTARTER_MAX_CANDIDATES 8
+typedef struct {{ char path[MAX_PATH]; int exist; int priority; }} POPSTARTER_CANDIDATE;
+typedef struct {{ POPSTARTER_CANDIDATE entry[POPSTARTER_MAX_CANDIDATES]; int count; }} POPSTARTER_CANDIDATE_LIST;
+static int openPathForRead(const char *path, char *opened, int size) {{
+    if (opened && size > 0) snprintf(opened, (size_t)size, "%s", path);
+    return open(path, O_RDONLY);
+}}
+static int genRead(int fd, void *buf, int n) {{ return (int)read(fd, buf, (size_t)n); }}
+static void genClose(int fd) {{ close(fd); }}
+{block}
+int main(int argc, char **argv) {{
+    (void)argc;
+    POPSTARTER_CANDIDATE_LIST list = {{0}};
+    list.count = 4;
+    for (int i = 0; i < 4; i++)
+        snprintf(list.entry[i].path, MAX_PATH, "%s/neutrino.elf", argv[i + 1]);
+    preferStockIlinkPair(&list);
+    assert(!strncmp(list.entry[0].path, argv[4], strlen(argv[4])));
+    assert(!strncmp(list.entry[1].path, argv[1], strlen(argv[1])));
+    assert(!strncmp(list.entry[2].path, argv[2], strlen(argv[2])));
+    assert(!strncmp(list.entry[3].path, argv[3], strlen(argv[3])));
+    assert(!neutrinoHasOldIlinkPair(list.entry[0].path));
+    assert(!neutrinoHasOldIlinkPair(list.entry[1].path));
+    assert(neutrinoHasOldIlinkPair(list.entry[2].path));
+    return 0;
+}}
+"""
+with tempfile.TemporaryDirectory() as td:
+    tp = Path(td)
+    dirs = [tp / n for n in ("none", "old", "half", "stock")]
+    for d in dirs:
+        (d / "modules").mkdir(parents=True)
+        (d / "neutrino.elf").write_bytes(b"ELF")
+    for name in ("iLinkman.irx", "IEEE1394_bd_mini.irx"):
+        (tp / "old/modules" / name).write_bytes((root / "ship/neutrino-ilink" / name).read_bytes())
+        (tp / "stock/modules" / name).write_bytes(b"stock-" + name.encode())
+    (tp / "half/modules/iLinkman.irx").write_bytes(b"stock-only-one")
+    c_src, exe = tp / "test_pair.c", tp / "test_pair"
+    c_src.write_text(harness, encoding="utf-8")
+    subprocess.run(["gcc", "-Wall", "-Wextra", "-Werror", str(c_src), "-lz", "-o", str(exe)], check=True)
+    subprocess.run([str(exe), *(str(d) for d in dirs)], check=True)
 
 print("PASS: Launchstation runs the SDK i.LINK pair, its kit keeps Neutrino's own pair, and an install with the old modified pair is tried last and noted")

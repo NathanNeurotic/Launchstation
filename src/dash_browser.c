@@ -2922,6 +2922,9 @@ static void opFileLayout(const char *path, const char *name)
 		snprintf(body + n, sizeof(body) - n,
 		         "The drive did not answer a read of its allocation table (error %d). This is not fragmentation: "
 		         "check the drive's cable and power, then try again.", layout.fragments);
+	else if (layout.fragments == -ENODEV)
+		snprintf(body + n, sizeof(body) - n,
+		         "The drive is no longer available (error %d). Reconnect the drive, then try again.", layout.fragments);
 	else if (layout.fragments < 0)
 		snprintf(body + n, sizeof(body) - n,
 		         "The drive's allocation table does not match this file (error %d). This is not fragmentation: "

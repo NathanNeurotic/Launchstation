@@ -187,7 +187,7 @@ static int genIsBdmFatPath(const char *p){return !strncmp(p,"usb0:",5);}
 static int genRenameNoReplace(const char *a,const char *b){assert(!strncmp(a,"usb0:",5)&&strstr(a,".lsnew"));bdm_renames++;if(fail_bdm_rename)return -EIO;if(!access(b,F_OK))return -EEXIST;return rename(a,b)?-errno:0;}
 static int genReserveContiguous(int fd,const char *path,u64 size){struct stat st;assert(fd_kind[fd]==2&&fd_generation[fd]==generation&&path&&size>=GEN_RESERVE_MIN_BYTES);assert(!fstat(fd,&st)&&st.st_size==0);reserve_calls++;return fail_reserve?-EIO:0;}
 static int move_deletes;
-static int genRemove(char *p){if(fail_bdm_remove&&!strncmp(p,"usb0:",5)&&!strstr(p,".lsnew")&&!access(p,F_OK))return -EACCES;if(browser_cut&&!strncmp(p,clipPath,strlen(clipPath)))move_deletes++;if(udpfs_stale==UDPFS_TAIL&&!strncmp(p,"udpfs:",6))return -EBUSY;return unlink(p)?-errno:0;}
+static int genRemove(char *p){if(fail_bdm_remove&&!strncmp(p,"usb0:",5)&&!strstr(p,".lsnew")&&!access(p,F_OK)){if(fail_bdm_remove==2){unlink(p);return -EIO;}return -EACCES;}if(browser_cut&&!strncmp(p,clipPath,strlen(clipPath)))move_deletes++;if(udpfs_stale==UDPFS_TAIL&&!strncmp(p,"udpfs:",6))return -EBUSY;return unlink(p)?-errno:0;}
 static int fileXioRename(const char *a,const char *b){assert(!"paste must not require rename");(void)a;(void)b;return -EIO;}
 static int mc_result;
 static int mcDelete(int port,int slot,const char *p){char full[MAX_PATH];(void)slot;snprintf(full,sizeof(full),"mc%d:%s",port,p);struct stat st;int r=stat(full,&st)?-errno:S_ISDIR(st.st_mode)?rmdir(full):unlink(full);mc_result=r<0?-errno:0;if(r==0&&browser_cut)move_deletes++;return 0;}
@@ -294,15 +294,17 @@ int main(void){
  /* On a FAT/exFAT volume (usb0: here) a file being replaced stays whole until its replacement was
   * written, closed and its size read back; only then it goes and the copy takes its name. */
  const unsigned char older[]="the old file on the USB drive";
- for(int failure=0;failure<7;failure++){
+ for(int failure=0;failure<8;failure++){
   reset();put("usb0:/BOOT.ELF",older,sizeof(older));unlink("usb0:/BOOT.ELF.lsnew");
   if(failure==1)fail_write=1;if(failure==2)fail_close=1;if(failure==3)cancel_copy=1;if(failure==4)early_eof=1;
-  if(failure==5)fail_bdm_remove=1;if(failure==6)fail_bdm_rename=1;
+  if(failure==5)fail_bdm_remove=1;if(failure==6)fail_bdm_rename=1;if(failure==7)fail_bdm_remove=2;
   message[0]=0;subfunc_Paste(message,"usb0:/");assert(!handles);
   if(failure==0){
    assert(!message[0]&&bdm_renames==1&&matches("usb0:/BOOT.ELF",input,sizeof(input))&&access("usb0:/BOOT.ELF.lsnew",F_OK));
-  }else if(failure==6){ /* the old file is gone: the complete copy is kept under its sibling name */
-   assert(message[0]&&strstr(message,"Replacing destination")&&access("usb0:/BOOT.ELF",F_OK));
+  }else if(failure>=5){ /* once replacement begins, the completed sibling copy is always kept */
+   int old_gone=failure>=6;
+   assert(message[0]&&strstr(message,"Replacing destination"));
+   assert(old_gone?access("usb0:/BOOT.ELF",F_OK)!=0:matches("usb0:/BOOT.ELF",older,sizeof(older)));
    assert(matches("usb0:/BOOT.ELF.lsnew",input,sizeof(input)));unlink("usb0:/BOOT.ELF.lsnew");
   }else{
    if(!message[0]||!matches("usb0:/BOOT.ELF",older,sizeof(older))||!access("usb0:/BOOT.ELF.lsnew",F_OK)){

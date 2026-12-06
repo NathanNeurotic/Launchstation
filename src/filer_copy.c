@@ -1772,14 +1772,14 @@ copy_file_data_done:
 		if (ret >= 0 && genIsBdmFatPath(out) && (ret = copyCheckSize(out, original_size)) < 0)
 			genRemove(out);  //as after a failed chunk, a wrong copy is not kept
 		if (ret >= 0 && replacing) {
-			/* The copy is complete. Only now the old file goes, and the copy takes its name. If the
-			 * rename fails, the copy stays under its sibling name: it is the only one left. */
+			/* The copy is complete. Only now the old file goes, and the copy takes its name. If removal
+			 * or rename fails, the old file may already be unlinked (FatFs removes the directory entry
+			 * before freeing clusters), so never delete the completed sibling during cleanup. */
 			filerCopyDiagStage("Replacing destination");
+			replacing = 2;  //from here the copy is finished: never removed below
 			ret = genRemove(replace_target);
-			if (ret >= 0) {
-				replacing = 2;  //from here the copy is the only one: never removed below
+			if (ret >= 0)
 				ret = genRenameNoReplace(out, replace_target);
-			}
 			if (ret >= 0) {
 				strcpy(out, replace_target);
 				replacing = 0;
