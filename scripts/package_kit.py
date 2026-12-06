@@ -4,8 +4,7 @@
 The kit mirrors the layout of RiptOPL's release ZIP: the installable app under
 APPS/APP_LAUNCHSTATION/ with its memory-card PSU beside it, POPS/ (POPStarter and
 its companions), EMBER/ (the Ember PS1 core), neutrino/ (the latest upstream
-Neutrino build, with RiptOPL's fixed i.LINK pair from ship/neutrino-ilink/ in
-place of its stock one) and the PC-side .url shortcuts. Launchstation launches VCDs
+Neutrino build, unchanged, its own i.LINK pair included) and the PC-side .url shortcuts. Launchstation launches VCDs
 through <device>/POPS/POPSTARTER.ELF, Ember from an Ember directory holding
 ember.elf and games/, and PS2 ISOs through <device>/neutrino/neutrino.elf, so the
 kit is complete when copied to the root of a game device.
@@ -85,16 +84,6 @@ NEUTRINO_REQUIRED = (
     "modules/usbmass_bd_mini.irx", "modules/mmceman.irx", "modules/IEEE1394_bd_mini.irx", "modules/iLinkman.irx",
     "modules/udpfs_bd.irx",
 )
-# bsd-ilink.toml's pair, replaced by RiptOPL's fixed builds as RiptOPL's own kit does
-# (ship/neutrino-ilink/README.txt): the stock driver gives up on the login the drive
-# still holds after Neutrino's IOP reset. Pinned by SHA-256.
-NEUTRINO_ILINK_DIR = ROOT / "ship" / "neutrino-ilink"
-NEUTRINO_ILINK = {
-    "modules/iLinkman.irx": "506336dcc30bfe44db3a53366d77473f4de27663c4d93878fd6a93d74aad73d7",
-    "modules/IEEE1394_bd_mini.irx": "b9eae3e73ed7613d9da85062f5329e38e08d77e56300882e93df46b09e466fb0",
-}
-# Their provenance and AFL-2.0 licence travel with them in the kit.
-NEUTRINO_ILINK_NOTICES = {"ILINK-README.txt": "README.txt", "ILINK-LICENSE.txt": "LICENSE"}
 NEUTRINO_SMB = ("config/bsd-smb.toml", "modules/smb_ioman.irx", "modules/smb_fhi.irx")
 SHORTCUT_NAMES = ("PS2-Servers.url", "android-udpfs-server.url", "OPL-PS1-AIO-Converter-GUI.url",
                   "OrbitPS2-Manager.url", "Launchstation-Documentation.url")
@@ -178,34 +167,6 @@ def git_blob(repository_dir, commit, path):
         raise FileNotFoundError(f"pinned external missing from {repository_dir} at {commit[:12]}: {path}")
     return result.stdout
 
-
-RIPTOPL_REPOSITORY = "NathanNeurotic/RiptOPL"
-RIPTOPL_BRANCH = "rebuild/main"
-
-
-def check_ilink(fetch=download, log=print):
-    """Refuse a kit whose i.LINK pair is not RiptOPL's current one (RiptOPL ship/neutrino-ilink/).
-
-    RiptOPL's kits and this one must carry the same two files, or a neutrino folder from one is
-    reported as older by the other. Before RiptOPL carries that folder (HTTP 404) nothing is compared.
-    """
-    for name, digest in NEUTRINO_ILINK.items():
-        ours = (NEUTRINO_ILINK_DIR / PurePosixPath(name).name).read_bytes()
-        if sha256(ours) != digest:
-            raise ValueError(f"ship/neutrino-ilink/{PurePosixPath(name).name} differs from its pin")
-        path = f"ship/neutrino-ilink/{PurePosixPath(name).name}"
-        try:
-            theirs = fetch(raw_url(RIPTOPL_REPOSITORY, RIPTOPL_BRANCH, path))
-        except urllib.error.HTTPError as error:
-            if error.code != 404:
-                raise
-            log(f"RiptOPL {RIPTOPL_BRANCH} has no {path} yet; nothing to compare")
-            return False
-        if theirs != ours:
-            raise ValueError(f"{path} is not RiptOPL's current file (RiptOPL {sha256(theirs)}, ours {digest}): "
-                             "copy RiptOPL's pair and update NEUTRINO_ILINK and src/neutrino_iso.c")
-    log("The kit's i.LINK pair is RiptOPL's current pair")
-    return True
 
 
 def fetch_externals(manifest, cache, source_dir=None, log=print):
@@ -450,13 +411,6 @@ def package(app_dir, externals, neutrino, output, revision, epoch, build, manife
         neutrino_dir = kit / "neutrino"
         extract_neutrino(neutrino, neutrino_dir)
         neutrino_source = Path(neutrino)
-        for name, digest in NEUTRINO_ILINK.items():
-            ours = (NEUTRINO_ILINK_DIR / PurePosixPath(name).name).read_bytes()
-            if sha256(ours) != digest:
-                raise ValueError(f"ship/neutrino-ilink/{PurePosixPath(name).name} differs from its pin")
-            (neutrino_dir / name).write_bytes(ours)  # upstream's copy is required, so this replaces it
-        for name, source in NEUTRINO_ILINK_NOTICES.items():
-            shutil.copyfile(NEUTRINO_ILINK_DIR / source, neutrino_dir / name)
         for name in SHORTCUT_NAMES:
             shortcut = SHORTCUTS / name
             text = shortcut.read_text(encoding="ascii").replace("\r\n", "\n")
@@ -479,7 +433,6 @@ def package(app_dir, externals, neutrino, output, revision, epoch, build, manife
                          "elf_sha256": sha256((neutrino_dir / "neutrino.elf").read_bytes()),
                          "version": (neutrino_dir / "version.txt").read_text(encoding="utf-8", errors="replace").strip()
                          if (neutrino_dir / "version.txt").is_file() else None,
-                         "ilink": dict(NEUTRINO_ILINK),
                          "smb": all((neutrino_dir / name).is_file() and (neutrino_dir / name).stat().st_size
                                     for name in NEUTRINO_SMB)},
             "files": files,
@@ -527,7 +480,7 @@ def verify(archive_path, expected_psu, manifest):
             raise ValueError(f"the app folder must live under APPS/ and only the standard app ships: {misplaced[:4]}")
         required = {f"APPS/{APP_FOLDER}/{name}" for name in APP_MEMBERS}
         required |= {f"{APP_FOLDER}.psu", "KIT-README.txt", "KIT-MANIFEST.json"}
-        required |= {f"neutrino/{name}" for name in NEUTRINO_REQUIRED + tuple(NEUTRINO_ILINK_NOTICES)}
+        required |= {f"neutrino/{name}" for name in NEUTRINO_REQUIRED}
         required |= set(SHORTCUT_NAMES)
         required |= set(manifest["files"])
         missing = sorted(required - present)
@@ -564,9 +517,6 @@ def verify(archive_path, expected_psu, manifest):
             raise ValueError("KIT-MANIFEST.json app digests mismatch")
         if kit_manifest["externals"] != external_provenance(manifest):
             raise ValueError("KIT-MANIFEST.json names a different externals pin")
-        for name, digest in NEUTRINO_ILINK.items():
-            if sha256(archive.read(f"neutrino/{name}")) != digest or kit_manifest["neutrino"].get("ilink", {}).get(name) != digest:
-                raise ValueError(f"neutrino/{name} is not RiptOPL's fixed build")
         if kit_manifest["neutrino"]["smb"] != all(f"neutrino/{name}" in present and archive.getinfo(f"neutrino/{name}").file_size
                                                   for name in NEUTRINO_SMB):
             raise ValueError("KIT-MANIFEST.json misreports the Neutrino SMB modules")
@@ -590,7 +540,6 @@ def main(argv=None):
     check = commands.add_parser("verify", help="re-verify an existing kit against a PSU")
     check.add_argument("--kit", type=Path, required=True)
     check.add_argument("--psu", type=Path, required=True)
-    commands.add_parser("check-ilink", help="refuse an i.LINK pair that differs from RiptOPL's current one")
     pin = commands.add_parser("refresh-pin", help="re-derive the externals pin for a RiptOPL commit")
     pin.add_argument("--commit", required=True, help="full RiptOPL commit hash to pin")
     pin.add_argument("--repository", default="NathanNeurotic/RiptOPL")
@@ -605,8 +554,6 @@ def main(argv=None):
         elif args.command == "verify":
             verify(args.kit, args.psu.read_bytes(), load_manifest(args.manifest))
             print(f"Verified {args.kit}")
-        elif args.command == "check-ilink":
-            check_ilink()
         elif args.command == "refresh-pin":
             refresh_pin(args.repository, args.commit, args.source, args.manifest, ember_only=args.ember_only)
     except (ValueError, FileNotFoundError, RuntimeError, subprocess.CalledProcessError, urllib.error.URLError, KeyError) as error:

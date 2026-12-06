@@ -2166,6 +2166,7 @@ static void subfunc_Paste(char *mess, char *path)
 
 	filerMoveBegin(browser_cut);
 	paste_kept_count = 0;
+	filerCopyLayoutNoteReset();
 	filerCopyDiagBegin(clipPath, path);
 	written_size = 0;
 	PasteTime = Timer();  //Note initial pasting time

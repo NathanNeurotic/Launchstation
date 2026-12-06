@@ -8,6 +8,7 @@
  *
  * This is the allocator and the request, not the PS2 driver glue, a block device or a console. */
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,7 +98,7 @@ static void write_file(const char *path, unsigned long long size, unsigned seed,
     CHECK(f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
     if (reserve) {
         int r = fs_reserve_contiguous(&f, size);
-        CHECK(r == BDMFS_RESERVE_OK || r == 0);
+        CHECK(r == BDMFS_RESERVE_OK || r == -ENOSPC); /* reserved, or no free run that long */
         *reserved = r == BDMFS_RESERVE_OK;
         /* Reserved: the whole size is allocated and writing starts at 0. Refused: still empty. */
         CHECK(f_tell(&f) == 0 && f_size(&f) == (*reserved ? size : 0));
@@ -231,17 +232,17 @@ static void scenario(const char *label, BYTE format, unsigned megabytes, unsigne
         UINT done;
         CHECK(f_unlink("0:/BIG.ISO") == FR_OK);
         CHECK(f_open(&f, "0:/EDGE.BIN", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
-        CHECK(fs_reserve_contiguous(&f, 0) == 0);
+        CHECK(fs_reserve_contiguous(&f, 0) == 0); /* nothing to reserve */
         if (format != FM_EXFAT)
-            CHECK(fs_reserve_contiguous(&f, 0x100000000ULL) == 0); /* FAT stops at 4 GB */
-        CHECK(fs_reserve_contiguous(&f, (unsigned long long)megabytes * 2 * MB) == 0); /* bigger than the volume */
-        CHECK(f_size(&f) == 0);
+            CHECK(fs_reserve_contiguous(&f, 0x100000000ULL) == -EFBIG); /* FAT stops at 4 GB */
+        CHECK(fs_reserve_contiguous(&f, (unsigned long long)megabytes * 2 * MB) == -EFBIG); /* bigger than the volume */
+        CHECK(f_size(&f) == 0 && f.obj.sclust == 0);
         CHECK(f_write(&f, "x", 1, &done) == FR_OK && done == 1);
-        CHECK(fs_reserve_contiguous(&f, 2 * MB) == 0); /* not empty any more */
+        CHECK(fs_reserve_contiguous(&f, 2 * MB) == -EEXIST); /* not empty any more */
         CHECK(f_size(&f) == 1);
         CHECK(f_close(&f) == FR_OK);
         CHECK(f_open(&f, "0:/EDGE.BIN", FA_READ) == FR_OK);
-        CHECK(fs_reserve_contiguous(&f, 2 * MB) == 0); /* not open for writing */
+        CHECK(fs_reserve_contiguous(&f, 2 * MB) == -EINVAL); /* not open for writing */
         f_close(&f);
     }
     CHECK(f_mount(NULL, "0:", 0) == FR_OK);
@@ -279,7 +280,7 @@ static void wrap_scenario(const char *label, BYTE format, unsigned megabytes, un
     CHECK((unsigned long long)before * cluster == 14 * MB);
 
     CHECK(f_open(&f, "0:/GAME.ISO", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
-    CHECK(fs_reserve_contiguous(&f, 12 * MB) == 0);
+    CHECK(fs_reserve_contiguous(&f, 12 * MB) == -ENOSPC); /* 14 MB free, but not in one piece */
     CHECK(f_size(&f) == 0 && f.obj.sclust == 0);
     /* The same with every cluster in front of the 8 MB hole free too, so the free space starts at
      * the volume's first cluster. Formatters put the root folder or the exFAT bitmap there, so
@@ -293,7 +294,7 @@ static void wrap_scenario(const char *label, BYTE format, unsigned megabytes, un
             else CHECK((saved[c] = get_fat(&f.obj, 2 + c)) >= 2 && put_fat(&fs, 2 + c, 0) == FR_OK);
         }
         /* The longest real run is now those clusters plus 8 MB. */
-        CHECK(fs_reserve_contiguous(&f, 8 * MB + (unsigned long long)(lead + 1) * cluster) == 0);
+        CHECK(fs_reserve_contiguous(&f, 8 * MB + (unsigned long long)(lead + 1) * cluster) == -ENOSPC);
         CHECK(f_size(&f) == 0 && f.obj.sclust == 0);
         for (DWORD c = 0; c < lead; c++) {
             if (format == FM_EXFAT) CHECK(change_bitmap(&fs, 2 + c, 1, 1) == FR_OK);
@@ -301,8 +302,10 @@ static void wrap_scenario(const char *label, BYTE format, unsigned megabytes, un
         }
     }
     /* More clusters than the volume has, and a size whose cluster count does not fit 32 bits. */
-    CHECK(fs_reserve_contiguous(&f, (unsigned long long)megabytes * MB) == 0);
-    CHECK(fs_reserve_contiguous(&f, 0x100000000ULL * cluster + 1 * MB) == 0);
+    CHECK(fs_reserve_contiguous(&f, (unsigned long long)megabytes * MB) == -EFBIG);
+    CHECK(fs_reserve_contiguous(&f, 0x100000000ULL * cluster + 1 * MB) == -EFBIG);
+    /* One byte past the volume's clusters needs one cluster more than it has: -EFBIG, not -ENOSPC. */
+    CHECK(fs_reserve_contiguous(&f, (unsigned long long)(fs.n_fatent - 2) * cluster + 1) == -EFBIG);
     CHECK(f_size(&f) == 0 && f.obj.sclust == 0);
     CHECK(f_close(&f) == FR_OK && f_unlink("0:/GAME.ISO") == FR_OK);
     CHECK(free_clusters() == before);

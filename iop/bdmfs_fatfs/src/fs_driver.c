@@ -706,37 +706,160 @@ static int fs_getstat(iop_file_t *fd, const char *name, iox_stat_t *stat)
     return ret;
 }
 
+/* Launchstation: RiptOPL's guarded walker (RiptOPL modules/bdm/bdmfs_fatfs/src/fs_driver.c, from
+ * NathanNeurotic/Open-PS2-Loader #991). The SDK walker stopped at the first value it did not take for
+ * a link, so a failed FAT read (FatFs answers 0xFFFFFFFF) ended the walk as if the file ended there and
+ * the count looked valid. Here a failed read, an invalid link, an early end of chain and a chain longer
+ * than the file are errors, and the walk is bounded by the file length, so a cyclic chain ends too.
+ * Returns the number of runs (0 for an empty file) or a negative errno; rdata gets at most
+ * rdatalen / sizeof(bd_fragment_t) of them, the count is always the file's total. */
 static int get_frag_list(FIL *file, void *rdata, unsigned int rdatalen)
 {
-    bd_fragment_t *f = (bd_fragment_t*)rdata;
+    bd_fragment_t *f = (bd_fragment_t *)rdata;
     int iMaxFragments = rdatalen / sizeof(bd_fragment_t);
     int iFragCount = 0;
+    FATFS *fs;
+    struct block_device *bd;
+    u64 clusters, clusterBytes, visited;
+    DWORD iClusterStart;
+    int hasBackwardLink = 0;
 
-    // Get the block device backing the file so we can get the starting LBA of the file system.
-    struct block_device* bd = fatfs_fs_driver_get_mounted_bd_from_index(file->obj.fs->pdrv);
+    // Answers: the number of fragments, 0 for an empty file, or
+    //   -EIO      the drive did not answer a read of the allocation table (transport or media),
+    //   -EBADMSG  the table does not describe this file: a free, bad or out-of-range cluster in
+    //             its chain, a cycle within the file, an early end, or a file bigger than the volume,
+    //   -EOVERFLOW, -EINVAL, -ENODEV as before.
+    // Only -EIO means a read failed; the others are about what the table says, so a screen that
+    // shows the number tells a flaky drive from a damaged file system.
+    if (file == NULL || file->obj.fs == NULL || (rdata == NULL && rdatalen != 0))
+        return -EINVAL;
+    fs = file->obj.fs;
+    if (fs->csize == 0 || fs->n_fatent <= 2)
+        return -EBADMSG;
+    if (file->obj.objsize == 0)
+        return 0;
 
-    DWORD iClusterStart = file->obj.sclust;
+#if FF_MAX_SS != FF_MIN_SS
+    clusterBytes = (u64)fs->csize * fs->ssize;
+#else
+    clusterBytes = (u64)fs->csize * FF_MAX_SS;
+#endif
+    if (clusterBytes == 0)
+        return -EBADMSG;
+    clusters = (file->obj.objsize - 1) / clusterBytes + 1;
+    if (clusters > fs->n_fatent - 2)
+        return -EBADMSG;
+
+    switch (fs->fs_type) {
+        case FS_FAT12:
+        case FS_FAT16:
+        case FS_FAT32:
+#if FF_FS_EXFAT
+        case FS_EXFAT:
+#endif
+            break;
+        default:
+            return -EINVAL;
+    }
+
+    bd = fatfs_fs_driver_get_mounted_bd_from_index(fs->pdrv);
+    if (bd == NULL)
+        return -ENODEV;
+
+    iClusterStart = file->obj.sclust;
     DWORD iClusterCurrent = iClusterStart;
 
-    do {
-        DWORD iClusterNext = get_fat(&file->obj, iClusterCurrent);
-        if (iClusterNext != (iClusterCurrent + 1)) {
+#if FF_FS_EXFAT
+    // An exFAT file flagged contiguous (no FAT chain) is one run by definition.
+    if (fs->fs_type == FS_EXFAT && file->obj.stat == 2) {
+        if (iClusterStart < 2 || iClusterStart >= fs->n_fatent || clusters > fs->n_fatent - iClusterStart)
+            return -EBADMSG;
+        if (iMaxFragments > 0) {
+            u64 count = (u64)clusters * fs->csize;
+            if (count > 0xFFFFFFFF)
+                return -EOVERFLOW;
+            f[0].sector = clst2sect(fs, iClusterStart) + bd->sectorOffset;
+            f[0].count = count;
+        }
+        return 1;
+    }
+#endif
+
+    // The file length bounds traversal even for a cyclic/corrupt FAT chain.
+    for (visited = 0; visited < clusters; visited++) {
+        if (iClusterCurrent < 2 || iClusterCurrent >= fs->n_fatent)
+            return -EBADMSG;
+        // FatFs stops at the file size. Ignore FAT links beyond the data being mapped.
+        const int lastCluster = visited + 1 == clusters;
+        DWORD iClusterNext = 0;
+        if (!lastCluster) {
+            iClusterNext = get_fat(&file->obj, iClusterCurrent);
+            // FatFs answers 0xFFFFFFFF when the sector read failed, 1 for an internal error; 0 is a free cluster.
+            if (iClusterNext == 0xFFFFFFFF)
+                return -EIO;
+            if (iClusterNext < 2 || iClusterNext >= fs->n_fatent)
+                return -EBADMSG; // free, premature end, bad cluster, or invalid cluster number
+            hasBackwardLink |= iClusterNext <= iClusterCurrent;
+        }
+
+        if (lastCluster || iClusterNext != iClusterCurrent + 1) {
             // Fragment or file end
             M_DEBUG("fragment: %uc - %uc + 1\n", iClusterStart, iClusterCurrent + 1);
             if (iFragCount < iMaxFragments) {
-                u64 sector = clst2sect(file->obj.fs, iClusterStart) + bd->sectorOffset;
+                u64 sector = clst2sect(fs, iClusterStart) + bd->sectorOffset;
+                u64 count = (u64)(iClusterCurrent - iClusterStart + 1) * fs->csize;
+                if (count > 0xFFFFFFFF)
+                    return -EOVERFLOW;
                 f[iFragCount].sector = sector;
-                f[iFragCount].count  = clst2sect(file->obj.fs, iClusterCurrent) - clst2sect(file->obj.fs, iClusterStart) + file->obj.fs->csize;
+                f[iFragCount].count = count;
                 DEBUG_U64_2XU32(sector);
                 M_DEBUG(" - sectors: 0x%08x%08x count %u\n", sector_u32[1], sector_u32[0], f[iFragCount].count);
             }
+            if (iFragCount == 0x7FFFFFFF)
+                return -EOVERFLOW;
             iFragCount++;
             iClusterStart = iClusterNext;
         }
+        if (lastCluster)
+            break;
         iClusterCurrent = iClusterNext;
-    } while(iClusterCurrent < file->obj.fs->n_fatent);
+    }
+
+    // A cycle in the mapped prefix means the last cluster already appeared there.
+    // Check that prefix only for chains which loop back or jump to a lower cluster.
+    // This uses bounded memory even when the caller supplied no extent buffer.
+    if (hasBackwardLink) {
+        DWORD cluster = file->obj.sclust;
+        for (visited = 1; visited < clusters; visited++) {
+            if (cluster == iClusterCurrent)
+                return -EBADMSG;
+            if (visited + 1 == clusters)
+                break;
+            cluster = get_fat(&file->obj, cluster);
+            if (cluster == 0xFFFFFFFF)
+                return -EIO;
+            if (cluster < 2 || cluster >= fs->n_fatent)
+                return -EBADMSG;
+        }
+    }
 
     return iFragCount;
+}
+
+/* Launchstation: BDMFS_IOCTL2_LAYOUT (include/bdmfs_reserve.h). Called under the filesystem lock. */
+static int get_layout(FIL *file, void *rdata, unsigned int rdatalen)
+{
+    BdmfsLayout layout;
+
+    if (rdata == NULL || rdatalen < sizeof(layout) || file->obj.fs == NULL)
+        return -EINVAL;
+    memset(&layout, 0, sizeof(layout));
+    layout.fs_type = file->obj.fs->fs_type;
+    layout.cluster_bytes = (unsigned int)file->obj.fs->csize * FF_MAX_SS;
+    layout.size = file->obj.objsize;
+    layout.fragments = get_frag_list(file, NULL, 0);
+    memcpy(rdata, &layout, sizeof(layout));
+    return BDMFS_LAYOUT_OK;
 }
 
 //---------------------------------------------------------------------------
@@ -792,13 +915,20 @@ int fs_ioctl2(iop_file_t *fd, int cmd, void *data, unsigned int datalen, void *r
             struct block_device *mounted_bd = fatfs_fs_driver_get_mounted_bd_from_index(file->obj.fs->pdrv);
             ret = (mounted_bd == NULL) ? -ENXIO : *(int *)(mounted_bd->name);
 
-            // Check for a return buffer and copy the whole name.
-            if (rdata != NULL)
+            // Check for a return buffer and copy the whole name. Launchstation: not from a device
+            // that has gone away (the SDK copied from NULL, an IOP fault).
+            if (rdata != NULL && mounted_bd != NULL)
                 strncpy(rdata, mounted_bd->name, rdatalen);
             break;
         }
         case USBMASS_IOCTL_CHECK_CHAIN:
-            ret = get_frag_list(file, NULL, 0) == 1 ? 1 : 0;
+            // A chain that could not be followed is reported, not taken for a fragmented file.
+            ret = get_frag_list(file, NULL, 0);
+            if (ret >= 0)
+                ret = ret == 1 ? 1 : 0;
+            break;
+        case BDMFS_IOCTL2_LAYOUT:
+            ret = get_layout(file, rdata, rdatalen);
             break;
         case USBMASS_IOCTL_GET_FRAGLIST:
             ret = get_frag_list(file, rdata, rdatalen);

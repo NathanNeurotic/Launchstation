@@ -140,13 +140,22 @@ static int copyWithResume(PcReceiveItem *item, const char *source, const char *d
 		return -1;
 
 	/* Reserve the final size before streaming. This keeps cluster allocation
-	 * out of the middle of a network/HDD transfer. */
+	 * out of the middle of a network/HDD transfer. One unbroken run where the
+	 * volume has one; otherwise the clusters are allocated by writing the last
+	 * byte. A step that fails stops here: the allocation may be incomplete, and
+	 * writing on would put the game at the wrong place in the file. */
 	if (item->size > 0) {
+		int reserved;
+
 		drawMsg(LNG(PC_Recv_Reserving));
-		if (genReserveContiguous(out, dest, item->size) <= 0) {  //one unbroken run where the volume has one
-			if (fileXioLseek64(out, (s64)item->size - 1, SEEK_SET) == (s64)item->size - 1)
-				fileXioWrite(out, &zero, 1);
-			fileXioLseek64(out, 0, SEEK_SET);
+		reserved = genReserveContiguous(out, dest, item->size);
+		if (reserved < 0 ||
+		    (reserved != 1 && (fileXioLseek64(out, (s64)item->size - 1, SEEK_SET) != (s64)item->size - 1 ||
+		                       fileXioWrite(out, &zero, 1) != 1)) ||
+		    fileXioLseek64(out, 0, SEEK_SET) != 0) {
+			fileXioClose(out);
+			fileXioRemove(dest);
+			return -1;
 		}
 	}
 
@@ -210,8 +219,11 @@ static int copyWithResume(PcReceiveItem *item, const char *source, const char *d
 	}
 	if (in >= 0)
 		fileXioClose(in);
-	fileXioClose(out);
 	item->written = pos;
+	/* Closing writes the size and the allocation table: a failed close leaves the game's
+	 * integrity unknown, so it is not reported as received. */
+	if (fileXioClose(out) < 0)
+		return -1;
 	return 0;
 }
 
@@ -275,8 +287,8 @@ static void receiveGames(int count, char *message, int message_size)
 			free(block);
 			items[i].seconds = (int)((Timer() - started) / 1000);
 
-			fileSize(stage, &exists);
-			if (r == 0 && exists && items[i].written == items[i].size) {
+			/* The size the volume now holds, not only the bytes that were written. */
+			if (r == 0 && fileSize(stage, &exists) == items[i].size && exists && items[i].written == items[i].size) {
 				snprintf(folder, sizeof(folder), "ata0:/%.3s", items[i].folder);
 				filerSizeCacheInvalidate(dest);
 				fileXioMkdir(folder, fileMode);
@@ -287,6 +299,7 @@ static void receiveGames(int count, char *message, int message_size)
 					items[i].state = "FICOU_EM_PS2-RECEBENDO";
 				}
 			} else {
+				fileSize(stage, &exists);
 				if (exists && copied) /* a stage this attempt never opened is left alone */
 					fileXioRemove(stage);
 				items[i].state = (r == 1) ? "CANCELADO" : "FALHOU";

@@ -768,20 +768,15 @@ int genWrite(int fd, void *buf, int size)
 //------------------------------
 //endfunc genWrite
 //--------------------------------------------------------------
-/* Asks the FAT/exFAT driver to give a file that was just created, and is still empty, one unbroken
- * run of clusters of its final size (include/bdmfs_reserve.h). Without this the driver takes the
- * next free cluster for every write, so a large file is spread over the holes that deleted files
- * left, and Neutrino refuses game images in more than 64 pieces. Returns 1 when the run was
- * reserved. Returns 0 when it was not (another kind of device, a small file, or no free run that
- * long): the file is still empty and is written as before. Returns -EIO when the volume failed
- * while the run was being allocated: the allocation may be half written, so do not write the file. */
-int genReserveContiguous(int fd, const char *path, u64 size)
+/* A path on a FAT or exFAT volume served by Launchstation's driver (iop/bdmfs_fatfs): USB, internal
+ * exFAT HDD, MX4SIO, PC card CF and i.LINK. */
+int genIsBdmFatPath(const char *path)
 {
 #ifdef EXFAT
 	static const char *const devices[] = {"mass", "usb", "ata", "mx4sio", "cf", "ilink"};
 	unsigned int i;
 
-	if (fd < 0 || path == NULL || size < GEN_RESERVE_MIN_BYTES)
+	if (path == NULL)
 		return 0;
 	for (i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
 		const char *unit = path + strlen(devices[i]);
@@ -790,21 +785,95 @@ int genReserveContiguous(int fd, const char *path, u64 size)
 			continue;
 		while (*unit >= '0' && *unit <= '9')
 			unit++;
-		if (*unit == ':') {
-			int result = fileXioIoctl2(fd, BDMFS_IOCTL2_RESERVE, &size, sizeof(size), NULL, 0);
-
-			return result == BDMFS_RESERVE_OK ? 1 : (result == -EIO ? -EIO : 0);
-		}
+		if (*unit == ':')
+			return 1;
 	}
+#else
+	(void)path;
+#endif
+	return 0;
+}
+
+/* Files that loaders read by sector, through a table of runs: game images and memory card images.
+ * They are given one unbroken run at any size, other files only from GEN_RESERVE_MIN_BYTES. */
+int genIsLayoutSensitive(const char *path)
+{
+	static const char *const ext[] = {"iso", "zso", "vcd", "mcd", "mcr", "vmc", "ps2", "vm2"};
+	unsigned int i;
+
+	for (i = 0; path != NULL && i < sizeof(ext) / sizeof(ext[0]); i++)
+		if (genCmpFileExt(path, ext[i]))
+			return 1;
+	return 0;
+}
+
+/* Game images that Neutrino and the OPL core read through a table of at most GEN_LOADER_MAX_FRAGMENTS runs. */
+int genIsGameImage(const char *path)
+{
+	return path != NULL && (genCmpFileExt(path, "iso") || genCmpFileExt(path, "zso"));
+}
+
+/* Asks the FAT/exFAT driver to give a file that was just created, and is still empty, one unbroken
+ * run of clusters of its final size (include/bdmfs_reserve.h). Without this the driver takes the
+ * next free cluster for every write, so a large file is spread over the holes that deleted files
+ * left, and Neutrino refuses game images in more than 64 pieces.
+ * Returns 1 when the run was reserved. GEN_RESERVE_NO_RUN when the volume has no free run that long:
+ * the file is still empty and may be written in pieces. 0 when nothing was asked or the driver does
+ * not know the request (another kind of device, a small ordinary file, the stock driver): the file is
+ * still empty and is written as before. A negative errno means do not write the file: -EIO, the
+ * volume failed while the run was being allocated and the allocation may be half written; -EFBIG,
+ * the file cannot be stored on this volume at all. */
+int genReserveContiguous(int fd, const char *path, u64 size)
+{
+#ifdef EXFAT
+	int result;
+
+	if (fd < 0 || size == 0 || !genIsBdmFatPath(path) || (size < GEN_RESERVE_MIN_BYTES && !genIsLayoutSensitive(path)))
+		return 0;
+	result = fileXioIoctl2(fd, BDMFS_IOCTL2_RESERVE, &size, sizeof(size), NULL, 0);
+	if (result == BDMFS_RESERVE_OK)
+		return 1;
+	if (result == -ENOSPC)
+		return GEN_RESERVE_NO_RUN;
+	if (result == -EIO || result == -EFBIG)
+		return result;
+	return 0; /* the request did nothing: unknown to this driver, or not a file open for writing */
 #else
 	(void)fd;
 	(void)path;
 	(void)size;
-#endif
 	return 0;
+#endif
 }
 //------------------------------
 //endfunc genReserveContiguous
+//--------------------------------------------------------------
+int genFileLayout(int fd, const char *path, void *layout)
+{
+#ifdef EXFAT
+	/* The answer comes back by DMA: a whole cache-line buffer of its own, not the caller's. */
+	static union {
+		BdmfsLayout layout;
+		u8 line[64];
+	} answer __attribute__((aligned(64)));
+
+	if (fd < 0 || layout == NULL || !genIsBdmFatPath(path))
+		return 0;
+	memset(&answer, 0, sizeof(answer));
+	if (fileXioIoctl2(fd, BDMFS_IOCTL2_LAYOUT, NULL, 0, &answer.layout, sizeof(answer.layout)) != BDMFS_LAYOUT_OK)
+		return 0;
+	memcpy(layout, &answer.layout, sizeof(answer.layout));
+	return 1;
+#else
+	(void)fd;
+	(void)path;
+	(void)layout;
+	return 0;
+#endif
+}
+
+//------------------------------
+//endfunc genFileLayout
 //--------------------------------------------------------------
 int genClose(int fd)
 {

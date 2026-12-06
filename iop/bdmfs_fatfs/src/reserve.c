@@ -18,13 +18,20 @@ int fs_reserve_contiguous(FIL *file, unsigned long long bytes)
     FRESULT result;
     FATFS *fs = file->obj.fs;
 
-    /* f_expand keeps the cluster count in 32 bits and would allocate a wrapped, smaller count for a
-     * size beyond that. No volume holds more clusters than it has. */
-    if ((FSIZE_t)bytes != bytes || !fs || fs->csize == 0 ||
-        bytes / ((unsigned long long)fs->csize * FF_MAX_SS) > fs->n_fatent - 2)
+    if (bytes == 0)
         return 0;
+    if (!fs || fs->csize == 0 || !(file->flag & FA_WRITE))
+        return -EINVAL;
+    if (file->obj.objsize != 0)
+        return -EEXIST;
+    /* f_expand keeps the cluster count in 32 bits and would allocate a wrapped, smaller count for a
+     * size beyond that. No volume holds more clusters than it has, and FAT files stop below 4 GB. */
+    if ((FSIZE_t)bytes != bytes || (fs->fs_type != FS_EXFAT && bytes > 0xFFFFFFFFULL) ||
+        (bytes - 1) / ((unsigned long long)fs->csize * FF_MAX_SS) + 1 > fs->n_fatent - 2)
+        return -EFBIG;
     result = f_expand(file, (FSIZE_t)bytes, 1);
     if (result == FR_OK)
         return BDMFS_RESERVE_OK;
-    return result == FR_DENIED ? 0 : -EIO;
+    /* With the checks above, FR_DENIED means only that no free run is long enough. */
+    return result == FR_DENIED ? -ENOSPC : -EIO;
 }
