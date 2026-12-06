@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "tracking_since": "2026-11-03",
-  "updated_at": "2026-12-06T01:30:18+00:00",
+  "updated_at": "2026-12-06T01:54:06+00:00",
   "scope": "Observed downloads since tracking began; earlier deleted assets excluded",
-  "total_downloads": 6500,
+  "total_downloads": 6503,
   "assets": {
     "706963845": {
       "downloads": 23,
@@ -23636,7 +23636,7 @@
       "release": "modular"
     },
     "834423794": {
-      "downloads": 1,
+      "downloads": 2,
       "name": "MODULAR.json",
       "release": "modular"
     },
@@ -23651,7 +23651,7 @@
       "release": "build-1321"
     },
     "838958689": {
-      "downloads": 0,
+      "downloads": 1,
       "name": "APP_LAUNCHSTATION-1321.zip",
       "release": "build-1321"
     },
@@ -23774,6 +23774,996 @@
       "downloads": 0,
       "name": "LAUNCHSTATION-1322.zip",
       "release": "build-1322"
+    },
+    "838998407": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1322.zip",
+      "release": "latest"
+    },
+    "838998411": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1322.zip",
+      "release": "latest"
+    },
+    "838998424": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "latest"
+    },
+    "838998425": {
+      "downloads": 1,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "latest"
+    },
+    "838998430": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "latest"
+    },
+    "838998458": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1322.zip",
+      "release": "latest"
+    },
+    "838998459": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "latest"
+    },
+    "838998472": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "latest"
+    },
+    "838998477": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "latest"
+    },
+    "839023845": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023847": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023850": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NT-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023851": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDS-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023852": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMM-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023898": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023899": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023905": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023906": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023909": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023930": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023932": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023934": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023940": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023942": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023963": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023967": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023973": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMM-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023974": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839023976": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024004": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024015": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024026": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024029": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024031": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024048": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024054": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024056": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024063": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPX-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024066": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPXIL-4aebc2f840a6.psu",
+      "release": "modular"
+    },
+    "839024151": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSIL.psu",
+      "release": "modular"
+    },
+    "839024163": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-CORE.zip",
+      "release": "modular"
+    },
+    "839024166": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "modular"
+    },
+    "839024167": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.zip",
+      "release": "modular"
+    },
+    "839024169": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-CORE.psu",
+      "release": "modular"
+    },
+    "839024236": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSIL.zip",
+      "release": "modular"
+    },
+    "839024238": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMM.zip",
+      "release": "modular"
+    },
+    "839024241": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMIL.psu",
+      "release": "modular"
+    },
+    "839024244": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMM.psu",
+      "release": "modular"
+    },
+    "839024245": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMIL.zip",
+      "release": "modular"
+    },
+    "839024283": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMX.psu",
+      "release": "modular"
+    },
+    "839024287": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMX.zip",
+      "release": "modular"
+    },
+    "839024291": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXIL.psu",
+      "release": "modular"
+    },
+    "839024292": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXIL.zip",
+      "release": "modular"
+    },
+    "839024299": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXPX.psu",
+      "release": "modular"
+    },
+    "839024338": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXPX.zip",
+      "release": "modular"
+    },
+    "839024342": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXPXIL.psu",
+      "release": "modular"
+    },
+    "839024343": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMMXPXIL.zip",
+      "release": "modular"
+    },
+    "839024348": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMPX.psu",
+      "release": "modular"
+    },
+    "839024351": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMPX.zip",
+      "release": "modular"
+    },
+    "839024376": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMX.psu",
+      "release": "modular"
+    },
+    "839024377": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMPXIL.zip",
+      "release": "modular"
+    },
+    "839024378": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMMPXIL.psu",
+      "release": "modular"
+    },
+    "839024396": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMX.zip",
+      "release": "modular"
+    },
+    "839024409": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXIL.psu",
+      "release": "modular"
+    },
+    "839024410": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXIL.zip",
+      "release": "modular"
+    },
+    "839024423": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXPX.psu",
+      "release": "modular"
+    },
+    "839024425": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXPX.zip",
+      "release": "modular"
+    },
+    "839024439": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXPXIL.psu",
+      "release": "modular"
+    },
+    "839024466": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSMXPXIL.zip",
+      "release": "modular"
+    },
+    "839024468": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSPX.zip",
+      "release": "modular"
+    },
+    "839024469": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSPX.psu",
+      "release": "modular"
+    },
+    "839024472": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSPXIL.psu",
+      "release": "modular"
+    },
+    "839024483": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DSPXIL.zip",
+      "release": "modular"
+    },
+    "839024502": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-IL.zip",
+      "release": "modular"
+    },
+    "839024503": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MM.psu",
+      "release": "modular"
+    },
+    "839024506": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MM.zip",
+      "release": "modular"
+    },
+    "839024509": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMIL.psu",
+      "release": "modular"
+    },
+    "839024511": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-IL.psu",
+      "release": "modular"
+    },
+    "839024535": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMIL.zip",
+      "release": "modular"
+    },
+    "839024538": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMX.zip",
+      "release": "modular"
+    },
+    "839024541": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMX.psu",
+      "release": "modular"
+    },
+    "839024545": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXIL.zip",
+      "release": "modular"
+    },
+    "839024547": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXIL.psu",
+      "release": "modular"
+    },
+    "839024590": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXPX.psu",
+      "release": "modular"
+    },
+    "839024599": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXPX.zip",
+      "release": "modular"
+    },
+    "839024602": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXPXIL.psu",
+      "release": "modular"
+    },
+    "839024608": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMMXPXIL.zip",
+      "release": "modular"
+    },
+    "839024619": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMPX.psu",
+      "release": "modular"
+    },
+    "839024652": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMPX.zip",
+      "release": "modular"
+    },
+    "839024669": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MX.psu",
+      "release": "modular"
+    },
+    "839024670": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMPXIL.zip",
+      "release": "modular"
+    },
+    "839024681": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MMPXIL.psu",
+      "release": "modular"
+    },
+    "839024685": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MX.zip",
+      "release": "modular"
+    },
+    "839024703": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXIL.psu",
+      "release": "modular"
+    },
+    "839024706": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXIL.zip",
+      "release": "modular"
+    },
+    "839024708": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXPX.psu",
+      "release": "modular"
+    },
+    "839024714": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXPX.zip",
+      "release": "modular"
+    },
+    "839024722": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXPXIL.psu",
+      "release": "modular"
+    },
+    "839024753": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-MXPXIL.zip",
+      "release": "modular"
+    },
+    "839024755": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NT.psu",
+      "release": "modular"
+    },
+    "839024757": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NT.zip",
+      "release": "modular"
+    },
+    "839024763": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDS.psu",
+      "release": "modular"
+    },
+    "839024768": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDS.zip",
+      "release": "modular"
+    },
+    "839024805": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSIL.psu",
+      "release": "modular"
+    },
+    "839024810": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMM.psu",
+      "release": "modular"
+    },
+    "839024811": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSIL.zip",
+      "release": "modular"
+    },
+    "839024821": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMM.zip",
+      "release": "modular"
+    },
+    "839024827": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMIL.psu",
+      "release": "modular"
+    },
+    "839024875": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMIL.zip",
+      "release": "modular"
+    },
+    "839024879": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMX.psu",
+      "release": "modular"
+    },
+    "839024893": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMX.zip",
+      "release": "modular"
+    },
+    "839024897": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXIL.zip",
+      "release": "modular"
+    },
+    "839024899": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXIL.psu",
+      "release": "modular"
+    },
+    "839024943": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXPX.psu",
+      "release": "modular"
+    },
+    "839024945": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMMXPX.zip",
+      "release": "modular"
+    },
+    "839024960": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPX.psu",
+      "release": "modular"
+    },
+    "839024968": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPX.zip",
+      "release": "modular"
+    },
+    "839024969": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPXIL.psu",
+      "release": "modular"
+    },
+    "839025000": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMMPXIL.zip",
+      "release": "modular"
+    },
+    "839025013": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMX.psu",
+      "release": "modular"
+    },
+    "839025023": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXIL.psu",
+      "release": "modular"
+    },
+    "839025028": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMX.zip",
+      "release": "modular"
+    },
+    "839025034": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXIL.zip",
+      "release": "modular"
+    },
+    "839025059": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPX.psu",
+      "release": "modular"
+    },
+    "839025080": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPX.zip",
+      "release": "modular"
+    },
+    "839025085": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPXIL.psu",
+      "release": "modular"
+    },
+    "839025086": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSMXPXIL.zip",
+      "release": "modular"
+    },
+    "839025092": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPX.psu",
+      "release": "modular"
+    },
+    "839025124": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPX.zip",
+      "release": "modular"
+    },
+    "839025135": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPXIL.psu",
+      "release": "modular"
+    },
+    "839025139": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTIL.psu",
+      "release": "modular"
+    },
+    "839025140": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTIL.zip",
+      "release": "modular"
+    },
+    "839025142": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTDSPXIL.zip",
+      "release": "modular"
+    },
+    "839025171": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMM.psu",
+      "release": "modular"
+    },
+    "839025194": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMM.zip",
+      "release": "modular"
+    },
+    "839025195": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMIL.psu",
+      "release": "modular"
+    },
+    "839025197": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMX.psu",
+      "release": "modular"
+    },
+    "839025199": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMIL.zip",
+      "release": "modular"
+    },
+    "839025238": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMX.zip",
+      "release": "modular"
+    },
+    "839025264": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXIL.psu",
+      "release": "modular"
+    },
+    "839025266": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXIL.zip",
+      "release": "modular"
+    },
+    "839025272": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXPX.psu",
+      "release": "modular"
+    },
+    "839025275": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMMXPX.zip",
+      "release": "modular"
+    },
+    "839025286": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPX.psu",
+      "release": "modular"
+    },
+    "839025296": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPXIL.psu",
+      "release": "modular"
+    },
+    "839025297": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPX.zip",
+      "release": "modular"
+    },
+    "839025298": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMMPXIL.zip",
+      "release": "modular"
+    },
+    "839025313": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMX.psu",
+      "release": "modular"
+    },
+    "839025335": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMX.zip",
+      "release": "modular"
+    },
+    "839025346": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXIL.psu",
+      "release": "modular"
+    },
+    "839025354": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPX.psu",
+      "release": "modular"
+    },
+    "839025358": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXIL.zip",
+      "release": "modular"
+    },
+    "839025363": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPX.zip",
+      "release": "modular"
+    },
+    "839025382": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPXIL.psu",
+      "release": "modular"
+    },
+    "839025396": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTMXPXIL.zip",
+      "release": "modular"
+    },
+    "839025408": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPX.psu",
+      "release": "modular"
+    },
+    "839025410": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPX.zip",
+      "release": "modular"
+    },
+    "839025412": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPXIL.psu",
+      "release": "modular"
+    },
+    "839025430": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-NTPXIL.zip",
+      "release": "modular"
+    },
+    "839025474": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-PX.psu",
+      "release": "modular"
+    },
+    "839025485": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-PXIL.zip",
+      "release": "modular"
+    },
+    "839025488": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-PX.zip",
+      "release": "modular"
+    },
+    "839025491": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-PXIL.psu",
+      "release": "modular"
+    },
+    "839025507": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-CORE.ELF",
+      "release": "modular"
+    },
+    "839025530": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "modular"
+    },
+    "839025532": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSIL.ELF",
+      "release": "modular"
+    },
+    "839025539": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMM.ELF",
+      "release": "modular"
+    },
+    "839025541": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMIL.ELF",
+      "release": "modular"
+    },
+    "839025558": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMMX.ELF",
+      "release": "modular"
+    },
+    "839025576": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMMXIL.ELF",
+      "release": "modular"
+    },
+    "839025579": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMMXPX.ELF",
+      "release": "modular"
+    },
+    "839025582": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMMXPXIL.ELF",
+      "release": "modular"
+    },
+    "839025593": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMPX.ELF",
+      "release": "modular"
+    },
+    "839025598": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMMPXIL.ELF",
+      "release": "modular"
+    },
+    "839025604": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMX.ELF",
+      "release": "modular"
+    },
+    "839025613": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMXIL.ELF",
+      "release": "modular"
+    },
+    "839025616": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMXPX.ELF",
+      "release": "modular"
+    },
+    "839025641": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSMXPXIL.ELF",
+      "release": "modular"
+    },
+    "839025644": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSPX.ELF",
+      "release": "modular"
+    },
+    "839025649": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DSPXIL.ELF",
+      "release": "modular"
+    },
+    "839025656": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-IL.ELF",
+      "release": "modular"
+    },
+    "839025670": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MM.ELF",
+      "release": "modular"
+    },
+    "839025682": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMIL.ELF",
+      "release": "modular"
+    },
+    "839025691": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMMXIL.ELF",
+      "release": "modular"
+    },
+    "839025696": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMMX.ELF",
+      "release": "modular"
+    },
+    "839025698": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMMXPX.ELF",
+      "release": "modular"
+    },
+    "839025718": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMMXPXIL.ELF",
+      "release": "modular"
+    },
+    "839025739": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MMPX.ELF",
+      "release": "modular"
+    },
+    "839025746": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-MX.ELF",
+      "release": "modular"
+    },
+    "839063005": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS-1323.zip",
+      "release": "build-1323"
+    },
+    "839063008": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-DS.psu",
+      "release": "build-1323"
+    },
+    "839063009": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION.ELF",
+      "release": "build-1323"
+    },
+    "839063011": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION-1323.zip",
+      "release": "build-1323"
+    },
+    "839063014": {
+      "downloads": 0,
+      "name": "APP_LAUNCHSTATION.psu",
+      "release": "build-1323"
+    },
+    "839063052": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-DS.ELF",
+      "release": "build-1323"
+    },
+    "839063054": {
+      "downloads": 0,
+      "name": "BOOT2.ELF",
+      "release": "build-1323"
+    },
+    "839063055": {
+      "downloads": 0,
+      "name": "BOOT.ELF",
+      "release": "build-1323"
+    },
+    "839063056": {
+      "downloads": 0,
+      "name": "LAUNCHSTATION-1323.zip",
+      "release": "build-1323"
     }
   }
 }
